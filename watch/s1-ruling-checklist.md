@@ -1,14 +1,14 @@
 # S1 裁定清单（#6）
 
-**状态**：S1 仍不确认。D1/D2 保持 PARTIAL，D3 保持 NOT_FOUND。  
-**最后更新**：2026-11-27 19:50（北京时间 UTC+8）。  
-**基线 main**：`62c14c58a5a8f633911a171a350e83ce8f46a454`。
+**状态**：S1 有条件确认（主人，2026-11-29 21:30 北京时间）。缺项保持：绑定当前 main 的非作者复跑未做；D3 保持 NOT_FOUND。D1/D2 保持 PARTIAL。`NOT_TESTED` 不改写成 PASS。`evidence_stage` 不写成 1 或 2。S2-01 仅记候选，不计连胜。  
+**最后更新**：2026-11-29 21:30（北京时间 UTC+8）。  
+**基线 main**：`8e621079d5bc3d34627c1421ffc734c2e3ea0102`。
 
 **口径**：完成与需求分开。以具体回执为依据。材料入库 ≠ 技术审阅 ≠ S1 裁定。Hark 已退出体系（#6 comment 6841633954）；独立复跑改由 APO-107 统筹现任非作者主体。本清单不把 `NOT_TESTED` 改写成 PASS，不主张阶段生效。
 
 **公开边界（已确认，不再笼统写「无授权」）**：authorized-only 不公开；D3 仅入哈希及脱敏摘要；status_input.json 暂不原样公开。
 
-**关联推进单**：`docs/handoffs/2026-11-27-s1-s2-遗留清理与推进.md`。
+**关联推进单**：`docs/handoffs/2026-11-29-s1-有条件确认.md`；此前 `docs/handoffs/2026-11-27-s1-s2-遗留清理与推进.md`。
 
 ---
 
@@ -19,7 +19,7 @@
 | 1 | 第一批补证包入库 | PR #57 MERGED | merge `38bbb9f`；目录 `submissions/s1-evidence-pack-20261107/` |
 | 2 | 第二批 addendum 入库 | PR #66 MERGED（取代未合并的 #64） | merge `acde4f6`；目录 `submissions/s1-evidence-pack-addendum-20261108/` |
 | 3 | PR #64 | 已关闭未合并 | 关闭评论 6745386650；内容以 #66 为准 |
-| 4 | Issue #63 | 内容已入库，跟踪器仍开 | **建议主人关闭**；无增量待办。PR #64 关闭依据为评论 6745386650 |
+| 4 | Issue #63 | 已关闭 | PR #91 合入时关闭（2026-11-29 21:25 北京时间）；内容以 #66 为准 |
 | 5 | 包内 SHA / B4 / manifest 自洽 | 历史 REPRODUCED 记录保留 | Hark 旧回执绑定旧 head；不能自动迁移为当前 main 的 REPRODUCED |
 | 6 | 第一批 `/Users/tlc` 路径豁免 | 主人裁定选 B | #6 issuecomment-6719271054；仅限该目录已入库字节 |
 | 7 | Linux 八步复跑工具 | 已合入 main | PR #86；`scripts/s1-linux-eight-rerun.py`；默认 inspect；`s1_judgment` 固定 `NOT_TESTED` |
@@ -37,8 +37,8 @@
 | head 终核 | 对 addendum 合入后的 main 做绑定复核；旧 Hark 回执不可沿用 | 同上 | 待办 |
 | B 原件清单 | `B-originals-hashlist.txt` 已在仓；清单点名原件不在树 → 原件字节 NOT_TESTED | 有原件权限的复核方 | NOT_TESTED |
 | D 类观察 | D1/D2/D3 平台观察面；#3 三项仍阻塞 | 主人指派平台负责人 | **阻塞** |
-| S1 裁定 | 书面确认 / 有条件 / 不确认 | 主人 | 未裁定 |
-| S2 准入 | S2-01 依赖 S1；其后才计三任务连胜与 S2-04 等 | 全体 | S1 未确认前不开工凑数 |
+| S1 裁定 | 有条件确认 | 主人 | 2026-11-29 21:30 北京时间。缺：绑定 `8e621079` 的非作者复跑；D3 保持 NOT_FOUND。`NOT_TESTED` 不改 PASS。`evidence_stage` 不写 1 或 2 |
+| S2 准入 | S2-01 仅候选 | 全体 | 有条件确认不解锁连胜。缺复跑与 D3 补上之前不开工凑数 |
 
 ---
 
