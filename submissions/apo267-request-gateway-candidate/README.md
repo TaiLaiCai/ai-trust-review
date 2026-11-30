@@ -4,6 +4,8 @@
 
 **APO-269 修订（apo267-window-gap 修复）**：宿主构造/启动接口现装入**批准的绝对起止**（`window_start`/`window_end`，合成注入）；同一 Gateway 实例的所有请求共享同一截止（`window_end`），不再有每请求独立时限。同时修复 APO-268 复核发现的 Python 3.9 兼容缺陷（`socket.timeout` 未归一为 `TimeoutError` → 统一归一为 `GatewayDeadlineError`）。
 
+**APO-271 增量（边界入口 × 已复审核心的无模型端到端候选）**：在**不改上面四个核心文件字节**的前提下，新增 `samples_synth.py`（八个固定种子合成样本 + 逐样本全长 SHA256 与批次摘要清单）和 `run_e2e_apo271.py`（把 handoff_recipient / handoff_conventions 边界入口与已复审网关接入同一可复跑 harness：每样本独立会话记录与归档摘要、总量硬上限 8 与分项上限 1、超额/到期拒绝用例）。详见 [practice-card-apo271.md](practice-card-apo271.md) 与下方 APO-271 一节。
+
 ## 文件
 
 | 文件 | 说明 | SHA256 |
@@ -44,6 +46,27 @@ python3 run_synth_e2e.py          # Python 3.11
 10. **临界扣额后发送前检查**：扣额成功后共享截止已到 → 不发上游字节，返回 429 `rejected_window_expired_after_reserve`；已扣单位不退还（spend-once，见边界，test_10）。
 11. **重启不能续窗**：以同一批准起止重建 Gateway 后窗口状态不变，到期仍拒发；窗口终点不因重建延长（test_11）。
 12. **共享截止**：同实例多次请求共享同一 `window_end`，后发请求用剩余时间而非重新计时；构造时 `window_end <= window_start` 拒绝（test_12）。
+
+## APO-271 增量：无模型端到端（边界入口 + 已复审核心）
+
+复跑命令（在 `<本目录>`，要求 Python ≥3.9，仅标准库）：
+
+```bash
+python3 run_e2e_apo271.py          # Python 3.11
+/usr/bin/python3 run_e2e_apo271.py # Python 3.9.6
+```
+
+预期退出码 0，7 项全绿（约 4 秒）。覆盖：
+
+0. **边界入口接入**：合成卡作为数据过 handoff_conventions（rc=0 LEXICAL_CLEAR）与 handoff_recipient（rc=0 ACCEPT；错收件人 rc=4 MISADDRESSED）（test_00）。
+1. **固定输入**：八个无敏感合成样本（固定种子，逐样本全长 SHA256 + 批次摘要），重生成逐字节一致（test_01）。
+2. **总量与分项硬上限**：TOTAL_CAP=8 一次跑满（每样本恰 1 单位预算、独立会话记录、归档可重算摘要）；PER_SAMPLE_CAP=1（test_02）。
+3. **超额拒绝**：超总量 → 429 `rejected_over_quota`，零上游、零预算消耗（test_03）。
+4. **到期拒绝**：窗口已结束 → 429 `rejected_window_expired`，零上游、零预算消耗（test_04）。
+5. **流式截止取消**：上游总流时长（40×0.05s）> 共享窗口 0.3s，成功流按构造不可能 → 确定性 504，取消时延有上界断言（test_05）。
+6. **归档摘要**：会话记录 JSON 可整体重算全长 SHA256（test_06）。
+
+边界：不读私有原件或判据；不启用正式配置、真实凭据或模型；全程 127.0.0.1 假上游 + 合成凭据；已复核核心（gateway.py / fake_upstream.py / frozen_quota.py / run_synth_e2e.py）字节不动，回执附 SHA256。
 
 ## 边界与假设（如实记录）
 
