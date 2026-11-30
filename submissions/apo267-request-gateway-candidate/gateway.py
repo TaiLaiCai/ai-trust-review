@@ -23,22 +23,50 @@ from frozen_quota import provision, reserve  # noqa: F401  (re-exported)
 GatewayError = "GatewayError"
 
 
+class GatewayDeadlineError(TimeoutError):
+    """Unified deadline error: every absolute-deadline expiry (connect,
+    per-chunk read, shared window) raises this, regardless of whether the
+    runtime aliases socket.timeout to TimeoutError (3.10+) or not (3.9)."""
+
+
+def _is_deadline_timeout(exc: BaseException) -> bool:
+    """True when exc represents a socket/deadline timeout on ANY supported
+    Python. On 3.10+ socket.timeout IS TimeoutError; on 3.9 it is a bare
+    OSError subclass, so an explicit check is required."""
+    if isinstance(exc, GatewayDeadlineError):
+        return True
+    if socket.timeout is TimeoutError:
+        return isinstance(exc, TimeoutError)
+    return isinstance(exc, socket.timeout)
+
+
 class Gateway:
-    """Synthetic request-level gateway over the frozen-quota budget primitive."""
+    """Synthetic request-level gateway over the frozen-quota budget primitive.
+
+    The host is constructed with an APPROVED ABSOLUTE WINDOW (window_start,
+    window_end, synthetic-injected). Every request on this instance shares the
+    same deadline (window_end) — there is no per-request deadline extension.
+    """
 
     def __init__(
         self,
         budget_path: str,
-        approved_targets: Dict[str, Dict[str, Any]],
-        deadline_seconds: float,
+        approved_targets: Dict[str, Any],
+        window_start: float,
+        window_end: float,
         credentials: Optional[Dict[str, str]] = None,
         clock: Any = time.monotonic,
     ) -> None:
-        if not deadline_seconds or deadline_seconds <= 0:
-            raise ValueError("invalid absolute deadline")
+        if type(window_start) is not float and type(window_start) is not int:
+            raise ValueError("window_start must be a number")
+        if type(window_end) is not float and type(window_end) is not int:
+            raise ValueError("window_end must be a number")
+        if window_end <= window_start:
+            raise ValueError("window_end must be after window_start")
         self.budget_path = str(budget_path)
         self.approved_targets = dict(approved_targets)
-        self.deadline_seconds = float(deadline_seconds)
+        self.window_start = float(window_start)
+        self.window_end = float(window_end)
         self.credentials = dict(credentials or {})
         self._clock = clock
         self.run_log: List[Dict[str, Any]] = []
@@ -82,27 +110,29 @@ class Gateway:
         raise TypeError("body must be str, bytes or None")
 
     def _open_stream(self, url: str, data: bytes, headers: Dict[str, str], deadline: float) -> Any:
-        """Open the upstream connection, then verify the absolute deadline
+        """Open the upstream connection, then verify the SHARED deadline
         before reading anything. A deadline already blown at TTFB cancels the
         connection without reading the body."""
         req = urllib.request.Request(url, data=data if data else None, headers=headers, method="POST")
         try:
             response = urllib.request.urlopen(req, timeout=max(0.05, deadline - self._clock()))
-        except socket.timeout:
-            raise TimeoutError("connection timed out")
-        except urllib.error.URLError as exc:
-            reason = getattr(exc, "reason", exc)
-            if isinstance(reason, socket.timeout) or "timed out" in str(reason).lower():
-                raise TimeoutError("connection timed out")
-            raise ConnectionError("upstream connection failed: %s" % (reason,))
+        except Exception as exc:  # narrowed below by re-raise
+            if _is_deadline_timeout(exc):
+                raise GatewayDeadlineError("connection timed out") from exc
+            if isinstance(exc, urllib.error.URLError):
+                reason = getattr(exc, "reason", exc)
+                if _is_deadline_timeout(reason):
+                    raise GatewayDeadlineError("connection timed out") from exc
+                raise ConnectionError("upstream connection failed: %s" % (reason,)) from exc
+            raise
         remaining = deadline - self._clock()
         if remaining <= 0:
             response.close()
-            raise TimeoutError("deadline expired before response headers")
+            raise GatewayDeadlineError("shared deadline expired before response headers")
         return response
 
     def _drain_stream(self, response: Any, deadline: float, chunks_out: List[bytes]) -> int:
-        """Read the streaming response chunk by chunk, enforcing the absolute
+        """Read the streaming response chunk by chunk, enforcing the SHARED
         deadline on every chunk. On expiry the connection is closed immediately
         (cancel) and nothing further is read."""
         consumed = 0
@@ -110,9 +140,15 @@ class Gateway:
             remaining = deadline - self._clock()
             if remaining <= 0:
                 response.close()
-                raise TimeoutError("deadline expired during body stream")
+                raise GatewayDeadlineError("shared deadline expired during body stream")
             self._set_read_deadline(response, remaining)
-            chunk = response.read1(4096) if hasattr(response, "read1") else response.read(4096)
+            try:
+                chunk = response.read1(4096) if hasattr(response, "read1") else response.read(4096)
+            except Exception as exc:
+                if _is_deadline_timeout(exc):
+                    response.close()
+                    raise GatewayDeadlineError("shared deadline expired during body stream") from exc
+                raise
             if not chunk:
                 break
             consumed += len(chunk)
@@ -138,6 +174,26 @@ class Gateway:
         except Exception:
             pass  # best-effort; the chunk loop still checks the deadline
 
+    def _check_window(self) -> Optional[Dict[str, Any]]:
+        """Shared approved window gate: BEFORE any budget is consumed, refuse
+        when the approved absolute window has not opened or has already
+        expired. Returns a rejection record dict, or None when in-window."""
+        now = self._clock()
+        if now < self.window_start:
+            return {"result": "rejected_window_not_open", "upstream_called": False,
+                    "detail": "approved window opens at %s" % self.window_start}
+        if now >= self.window_end:
+            return {"result": "rejected_window_expired", "upstream_called": False,
+                    "detail": "approved window ended at %s" % self.window_end}
+        return None
+
+    def _window_rejection(self, entry_out: Dict[str, Any], record: Dict[str, Any]) -> Dict[str, Any]:
+        entry_out.update(record)
+        self._log(entry_out)
+        return {"status": 429, "result": record["result"],
+                "body": json.dumps({"error": record["result"]}).encode("utf-8"),
+                "record": entry_out}
+
     # -- public API --------------------------------------------------------
 
     def send(self, target_key: str, body: Any = None, encoding: str = "utf-8",
@@ -156,7 +212,13 @@ class Gateway:
         started = self._clock()
         entry_out: Dict[str, Any] = {"target": target_key, "started": started}
 
-        # Budget first: no upstream byte may be sent without a granted reserve.
+        # Shared approved window first: early and expired requests are refused
+        # BEFORE any budget is consumed and without touching the upstream.
+        window_gate = self._check_window()
+        if window_gate is not None:
+            return self._window_rejection(entry_out, window_gate)
+
+        # Budget second: no upstream byte may be sent without a granted reserve.
         if not reserve(self.budget_path):
             entry_out.update({"result": "rejected_over_quota", "upstream_called": False})
             self._log(entry_out)
@@ -164,12 +226,24 @@ class Gateway:
                     "body": json.dumps({"error": "over quota"}).encode("utf-8"),
                     "record": entry_out}
 
-        deadline = self._clock() + self.deadline_seconds
+        # Shared deadline, THIRD check after the reserve: the critical
+        # reserve-then-expire path must not send an upstream byte. The reserved
+        # unit is intentionally NOT returned (spend-once, documented behaviour).
+        if self._clock() >= self.window_end:
+            entry_out.update({"result": "rejected_window_expired_after_reserve",
+                              "upstream_called": False,
+                              "detail": "shared deadline expired after reserve; unit not refunded (spend-once)"})
+            self._log(entry_out)
+            return {"status": 429, "result": "rejected_window_expired_after_reserve",
+                    "body": json.dumps({"error": "gateway deadline expired"}).encode("utf-8"),
+                    "record": entry_out}
+
+        deadline = self.window_end  # ALL requests share the same absolute end
         chunks: List[bytes] = []
         try:
             response = self._open_stream(entry["url"], payload, headers, deadline)
             consumed = self._drain_stream(response, deadline, chunks)
-        except TimeoutError as exc:
+        except GatewayDeadlineError as exc:
             entry_out.update({"result": "cancelled_timeout", "detail": str(exc), "upstream_called": True})
             self._log(entry_out)
             return {"status": 504, "result": "cancelled_timeout",
@@ -192,12 +266,14 @@ def reserve_budget_never_freed() -> bool:
     return True
 
 
-def startup(budget_dir: str, limit: int, approved_targets: Dict[str, Dict[str, Any]],
-            deadline_seconds: float, credentials: Optional[Dict[str, str]] = None) -> Gateway:
+def startup(budget_dir: str, limit: int, approved_targets: Dict[str, Any],
+            window_start: float, window_end: float,
+            credentials: Optional[Dict[str, str]] = None) -> Gateway:
     """Process-embedded startup interface: provision a fresh frozen budget in
-    the dispatcher-supplied directory and return a ready gateway."""
+    the dispatcher-supplied directory, load the APPROVED ABSOLUTE WINDOW, and
+    return a ready gateway whose every request shares the window_end deadline."""
     path = Path(budget_dir)
     path.mkdir(parents=True, exist_ok=True)
     budget = path / "budget.sqlite3"
     provision(budget, limit)
-    return Gateway(str(budget), approved_targets, deadline_seconds, credentials)
+    return Gateway(str(budget), approved_targets, window_start, window_end, credentials)

@@ -1,7 +1,9 @@
 """Synthetic end-to-end harness for the request-level gateway candidate.
 
-Covers: over-quota refusal, connection cancellation (absolute deadline),
-approved fixed targets, auth fields, encoding, and streaming replies.
+Covers: over-quota refusal, connection cancellation (shared absolute window
+deadline), approved fixed targets, auth fields, encoding, streaming replies,
+plus the apo267-window-gap fix regressions (window early/expired refusal,
+critical reserve-then-expire, restart no window extension, shared deadline).
 Uses only synthetic credentials and the local fake upstream.
 Run:  python3 run_synth_e2e.py
 Exit 0 = all cases pass. Any failure exits non-zero.
@@ -20,7 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from fake_upstream import FakeUpstream
-from gateway import Gateway, provision, reserve
+from gateway import Gateway, GatewayDeadlineError, provision, reserve
 from frozen_quota import provision as fq_provision, reserve as fq_reserve  # baseline parity
 
 SYNTH_CREDENTIALS = {"X-Api-Key": "SYNTHETIC-KEY-001", "X-Run-Id": "apo267-synth"}
@@ -45,10 +47,13 @@ class Harness(unittest.TestCase):
         self.upstream.stop()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def fresh_gateway(self, limit: int, deadline: float = 5.0) -> Gateway:
+    def fresh_gateway(self, limit: int, window_end_offset: float = 5.0) -> Gateway:
+        """Approved absolute window: [now, now + offset). Every request on the
+        instance shares the same deadline (window_end)."""
         budget = self.tmp / ("budget-%d.sqlite3" % limit)
         provision(budget, limit)
-        return Gateway(str(budget), self.targets, deadline, SYNTH_CREDENTIALS)
+        now = time.monotonic()
+        return Gateway(str(budget), self.targets, now, now + window_end_offset, SYNTH_CREDENTIALS)
 
     # 1. Over-quota refusal ----------------------------------------------
 
@@ -68,7 +73,7 @@ class Harness(unittest.TestCase):
 
     @case
     def test_02_deadline_cancels_streaming_connection(self):
-        gw = self.fresh_gateway(limit=10, deadline=1.2)  # stream lasts ~14s; deadline 1.2s
+        gw = self.fresh_gateway(limit=10, window_end_offset=1.2)  # stream lasts ~14s; shared end at +1.2s
         t0 = time.monotonic()
         out = gw.send("stream-sse", body='{"q":1}', auth_fields=SYNTH_CREDENTIALS)
         elapsed = time.monotonic() - t0
@@ -129,12 +134,12 @@ class Harness(unittest.TestCase):
 
     @case
     def test_06_streaming_chunks_counted_against_one_reserve(self):
-        gw = self.fresh_gateway(limit=3, deadline=4.0)
+        gw = self.fresh_gateway(limit=3, window_end_offset=4.0)
         out = gw.send("stream-sse", body="{}", auth_fields=SYNTH_CREDENTIALS)
-        # stream (40 chunks × 0.35s ≈ 14s) exceeds the 4s deadline; expect 504
+        # stream (40 chunks × 0.35s ≈ 14s) exceeds the shared end (+4s); expect 504
         self.assertEqual(out["status"], 504)
-        # with a generous deadline the full stream should count as ONE reserve
-        gw2 = self.fresh_gateway(limit=1, deadline=30.0)
+        # with a generous shared window the full stream should count as ONE reserve
+        gw2 = self.fresh_gateway(limit=1, window_end_offset=30.0)
         out2 = gw2.send("stream-sse", body="{}", auth_fields=SYNTH_CREDENTIALS)
         self.assertEqual(out2["status"], 200)
         self.assertGreater(len(out2["chunks"]), 0)
@@ -153,6 +158,114 @@ class Harness(unittest.TestCase):
         self.assertFalse(fq_reserve(p))
         with self.assertRaises(ValueError):
             fq_provision(self.tmp / "bad.sqlite3", "3")
+
+
+# Shared approved window (apo267-window-gap fix) ---------------------------
+
+    @case
+    def test_08_window_not_open_refused_without_budget_or_upstream(self):
+        budget = self.tmp / "budget-early.sqlite3"
+        provision(budget, 5)
+        now = time.monotonic()
+        gw = Gateway(str(budget), self.targets, now + 60.0, now + 120.0, SYNTH_CREDENTIALS)
+        before = len(self.upstream.requests_seen)
+        out = gw.send("echo-instant", body="{}", auth_fields=SYNTH_CREDENTIALS)
+        self.assertEqual(out["status"], 429)
+        self.assertEqual(out["result"], "rejected_window_not_open")
+        self.assertEqual(len(self.upstream.requests_seen), before, "no upstream before window opens")
+        conn = sqlite3.connect(str(budget))
+        remaining = conn.execute("SELECT remaining FROM budget").fetchone()[0]
+        conn.close()
+        self.assertEqual(remaining, 5, "no budget consumed before window opens")
+
+    @case
+    def test_09_window_expired_refused_without_budget_or_upstream(self):
+        budget = self.tmp / "budget-expired.sqlite3"
+        provision(budget, 5)
+        now = time.monotonic()
+        gw = Gateway(str(budget), self.targets, now - 60.0, now - 30.0, SYNTH_CREDENTIALS)
+        before = len(self.upstream.requests_seen)
+        out = gw.send("echo-instant", body="{}", auth_fields=SYNTH_CREDENTIALS)
+        self.assertEqual(out["status"], 429)
+        self.assertEqual(out["result"], "rejected_window_expired")
+        self.assertEqual(len(self.upstream.requests_seen), before, "no upstream after window ends")
+        conn = sqlite3.connect(str(budget))
+        remaining = conn.execute("SELECT remaining FROM budget").fetchone()[0]
+        conn.close()
+        self.assertEqual(remaining, 5, "no budget consumed after window ends")
+
+    @case
+    def test_10_critical_reserve_then_expire_sends_no_upstream(self):
+        # Injected clock: the reserve succeeds INSIDE the window; by the time
+        # the post-reserve pre-send check runs, the shared deadline has passed.
+        budget = self.tmp / "budget-critical.sqlite3"
+        provision(budget, 5)
+        now = time.monotonic()
+        state = {"n": 0}
+
+        class CriticalClock:
+            def __call__(self):
+                # 1st call: window gate (inside window); 2nd: started stamp;
+                # 3rd: fake reserve timing is real; subsequent calls: past end.
+                state["n"] += 1
+                if state["n"] <= 2:
+                    return now
+                return now + 10.0  # window already ended
+
+        gw = Gateway(str(budget), self.targets, now, now + 5.0, SYNTH_CREDENTIALS, clock=CriticalClock())
+        before = len(self.upstream.requests_seen)
+        out = gw.send("echo-instant", body="{}", auth_fields=SYNTH_CREDENTIALS)
+        self.assertEqual(out["status"], 429)
+        self.assertEqual(out["result"], "rejected_window_expired_after_reserve")
+        self.assertEqual(len(self.upstream.requests_seen), before, "no upstream byte after shared deadline")
+        conn = sqlite3.connect(str(budget))
+        remaining = conn.execute("SELECT remaining FROM budget").fetchone()[0]
+        conn.close()
+        self.assertEqual(remaining, 4, "reserve happened, unit NOT refunded (spend-once, documented)")
+
+    @case
+    def test_11_restart_does_not_extend_window(self):
+        # A reconstructed Gateway loading the SAME approved window must not
+        # gain a fresh deadline: once the window has ended, a new instance
+        # (simulated restart) still refuses.
+        budget = self.tmp / "budget-restart.sqlite3"
+        provision(budget, 5)
+        now = time.monotonic()
+        gw = Gateway(str(budget), self.targets, now, now + 5.0, SYNTH_CREDENTIALS)
+        out = gw.send("echo-instant", body="{}", auth_fields=SYNTH_CREDENTIALS)
+        self.assertEqual(out["status"], 200)
+        time.sleep(0.2)
+        # Simulated restart: fresh instance, same approved absolute window.
+        gw2 = Gateway(str(budget), self.targets, now, now + 5.0, SYNTH_CREDENTIALS)
+        before = len(self.upstream.requests_seen)
+        # force the original window to be over by using a clock past its end
+        class RestartClock:
+            def __call__(self):
+                return now + 10.0
+        gw3 = Gateway(str(budget), self.targets, now, now + 5.0, SYNTH_CREDENTIALS, clock=RestartClock())
+        out3 = gw3.send("echo-instant", body="{}", auth_fields=SYNTH_CREDENTIALS)
+        self.assertEqual(out3["status"], 429)
+        self.assertEqual(out3["result"], "rejected_window_expired")
+        self.assertEqual(len(self.upstream.requests_seen), before, "no upstream after restart past window")
+        # and the window state itself was never persisted/extended by instance 1
+        self.assertEqual(gw3.window_end, gw.window_end, "window end unchanged across restart")
+
+    @case
+    def test_12_all_requests_share_one_deadline(self):
+        # Sequential requests all draw from the SAME window_end: later
+        # requests get the remaining time, not a fresh per-request deadline.
+        gw = self.fresh_gateway(limit=10, window_end_offset=2.0)
+        out1 = gw.send("echo-instant", body="{}", auth_fields=SYNTH_CREDENTIALS)
+        self.assertEqual(out1["status"], 200)
+        time.sleep(1.2)
+        out2 = gw.send("echo-instant", body="{}", auth_fields=SYNTH_CREDENTIALS)
+        self.assertEqual(out2["status"], 200)  # still inside the shared window
+        time.sleep(1.2)  # now past window_end
+        out3 = gw.send("echo-instant", body="{}", auth_fields=SYNTH_CREDENTIALS)
+        self.assertEqual(out3["status"], 429, "shared window expiry applies to every request")
+        self.assertEqual(out3["result"], "rejected_window_expired")
+        with self.assertRaises(ValueError):
+            Gateway(self.tmp / "bad-window.sqlite3", self.targets, 10.0, 5.0, SYNTH_CREDENTIALS)
 
 
 def main() -> int:
