@@ -91,6 +91,28 @@ python3 run_e2e_apo271_r3.py          # Python 3.11
 
 边界：分项层回滚仅在发送失败（连接错误/网关拒绝）时返还分项单位；共享 frozen 预算保持 spend-once 语义不变（继承已复审核心行为）。分项强制是候选层，不改已复审核心四文件字节。
 
+## APO-271 R5 增量：同一 sample_id 双体核验（初始 + 可信工具返回续轮）
+
+针对派单评论 41bfeaf3-6f6a-4530-b541-68b4e5e65061（离线合成候选核验，不触目标机）：现有入口覆盖判断——`per_sample_enforcer.py` 绑定为单摘要不可变，续轮 body 直发会按错配拒绝，「同一 id 的可信返回续轮」入口缺失 → 本轮在 harness 层补齐（R3 文件与核心四文件字节不动）。
+
+```bash
+python3 run_e2e_apo271_r5.py          # Python 3.11
+/usr/bin/python3 run_e2e_apo271_r5.py # Python 3.9.6
+```
+
+预期退出码 0，8 项全绿（约 4 秒）。覆盖：
+
+1. **注册续轮放行**：同一 id 两份不同 body——初始 + 显式注册的可信工具返回续轮——均按账本放行，各耗 1 共享单位；逐请求记录 request_id/attempt/kind/forwarded/计数（test_01）。
+2. **未注册续轮拒绝**：无显式注册的续轮 body → 429 `rejected_mismatch`，零上游、零预算；无可信标记的注册调用 PermissionError 拒绝（隐式自动注册禁止）（test_02）。
+3. **重放拒绝**：初始或续轮任一 body 的第二次发送 → 429 `rejected_replay`，零上游、零预算（test_03）。
+4. **第三份 body 拒绝 + 注册冻结**：第三份 body `rejected_mismatch`；续轮摘要一经注册即冻结，换绑拒绝（test_04）。
+5. **未知 ID**：未绑定 id 任何动作前 KeyError（test_05）。
+6. **共享总量 8 不放宽**：初始 + 续轮混合计入共享预算，恰 8 次放行后第 9 请求（合法续轮）由已复审核心共享闸 `rejected_over_quota` 拒绝，零上游、零预算（test_06）。
+7. **跨重启 + skill_view 续轮**：台账状态跨进程重启与专用 loader 续轮不重置；重启后首次续轮放行（账本不过度拒绝）、其后重放拒绝（test_07）。
+8. **归档可重算**：请求记录 JSON 整体重算 SHA256 稳定（test_08）。
+
+边界：`RenewalLedger`/`RenewalEnforcingGateway` 仅存在于 `run_e2e_apo271_r5.py` harness 内（合成包装层），不改 R3 候选 `PER_SAMPLE_CAP=1` 行为；续轮摘要为固定种子派生（跨机器逐字节一致）。
+
 ## 边界与假设（如实记录）
 
 - 预算目录 owner-only 由调度方（dispatcher）保证，候选不强制 chmod（继承 APO-266 结论的假设）。
