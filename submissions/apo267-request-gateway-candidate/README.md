@@ -213,3 +213,25 @@ python3 run_e2e_apo271_r8.py          # Python 3.11
 - 多进程并发压共享预算：NOT_TESTED（顺序子进程联测）。
 - codex-cli 其他版本 wire 兼容性：NOT_TESTED（仅实测本机 0.171.0）。
 - 独立复核：NOT_TESTED → 沿 APO-272 交 Pi（Cursor）非作者复核。
+
+## R9 · 模型生成 HTTP 出口限额入口（指令 f17c0a03）
+
+把可交付限额入口 `model_quota_proxy.py` 置于真实本地 Codex CLI 与独立回环假 Responses API（fake_model_server.py）之间：codex 的 model_provider base_url 指向代理端口，代理对每次生成 POST /v1/* 在转发前以冻结基元 `frozen_quota.reserve` 扣**独立模型侧预算**（独立 sqlite，独立于工具侧账本，不重复计数）；预算耗尽即回 429（`model_budget_exhausted`），模型端零收件。入口逐请求落 JSONL（观测 body 摘要 / forwarded / refused），与假模型自身日志逐一对账。
+
+- **预算 1**（test_01）：入口观察到第 2 次生成尝试并拒绝（恰 1 forwarded / 1 refused）；独立模型端恰收 1 次，且收到的正是第 1 个 body（摘要逐字节对账）；客户端侧拒绝可见（turn 不完成、无 final 消息）；工具转发在本会话内已成立（回执 result=ok、upstream_called=true）。
+- **预算 2**（test_02）：模型端恰收 2 次（两个互异摘要——第 2 次携带工具返回），turn 完成，final 消息逐字引用工具结果（含回执 request_id+body_sha256 双见证）。
+- 冻结复核：已复审核心四文件 + 全部既有交付文件（含 R7/R8 harness）SHA256 字节等同断言（test_00）。
+
+```bash
+python3 run_e2e_apo271_r9.py          # Python 3.11
+/usr/bin/python3 run_e2e_apo271_r9.py # Python 3.9.6
+```
+
+预期退出码 0，3 项全绿（约 30–40 秒/版本，含 2 次真实 codex exec 会话）；summary 末行 `subprocess_reclaim: leftover_children=0`。
+
+## NOT_TESTED（R9）
+
+- 真实 Instabox 目标环境 / 真实模型 / 正式凭据：NOT_TESTED（本轮回环合成范围）。
+- 多进程并发压模型侧预算：NOT_TESTED（reserve 为原子单语句，但未做并发实测）。
+- codex-cli 其他版本 wire 兼容性：NOT_TESTED（仅实测本机 0.171.0）。
+- 独立复核：NOT_TESTED → 沿 APO-272 交 Pi（Cursor）对精确提交复核。
