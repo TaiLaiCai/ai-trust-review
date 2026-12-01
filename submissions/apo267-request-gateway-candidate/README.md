@@ -259,3 +259,27 @@ python3 run_e2e_apo271_r10.py          # Python 3.11
 - 真实 Instabox 目标环境 / 真实模型 / 正式凭据：NOT_TESTED（本轮回环合成范围）。
 - codex-cli 其他版本 wire 兼容性：NOT_TESTED（仅实测本机 0.171.0）。
 - 独立复核：NOT_TESTED → 沿 APO-272 交 Pi（Cursor）非作者复核。
+
+## R11 · 可交付宿主启动入口（限时停止边界）（指令 f5505d9b）
+
+把 R10 已实测的「按本次运行限时停止」（进程组 SIGTERM → grace 5s → 仅未退时升级 SIGKILL，升级级别如实记录）从 harness 内部抽出为**可独立调用的宿主启动入口** `launch_entry.py`，并经该入口原样跑一次本地流中到期合成验收：
+
+- **入口边界**：`launch_entry.py` 只做「启动 + 限时停止」——spawn 一个真实 `codex exec` 会话（独立进程组），唯一停止条件是 `--runtime-seconds` 墙钟；持有零配置零机密（会话配置全部由调用方写入，同 R7–R10）。退出码语义：0 自退 / 3 限时停止报告 / 2 用法错误。
+- **流中到期验收**（test_01）：真实 codex 会话（回环慢流合成模型 + 未改动 R9 代理 / R6 CLI / MCP 链）由入口启动，12s 上限恰在流在途时到期；实测 `outcome=time_limited_stop`、`escalation=sigterm_sufficient`、被终止会话后代 0 残留、无关旁观进程 2/2 存活。
+- **入口守卫**（test_02）：`--help` 退出 0；缺 `--runtime-seconds` 拒绝启动退出 2——入口可独立调用。
+- **429 结论归档不重跑**：codex-cli 0.171.0、本合成 429 error body 形态（`model_budget_exhausted`）在 10 秒观察窗内无自动重试（R10 budget0/1 实测），逐字段入 test_01 归档。
+- 冻结复核（test_00）：已复审核心 + R6–R10 全部交付文件 SHA256 字节等同断言。
+
+```bash
+python3 run_e2e_apo271_r11.py          # Python 3.11
+/usr/bin/python3 run_e2e_apo271_r11.py # Python 3.9.6
+```
+
+预期退出码 0，3 项全绿（约 20–30 秒/版本，含 1 次真实 codex exec 会话 + 12s 上限 + 5s grace）。
+
+## NOT_TESTED（R11）
+
+- SIGKILL 升级路径：NOT_TESTED as PASSED PATH（两版本实测 `escalation=sigterm_sufficient`，升级分支未触发；实现存在且级别如实记录）。
+- 3.9.6 首跑 test_01 一次间歇失败（复跑 2 次均 3/3 rc=0）：未定因——首跑 stdout 被截断、stderr 为空，失败详情不可恢复，照实保留不转 PASS。
+- 真实 Instabox 目标环境 / 真实模型 / 正式凭据 / 专用账号隔离：NOT_TESTED（本轮回环合成范围）。
+- 独立复核：NOT_TESTED → 沿 APO-272 交 Pi（Cursor）非作者复核。
