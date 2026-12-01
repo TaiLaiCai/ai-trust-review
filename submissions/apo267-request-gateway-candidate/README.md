@@ -307,3 +307,21 @@ python3 run_e2e_apo271_r12.py          # Python 3.11
 - 绝对窗口与正式批准流的对接（谁签发 approved_start/deadline 的正式签发人流程）：NOT_TESTED（本轮仅离线合成，宿主写 state 为结构等价）。
 - 真实 Instabox 目标环境 / 真实模型 / 正式凭据 / 专用账号隔离：NOT_TESTED（本轮回环合成范围）。
 - 独立复核：NOT_TESTED → 沿 APO-272 交 Pi（Cursor）非作者复核。
+
+## R13 · 进程组整组回收（pgroup_window_launch_entry）（指令 23b74294 / 94a5b086 / Pi 探针报告 66c53153…）
+
+R12 入口的实测缺陷（Pi 0bbdabda 复现）：主进程 TERM 后 grace 内先退时，`proc.wait(timeout=grace)` 只等主 PID → 入口报 `sigterm_sufficient` rc=3，同组忽略 TERM 的孙进程仍存活约 20s，SIGKILL 永不触发。R13 新增 `pgroup_window_launch_entry.py`（新文件）：R12 窗口契约原样保留（宿主写 state 只读、too-early/expired 拒启、runtime 钳制到 deadline 剩余、重启不续窗），停止段改为整组感知回收——SIGTERM 进程组 → grace 期间轮询**整个进程组**（ps pgid，排除 zombie）→ grace 末任一成员存活（即使主 PID 已退）即 killpg SIGKILL → 复核组清零；组员数/幸存者/击杀 PID 全部如实记录，仅整组在 grace 内退出才报 `sigterm_sufficient`。
+
+```bash
+python3 run_e2e_apo271_r13.py          # Python 3.11
+/usr/bin/python3 run_e2e_apo271_r13.py # Python 3.9.6
+```
+
+6 用例：test_00 冻结文件（19 个含 R12 交付）字节等同；test_01 **失败基线保留**（合成替身客户端驱动冻结版入口，PASS=缺陷可复现：rc=3 sigterm_sufficient 且孙进程存活）；test_02 同一反例经新入口 → `sigkill_after_grace_Ns`、组清零、旁观者存活；test_03 正常 TERM 不回退（真实 codex 流中限时停止 → 整组 sigterm_sufficient、后代 0、旁观者 2/2）；test_04 窗口守卫回归（too-early/expired rc=2、--help rc=0、缺参 rc=2）；test_05 重启不续窗（state 字节不变、重启 refused expired）。预期退出码 0，双版本同形。
+
+## NOT_TESTED（R13）
+
+- 真实 codex 自身产生 TERM 抗性孙进程的场景：NOT_TESTED（失败基线与修复验证用合成替身客户端驱动同一进程组语义；真实会话正常 TERM 路径已由 test_03 真实 codex 实测）。
+- SIGKILL 后组仍不清零的路径（survivors_after_kill 非空如实上报分支）：NOT_TESTED as PASSED PATH（两版本实测 kill 后组全清）。
+- 真实 Instabox 目标环境 / 真实模型 / 正式凭据 / 专用账号隔离：NOT_TESTED（回环合成范围不变）。
+- 独立复核：NOT_TESTED → 沿 APO-272 交 Pi（Cursor）非作者复核。
