@@ -132,3 +132,31 @@ python3 run_e2e_apo271_r5.py          # Python 3.11
 ## 接棒
 
 交付后由未参与本次修复的执行·Cursor 复审（APO-270：对照 Python 3.9.6 两项异常及 3.11 基线，独立检查共同截止）并回写 APO-195；最终由 Mac Cai 核收。本席不签发运行授权、不改正式配置。
+
+## R6 — 续轮绑定接入可被真实 CLI 调用的候选入口（renewal_entry.py）
+
+针对派单评论 da818480-54e8-436e-9cd6-f2c282590966：R5 的续轮绑定仅存在于 harness 层（`run_e2e_apo271_r5.py` 内的 `RenewalLedger`），无可执行 CLI 入口 → R6 接入独立候选入口 `renewal_entry.py`，R3 候选与核心四文件字节不动。
+
+```bash
+python3 renewal_entry.py init --state-dir <dir> --window-start <epoch> --window-end <epoch> --shared-cap 8 --targets-file <f>
+python3 renewal_entry.py send --state-dir <dir> --sample-id <id> --target echo-instant --body-file <f> --api-key SYNTHETIC-KEY-001
+python3 renewal_entry.py receipts --state-dir <dir>   # {"count", "log_sha256"}
+python3 run_e2e_apo271_r6.py          # Python 3.11
+/usr/bin/python3 run_e2e_apo271_r6.py # Python 3.9.6
+```
+
+要点：
+
+1. **真实 CLI 回执**：每条 send 由独立子进程执行，stdout 恰一行 JSON 回执（request_id/sample_id/kind/status/result/body_sha256/forwarded/upstream_called/shared_remaining_after），逐请求 append-only 落盘 `request-log.jsonl`，`receipts` 子命令可复算整体 SHA256。harness 全部用例经子进程驱动，无进程内对象直调。
+2. **复用已审账本与核心**：分项闸走未修改的 `per_sample_enforcer.PerSampleEnforcer`（每 kind cap=1，renewal 以派生稳定 id `<id>#renewal` 绑定于同一台账）；共享预算与绝对窗口走未修改的 `gateway.Gateway` + `frozen_quota`，上游为回环 `fake_upstream`。
+3. **可信绑定由宿主建立**：CLI 无 bind 路径；宿主写 state.json（绑定不可变）并向台账注册初始/续轮摘要。未注册 body → `rejected_mismatch`；已发 body 重发 → `rejected_replay`；未绑定 id → `rejected_unknown_id`；均零上游、零预算。
+4. **共享总量 8 不放宽**：恰 8 次放行后第 9 请求由已审核心共享闸 `rejected_over_quota` 拒绝。
+5. **跨进程时钟**：窗口为宿主注入的 epoch 墙钟（CLI 侧 Gateway 传 `clock=time.time`）；3.9.6 复跑曾暴露 monotonic 跨进程不可比缺陷，已修复并由双版本复跑覆盖。
+
+预期 `run_e2e_apo271_r6.py` 退出码 0，8 项全绿（约 5–6 秒）。
+
+## NOT_TESTED（R6）
+
+- 真实 Instabox / 真实模型 / 正式凭据：NOT_TESTED（授权范围仅纯合成开发与本地离线测试）。
+- 多进程并发压共享预算：NOT_TESTED（顺序子进程联测；账本并发安全性沿用已审账本的事务语义）。
+- 独立复核：NOT_TESTED → 沿 APO-272 交执行·Cursor 非作者复核。
