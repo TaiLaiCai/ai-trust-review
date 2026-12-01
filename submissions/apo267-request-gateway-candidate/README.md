@@ -235,3 +235,27 @@ python3 run_e2e_apo271_r9.py          # Python 3.11
 - 多进程并发压模型侧预算：NOT_TESTED（reserve 为原子单语句，但未做并发实测）。
 - codex-cli 其他版本 wire 兼容性：NOT_TESTED（仅实测本机 0.171.0）。
 - 独立复核：NOT_TESTED → 沿 APO-272 交 Pi（Cursor）对精确提交复核。
+
+## R10 · 429 自动重试断言 × deadline 中途终止进程组（指令 21d22f0d）
+
+闭合 Pi 核收 R9 后列出的两项原范围差额，均用**真实已安装 Codex CLI**（非手写跨进程探针）实测：
+
+- **Codex 自身 429 自动重试**（test_01，budget 1）：真实会话经未改动的 R9 入口 `model_quota_proxy.py` 收到第 2 次生成 attempt 的 429 后，退出码观察窗 10 秒内独立模型端收件字节数与入口日志字节数**冻结不变**——无重试、无进一步生成 attempt；模型端恰收 1 次。实测 codex_rc=1，无自动重试。
+- **budget 0 实测重试计数**（test_02）：第 1 次生成 attempt 即 429；实测 10 秒观察窗内总 attempt 数 = 1（**retry_after_first = 0**，codex-cli 0.171.0 对本合成 429 响应形态不重试，如实记录非预设），模型端收件 = 0。注意：此为该合成 error body 下的实测，不外推为 codex 对任意 429 形态的策略。
+- **deadline 中途终止**（test_03）：新增独立 slow-streaming 合成模型 `slow_model_server.py`（冻结 fake_model_server.py 不动，SSE 流慢滴保持打开约 30 秒）；真实 codex 会话在生成流在途（首个 POST 已入日志 +2 秒、会话仍存活）由宿主对**进程组** SIGTERM，grace 5 秒，未退才升级 SIGKILL——升级级别实测记录（本机两版本均 `sigterm_sufficient`，SIGKILL 未触发）。终止后 3 秒 ps 扫描（排除 harness 自跟踪的后台服务）：被杀会话的 codex / MCP server / renewal_entry / fake_upstream 后代 **0 残留**。
+- 冻结复核（test_00）：已复审核心四文件 + 全部既有交付（含 R9 harness 与 model_quota_proxy）SHA256 字节等同断言。
+
+```bash
+python3 run_e2e_apo271_r10.py          # Python 3.11
+/usr/bin/python3 run_e2e_apo271_r10.py # Python 3.9.6
+```
+
+预期退出码 0，4 项全绿（约 60–90 秒/版本，含 3 次真实 codex exec 会话 + 10 秒×2 观察窗 + 5 秒 grace）；summary 末行 `subprocess_reclaim: leftover_children=0`。
+
+## NOT_TESTED（R10）
+
+- codex 对**其他 429 响应形态**（如标准 OpenAI error envelope、Retry-After 头）的自动重试策略：NOT_TESTED（budget0 实测仅覆盖本合成 error body 形态，不外推）。
+- SIGKILL 升级路径的强杀语义：NOT_TESTED as PASSED PATH（grace 内 SIGTERM 恒生效，升级分支未被触发；实现存在且如实记录升级级别）。
+- 真实 Instabox 目标环境 / 真实模型 / 正式凭据：NOT_TESTED（本轮回环合成范围）。
+- codex-cli 其他版本 wire 兼容性：NOT_TESTED（仅实测本机 0.171.0）。
+- 独立复核：NOT_TESTED → 沿 APO-272 交 Pi（Cursor）非作者复核。
