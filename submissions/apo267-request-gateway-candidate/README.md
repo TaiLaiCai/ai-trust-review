@@ -283,3 +283,27 @@ python3 run_e2e_apo271_r11.py          # Python 3.11
 - 3.9.6 首跑 test_01 一次间歇失败（复跑 2 次均 3/3 rc=0）：未定因——首跑 stdout 被截断、stderr 为空，失败详情不可恢复，照实保留不转 PASS。
 - 真实 Instabox 目标环境 / 真实模型 / 正式凭据 / 专用账号隔离：NOT_TESTED（本轮回环合成范围）。
 - 独立复核：NOT_TESTED → 沿 APO-272 交 Pi（Cursor）非作者复核。
+
+## R12 · 绝对窗口整合（window_launch_entry）（指令 c3aaa468 / Pi 缺口 f9c9a0b4）
+
+R11 入口的唯一停止条件是相对 `--runtime-seconds`；Pi 核收意见（f9c9a0b4）指出绝对窗口契约尚未贯穿入口：过早/过期拒启、runtime 不超过 deadline 剩余、迟启剩余时长、重启不续窗均无证据。本轮新增**绝对窗口版宿主启动入口** `window_launch_entry.py`（launch_entry.py 及全部既有交付字节不动），批准窗由宿主一次性写入 window state JSON（`{approved_start, approved_deadline}` epoch 秒），入口对 state **只读**：
+
+- **过早拒启**（test_01）：approved_start 未到 → rc=2、`refusal_reason=too_early`、零 codex 进程。
+- **过期拒启 + 用法守卫**（test_02）：deadline 已过 → rc=2、`refusal_reason=expired`；`--help` 退出 0、缺 `--window-state` 退出 2。
+- **runtime 钳制**（test_03）：请求 600s、窗口剩余 8s → 准入后生效上限=min(600, 剩余)=8s，`runtime_clamped=true`，实际停止 8.0s，停止时刻不越过绝对 deadline（grace 只影响升级、不影响停止时刻）。
+- **在途绝对到期**（test_04）：真实 codex 会话经入口、请求 runtime 600s 使**绝对 deadline**（12s 窗）成为触发者；流已开（慢流模型收到 POST）→ `outcome=time_limited_stop`、`escalation` 级别如实记录、后代 0 残留、旁观进程 2/2 存活。
+- **重启不续窗**（test_05）：首次会话钳制停止后，window state 文件 SHA256 字节不变（入口只读）；重启（新进程、同一 state）→ `refused expired`；窗口永不续期。
+
+```bash
+python3 run_e2e_apo271_r12.py          # Python 3.11
+/usr/bin/python3 run_e2e_apo271_r12.py # Python 3.9.6
+```
+
+预期退出码 0，6 项全绿（约 60–90 秒/版本，含 3 次真实 codex exec 会话：8s 钳制 + 12s 绝对到期 + 8s 钳制重启）。
+
+## NOT_TESTED（R12）
+
+- SIGKILL 升级路径：NOT_TESTED as PASSED PATH（两版本实测 `escalation=sigterm_sufficient`，升级分支未触发；实现存在且级别如实记录）。
+- 绝对窗口与正式批准流的对接（谁签发 approved_start/deadline 的正式签发人流程）：NOT_TESTED（本轮仅离线合成，宿主写 state 为结构等价）。
+- 真实 Instabox 目标环境 / 真实模型 / 正式凭据 / 专用账号隔离：NOT_TESTED（本轮回环合成范围）。
+- 独立复核：NOT_TESTED → 沿 APO-272 交 Pi（Cursor）非作者复核。
