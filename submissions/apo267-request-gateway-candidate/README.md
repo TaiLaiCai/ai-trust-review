@@ -160,3 +160,29 @@ python3 run_e2e_apo271_r6.py          # Python 3.11
 - 真实 Instabox / 真实模型 / 正式凭据：NOT_TESTED（授权范围仅纯合成开发与本地离线测试）。
 - 多进程并发压共享预算：NOT_TESTED（顺序子进程联测；账本并发安全性沿用已审账本的事务语义）。
 - 独立复核：NOT_TESTED → 沿 APO-272 交执行·Cursor 非作者复核。
+
+## R7 · 真实 Codex 客户端验收（run_e2e_apo271_r7.py + codex_skillview_mcp.py + fake_model_server.py）
+
+以**真实已安装 Codex CLI**（`codex exec`，codex-cli 0.171.0）为受测客户端验收 R6 候选：一次真实 Codex 会话对合成 MCP 工具 `s1_evidence.skill_view` 发起调用，该工具 handler 以子进程方式启动 R6 候选 CLI（renewal_entry.py），回执 JSON 原样作为工具结果返回；假 Responses API 模型服务（回环 only、固定合成响应）把 function_call_output 逐字回显进同一会话的最终消息，harness 断言回执 request_id+body_sha256 出现在其中，闭合「工具结果进入同一会话下一次生成请求」验收链。
+
+```bash
+python3 run_e2e_apo271_r7.py          # Python 3.11
+/usr/bin/python3 run_e2e_apo271_r7.py # Python 3.9.6
+```
+
+要点：
+
+1. **wire 细节**（spike 实测，fake_model_server.py 固化）：SSE（text/event-stream）逐事件带 type；function_call 须带 namespace 才能被 codex 路由配对。
+2. **MCP 子进程不继承宿主 env**（codex-cli 0.171.0 实测）：s1_evidence 配置经 config.toml args 以 argv 显式传参（env 仅作手动调用回退）；env-only 配置会以 "Transport closed" 死亡。
+3. **隔离**：专用 CODEX_HOME（temp 目录，用户真实 codex 配置/会话不触碰）；假模型与假上游均仅绑 127.0.0.1；合成 key SYNTHETIC-KEY-001；无真实模型服务。
+4. **账本语义不变**：初始/续轮走未修改 R6 CLI + PerSampleEnforcer + Gateway/frozen_quota；重放 rejected_replay、错配 rejected_mismatch 均零上游零预算；共享总量 8 不放宽（用例内保持既有断言）。
+5. **冻结复核**：test_00 对核心四文件 + per_sample_enforcer.py + R6 夹具做 SHA256 字节等同断言。
+
+预期 `run_e2e_apo271_r7.py` 退出码 0，4 项全绿（约 15–25 秒/版本，含真实 codex exec 会话）。
+
+## NOT_TESTED（R7）
+
+- 真实 Instabox / 真实模型 / 正式凭据：NOT_TESTED（授权范围仅纯合成开发与本地离线测试）。
+- 多进程并发压共享预算：NOT_TESTED（沿用 R6 顺序子进程联测范围）。
+- codex-cli 其他版本（<0.171.0 或未来版本）wire 兼容性：NOT_TESTED（仅实测本机 0.171.0）。
+- 独立复核：NOT_TESTED → 沿 APO-272 交执行·Cursor 非作者复核。
