@@ -68,6 +68,29 @@ python3 run_e2e_apo271.py          # Python 3.11
 
 边界：不读私有原件或判据；不启用正式配置、真实凭据或模型；全程 127.0.0.1 假上游 + 合成凭据；已复核核心（gateway.py / fake_upstream.py / frozen_quota.py / run_synth_e2e.py）字节不动，回执附 SHA256。
 
+## APO-271 R3 增量：稳定 ID 分项强制候选 + 失败基线保留
+
+针对 APO-272 独立复核发现（同一样本连续 3 次均抵达模拟上游，报告 SHA256 `36beb33219614ad3d991fd43c3242f5f0991ec8d931d20dbbef51c2621d53760`）：
+
+```bash
+python3 run_e2e_apo271_r3.py          # Python 3.11
+/usr/bin/python3 run_e2e_apo271_r3.py # Python 3.9.6
+```
+
+预期退出码 0，9 项全绿（约 5 秒）。覆盖：
+
+0. **失败基线（保留，照实标注）**：裸已复审网关下同一样本 3 连发均抵达上游、各耗 1 共享单位——缺陷冻结测试，PASS 条件就是缺陷可复现（test_00）。
+1. **分项强制候选**：`per_sample_enforcer.py`（SQLite 台账，事务内 BEGIN IMMEDIATE 串行化）+ `EnforcingGateway` 包装层。同一样本达分项上限（1）后下一次 `rejected_per_sample_cap`，模拟上游计数不增加、共享预算不动（test_01）。
+2. **未知 ID**：未绑定 ID 在任何预算/上游动作前 KeyError 拒绝（test_02）。
+3. **错配 ID**：body 全长 SHA256 ≠ 绑定摘要 → ValueError 拒绝；绑定不可变（同 ID 重绑不同摘要拒绝）（test_03）。
+4. **同 ID 并发**：6 线程争同一稳定 ID，恰 1 过、5 拒、上游恰 1 次（test_04）。
+5. **跨重启持久**：新 enforcer/gateway 实例接同一台账，重试仍拒；其他样本不受影响（test_05）。
+6. **共享总量 8 不放宽**：八个不同样本恰耗尽；第 9 请求（同 ID）由分项闸先行拒绝，零上游零预算（test_06）。
+7. **专用 skill_view 续轮映射**：专用 loader 对象（非裸 cat/read）逐轮重读契约，摘要稳定；分项台账跨续轮不重置，耗尽的样本续轮后仍拒（test_07）。
+8. **台账簿记单元**：reserve/commit/rollback 语义与并发预留失败路径（test_08）。
+
+边界：分项层回滚仅在发送失败（连接错误/网关拒绝）时返还分项单位；共享 frozen 预算保持 spend-once 语义不变（继承已复审核心行为）。分项强制是候选层，不改已复审核心四文件字节。
+
 ## 边界与假设（如实记录）
 
 - 预算目录 owner-only 由调度方（dispatcher）保证，候选不强制 chmod（继承 APO-266 结论的假设）。
