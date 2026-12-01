@@ -186,3 +186,30 @@ python3 run_e2e_apo271_r7.py          # Python 3.11
 - 多进程并发压共享预算：NOT_TESTED（沿用 R6 顺序子进程联测范围）。
 - codex-cli 其他版本（<0.171.0 或未来版本）wire 兼容性：NOT_TESTED（仅实测本机 0.171.0）。
 - 独立复核：NOT_TESTED → 沿 APO-272 交执行·Cursor 非作者复核。
+
+## R8 · 逐实际生成请求硬上限 × 独立假上游对账（run_e2e_apo271_r8.py）
+
+R7 已核收链（fa9be63）上的最小增量：**首轮与工具返回后的续轮均经过同一计数入口**（真实 codex 会话 ×2 → MCP s1_evidence.skill_view → R6 候选 CLI → 已审账本 + 共享预算），并以**独立假上游实际收件数**对账（账本 upstream_called 数 == 假上游 requests_seen 数，逐用例断言）。覆盖两类上限场景：
+
+1. **预算恰够**：8 次转发恰耗尽共享总量 8（前 2 次经真实 codex 链：sample-0 initial + renewal；后 6 次经同一 CLI 计数入口：sample-1..6 initial），逐请求断言 shared_remaining_after；第 9 请求（sample-7 initial）rejected_over_quota 零上游零预算。
+2. **续轮耗尽零转发**：预算耗尽后发 sample-1 的续轮 body → rejected_over_quota，零上游零预算，独立上游收件数保持 8。
+
+**工具请求 vs 生成请求分列**：工具请求=网关转发（账本回执，逐请求 request_id/kind/upstream_called/shared_remaining_after）；生成请求=模型 POST（假模型记录的逐请求 sha256，每会话恰 2 次、跨会话 4 个互异摘要）；两类分别入档 archive-chain-r8.json / archive-cap-r8.json。
+
+**冻结回执语义发现（不改冻结文件，如实记录）**：frozen renewal_entry.py（已审交付，字节不动）的 send 回执在共享闸拒绝（rejected_over_quota）时 `"forwarded"` 仍为 True——它表示「已进入网关管道」而非「已实际转发」；真实转发指示是 `"upstream_called"`（此时为 False、shared_remaining_after 不变、假上游零收件）。R8 对账与断言均以 upstream_called 为准，回执原样入档供复核。该语义低发现不升格，留待后续轮决定是否在候选 CLI 修订。
+
+**子进程回收**：R8 修复了多会话用例中 fake_model 进程句柄被覆盖导致泄漏的问题（model_procs 列表全量回收，tearDown 逐一 terminate/wait/kill）；main() 末尾 ps 复核本检出范围（worktrees/APO-107-apo-107）残留子进程数并写入 summary 行；其他检出（如 APO-272 复核方）不在本席范围、不触碰。
+
+```bash
+python3 run_e2e_apo271_r8.py          # Python 3.11
+/usr/bin/python3 run_e2e_apo271_r8.py # Python 3.9.6
+```
+
+预期退出码 0，3 项全绿（约 30–40 秒/版本，含 4 次真实 codex exec 会话）；summary 末行 `subprocess_reclaim: leftover_children=0`。
+
+## NOT_TESTED（R8）
+
+- 真实 Instabox 目标环境 / 真实模型 / 正式凭据：NOT_TESTED（目标环境待验证项，仍沿 R4 起的管理端专用账号缺口；本轮回环合成范围内不可验证）。
+- 多进程并发压共享预算：NOT_TESTED（顺序子进程联测）。
+- codex-cli 其他版本 wire 兼容性：NOT_TESTED（仅实测本机 0.171.0）。
+- 独立复核：NOT_TESTED → 沿 APO-272 交 Pi（Cursor）非作者复核。
