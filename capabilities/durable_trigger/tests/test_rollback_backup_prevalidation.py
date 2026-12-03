@@ -111,7 +111,7 @@ class TestCorruptedBackupIsRejectedBeforeAnyPlatformWrite(RollbackBackupBase):
         out = payload(proc)
         self.assertEqual(out["action"], "rollback-failed")
         self.assertEqual(out["expected_sha256"], self.backup_sha)
-        self.assertNotEqual(out.get("backup_sha256"), self.backup_sha)
+        self.assertEqual(out.get("backup_sha256"), hashlib.sha256(CORRUPT).hexdigest())
         self.assert_platform_untouched()
         self.assert_job_still_applied()
         proc = run("verify", "--root", self.root)
