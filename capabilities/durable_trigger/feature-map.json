@@ -69,7 +69,8 @@
       "approval-missing, stale-candidate, baseline-missing, readback-mismatch, other-bot-changed, injected failure, stale-lease -> job status APPLY_PENDING, never 'applied'",
       "abort --trigger-id releases a stuck APPLY_PENDING job -> ABORTED, cursor advances past it; a second abort -> exit 0 action=already-aborted; a non-pending job -> exit 1 action=abort-unavailable",
       "abort does not restore or delete the target when before_present is null; null is not 'file was absent'",
-      "rollback restores the pre-apply bytes atomically and verifies the readback; mismatch -> exit 1 action=rollback-failed",
+      "rollback reads the backup and checks it against before_sha256 before any platform write; a corrupt backup is exit 1 action=rollback-failed with backup_sha256, and the platform plus job status stay unchanged",
+      "rollback then restores the pre-apply bytes atomically and verifies the readback; mismatch -> exit 1 action=rollback-failed",
       "rollback of an older APPLIED job is refused with zero writes when a newer APPLIED job owns the same target",
       "rollback of a never-applied job -> exit 1 action=rollback-unavailable; second rollback -> exit 0 action=already-rolled-back",
       "kill-switch --engage blocks new applies (exit 1 action=kill-switch-engaged) but still allows rollback"
@@ -99,6 +100,7 @@
   "durable_trigger_measurement": "NOT_TESTED",
   "rollback": "delete capabilities/durable_trigger/ directory; CI capability-tests auto-shrinks",
   "tests": [
-    "tests/test_check.py"
+    "tests/test_check.py",
+    "tests/test_rollback_backup_prevalidation.py"
   ]
 }
