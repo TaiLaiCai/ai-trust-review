@@ -61,6 +61,14 @@ class FeatureMapSchemaTest(unittest.TestCase):
                 "probe",
             )
 
+    def test_pass_status_is_rejected_even_with_a_verifier(self):
+        with self.assertRaises(AssertionError) as caught:
+            check_repository.require_valid_independent_verification(
+                {"status": "PASS", "verifier": "someone", "head_sha": "abc123"},
+                "probe",
+            )
+        self.assertIn("NOT_TESTED must not be rewritten as PASS", str(caught.exception))
+
     def test_reproduced_with_verifier_and_head_passes(self):
         check_repository.require_valid_independent_verification(
             {"status": "REPRODUCED", "verifier": "someone", "head_sha": "abc123"},

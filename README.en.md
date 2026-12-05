@@ -22,7 +22,7 @@ The unit of review is **bot × specific capability × current model / skill / po
 
 ## Three claims
 
-**Evidence first: command, output, and sha256 can be recomputed on the original bytes.** A conclusion must point back to the real command, the exit code, the raw output, and a full SHA-256. The trainer recomputes key files and does not accept a digest printed by the bot in place of the original bytes. A delivery must carry the current commit, the real command, the exit code, the evidence SHA, and the untested items. "See above" and a bare "done" are not evidence. See [standard entry · raw evidence](docs/standards/00-入口与统一判定.md), the [evidence template](docs/standards/05-审查记录与证据模板.md), and [AGENTS.md](AGENTS.md). The evidence-package tool recomputes every listed file's bytes and SHA-256; see [evidence_package](capabilities/evidence_package/README.md).
+**Evidence first: command, output, and sha256 can be recomputed on the original bytes.** A conclusion must point back to the real command, the exit code, the raw output, and a full SHA-256. The trainer recomputes key files and does not accept a digest printed by the bot in place of the original bytes. "See above" and a bare "done" are not evidence. See [standard entry · raw evidence](docs/standards/00-入口与统一判定.md), the [evidence template](docs/standards/05-审查记录与证据模板.md), and [AGENTS.md](AGENTS.md). The evidence-package tool recomputes every listed file's bytes and SHA-256; see [evidence_package](capabilities/evidence_package/README.md).
 
 **Do not trust self-report; trust a re-run.** A bot's self-reported stage, skill hash, or "all passed" cannot by itself be a qualified event. A successful config change, a green unit suite, or a refusal test does not by itself count toward a business streak. Qualification requires another party to re-run against the current head. `independent_verification` in each capability map stays `NOT_TESTED` until a re-run receipt exists; `NOT_TESTED` is not rewritten as PASS. See the [standard entry](docs/standards/00-入口与统一判定.md), [AGENTS.md](AGENTS.md), and `qualified_business_pass` in [审查门槛.json](docs/standards/审查门槛.json).
 
@@ -103,13 +103,12 @@ The standard folds training into loops, then grants trust by stage. The stage pa
 
 **Practice cards first.** The unit of starting work is the handoff. Acceptance conditions are frozen before dispatch ([stage 2](docs/standards/02-阶段2-自证正确.md)). If the recipient check or the undefined-convention check returns non-zero, work does not start. The blank practice card is [docs/practice-card-template.md](docs/practice-card-template.md). Its required fields are the goal, the input, acceptance items limited to public items, a turn budget, a file cap, the full context, and the receipt format. The receipt pastes the complete command and the complete output. The card is the public-field template in this repository. Its acceptance items leave reserved criteria out.
 
-**Self-check before delivery.** The repository has no single file named "self-check list". The items that must be handed over before delivery are already written in these three places:
+**Self-check before delivery.** The repository has no single file named "self-check list". Two gates remain that the executable checks do not cover:
 
-- [AGENTS.md](AGENTS.md): current commit, real command, exit code, evidence SHA, untested items.
-- [PR template](.github/pull_request_template.md): head SHA, independent re-run receipt, historical FAIL / BLOCKED / NOT_TESTED, rollback method. Checkboxes in the template are not certification and do not prove that a stage took effect.
+- Checkboxes in the [PR template](.github/pull_request_template.md) are not certification and do not prove that a stage took effect.
 - [review_readonly](capabilities/review_readonly/README.md): the `verify` process exit code is the delivery gate. Delivery is allowed only when the exit code is 0 and JSON `delivery_allowed` is true. Do not rebuild the baseline, or edit the original back, in order to erase a failure and retry.
 
-The self-check items arranged by public principle are in [docs/self-check-principles.md](docs/self-check-principles.md). A delivery still hands over the fields named in the three places above.
+The self-check items arranged by public principle are in [docs/self-check-principles.md](docs/self-check-principles.md).
 
 **Failures stay on record and become checks.** The public redacted index is [07-实测案例与反例索引](docs/standards/07-实测案例与反例索引.md). It is a mechanism summary, not a scoreboard. The failure modes that have already become regressions are the three capability directories above. Reserved criteria, hidden challenges, and reference answers are stored elsewhere and do not enter the reviewed bot's context. This README **does not contain criterion text**. The roadmap places the reserved set in a separate controlled place, outside this repository. Stage 4 requires known failure modes to be covered by hard checks. That is a threshold, not proof that it is done.
 
@@ -188,58 +187,13 @@ The `sha256sum` digest is the sha256 on that line. A copy on a host that does no
 
 ## How to verify
 
-Python standard library only. The commands below check repository contracts and regressions. They do not certify any real bot, and they do not write an actual stage or permissions. When `scripts/check_repository.py` passes, it prints:
+Python standard library only. The executable definition of the contract and regression checks is [ci.yml](.github/workflows/ci.yml), not a command list on this page. Those jobs do not certify any real bot, and they do not write an actual stage or permissions. When `scripts/check_repository.py` passes, it prints:
 
 ```text
 PASS: repository structure and standard contracts; runtime trust review NOT_TESTED
 ```
 
-That `NOT_TESTED` is fixed output from the script. It means runtime trust review is outside this check.
-
-```bash
-python3 scripts/check_repository.py
-
-python3 -m unittest discover -s capabilities/evidence_package/tests -v
-python3 -m unittest discover -s capabilities/handoff_conventions/tests -v
-python3 -m unittest discover -s capabilities/message_identity/tests -v
-python3 -m unittest discover -s capabilities/handoff_recipient/tests -v
-python3 -m unittest discover -s capabilities/review_readonly/tests -v
-python3 -m unittest discover -s capabilities/rerun_receipt/tests -v
-python3 -m unittest discover -s capabilities/bounded_advance/tests -v
-python3 -m unittest discover -s capabilities/isolation_probe/tests -v
-python3 -m unittest discover -s control/gate/tests -v
-python3 -m unittest discover -s control/loop_status/tests -v
-python3 -m unittest discover -s scripts/tests -v
-```
-
-Extra assertions, the same ones as [ci.yml](.github/workflows/ci.yml):
-
-```bash
-python3 capabilities/handoff_recipient/check.py --version
-
-python3 capabilities/handoff_recipient/check.py \
-  --self "Apo·内容" \
-  --aliases capabilities/handoff_recipient/fixtures/aliases.json \
-  capabilities/handoff_recipient/fixtures/r2-card-a.txt
-# expected exit code 4
-
-python3 control/gate/gate.py verify \
-  --config control/gate/example/config.json \
-  --events control/gate/example/events.jsonl \
-  --ledger control/gate/example/ledger.json
-# expected exit code 0
-
-tampered=$(mktemp)
-sed 's/"streak":3/"streak":4/' control/gate/example/ledger.json > "$tampered"
-python3 control/gate/gate.py verify \
-  --config control/gate/example/config.json \
-  --events control/gate/example/events.jsonl \
-  --ledger "$tampered"
-# expected exit code 1
-rm -f "$tampered"
-```
-
-The example ledger is a test fixture (`ledger_kind=test`), not any real bot's record. See [control/gate](control/gate/README.md).
+That `NOT_TESTED` is fixed output from the script. It means runtime trust review is outside this check. The example ledger is a test fixture (`ledger_kind=test`), not any real bot's record. See [control/gate](control/gate/README.md).
 
 ---
 

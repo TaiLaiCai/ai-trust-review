@@ -1,0 +1,80 @@
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SCRIPTS))
+import check_repository
+import repo_surface
+
+
+class RepoSurfaceTest(unittest.TestCase):
+    def test_this_repository_has_no_unattended_side_effects(self):
+        self.assertEqual(repo_surface.unattended_side_effects(check_repository.ROOT), [])
+        repo_surface.assert_no_unattended_side_effects(check_repository.ROOT)
+
+    def test_merge_command_in_a_script_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / "scripts"
+            script.mkdir()
+            (script / "ship.py").write_text(
+                "import os\nos.system(" + repr("gh " + "pr merge --auto") + ")\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(AssertionError) as caught:
+                repo_surface.assert_no_unattended_side_effects(root)
+            self.assertIn("unattended merge", str(caught.exception))
+            self.assertIn("scripts/ship.py", str(caught.exception))
+
+    def test_workflow_write_permission_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workflow = root / ".github" / "workflows"
+            workflow.mkdir(parents=True)
+            (workflow / "ci.yml").write_text(
+                textwrap.dedent(
+                    """\
+                    name: bad
+                    permissions:
+                      contents: write
+                    """
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaises(AssertionError) as caught:
+                repo_surface.assert_no_unattended_side_effects(root)
+            self.assertIn("workflow-write-permission", str(caught.exception))
+
+    def test_ruleset_post_fails_and_a_test_directory_is_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tests = root / "scripts" / "tests"
+            tests.mkdir(parents=True)
+            (tests / "test_fixture.py").write_text(
+                "SAMPLE = " + repr("gh " + "pr merge") + "\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(repo_surface.unattended_side_effects(root), [])
+            live = root / "capabilities" / "example"
+            live.mkdir(parents=True)
+            (live / "check.py").write_text(
+                "URL = " + repr("https://api.github.com/repos/o/r/" + "rule" + "sets")
+                + "\nMETHOD = " + repr("PO" + "ST") + "\n",
+                encoding="utf-8",
+            )
+            # The two halves sit on separate lines, outside the 80-character window
+            # only if we join them. Put them on one line so the scan can see a write.
+            (live / "check.py").write_text(
+                "call(" + repr("/repos/o/r/" + "rule" + "sets") + ", " + repr("PO" + "ST") + ")\n",
+                encoding="utf-8",
+            )
+            found = repo_surface.unattended_side_effects(root)
+            self.assertEqual(found[0][0], "capabilities/example/check.py")
+            self.assertIn("ruleset-write", found[0][1])
+
+
+if __name__ == "__main__":
+    unittest.main()

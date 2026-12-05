@@ -19,7 +19,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Check repository contracts
-        run: python3 scripts/check_repository.py
+        run: |
+          python3 scripts/check_repository.py
+          python3 -m unittest discover -s scripts/tests -v
   capability-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -217,3 +219,16 @@ jobs:
               if p.returncode != code or json.loads(p.stdout)["verdict"] != verdict:
                   raise SystemExit("fixture regression: " + fixture)
           PY
+  delivery-record:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the pull request delivery record
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BODY_JSON: ${{ toJson(github.event.pull_request.body) }}
+        run: python3 scripts/delivery_record.py --from-env
