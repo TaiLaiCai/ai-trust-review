@@ -257,3 +257,9 @@ Only records that already exist in the repository are written here. Later code m
 - **Historical collaboration diagram.** [docs/assets/collaboration.svg](docs/assets/collaboration.svg) is a diagram from around 2026-11-02. Names in the figure are text labels only. The [release notes](dist/v0.1.0/RELEASE-NOTES.md) say this project is not affiliated with or endorsed by xAI, Anthropic, or OpenAI.
 
 [submissions/](submissions/README.md) holds only a redacted candidate index. It is not a credit ledger. Collaboration rules are in [AGENTS.md](AGENTS.md). Unfinished engineering items are on the [roadmap](docs/ROADMAP.md).
+
+---
+
+## Downloadable skills
+
+Cursor / Grok Bot skills that can be downloaded on their own are listed in [skills/README.md](skills/README.md). The current skill's load name is `poteto-framework`. The stable raw file is [SKILL.md on main](https://raw.githubusercontent.com/TaiLaiCai/ai-trust-review/main/skills/poteto-framework/SKILL.md) (that URL addresses this file once it is on `main`). This skill does not authenticate identity, grant permissions, or write an actual stage.
