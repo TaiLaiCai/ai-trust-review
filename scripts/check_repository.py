@@ -4,6 +4,8 @@ import json
 import re
 from pathlib import Path
 
+import repo_surface
+
 ROOT = Path(__file__).resolve().parents[1]
 
 # Every capability map under capabilities/ must carry the independent_verification triple.
@@ -29,6 +31,8 @@ def require_valid_independent_verification(block, label):
         assert block["verifier"] is None and block["head_sha"] is None, (
             f"{label}: unverified verifier and head_sha must stay null"
         )
+    elif status == "PASS":
+        assert False, f"{label}: NOT_TESTED must not be rewritten as PASS"
     else:
         assert isinstance(status, str) and status, (
             f"{label}: status must be a non-empty string"
@@ -110,6 +114,7 @@ def main():
             target = target.split("#")[0]
             assert (path.parent / target).is_file(), f"{path}: missing {target}"
     check_capability_feature_maps()
+    repo_surface.assert_no_unattended_side_effects(ROOT)
     print("PASS: repository structure and standard contracts; runtime trust review NOT_TESTED")
 
 
