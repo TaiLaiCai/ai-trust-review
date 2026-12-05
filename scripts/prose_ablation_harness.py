@@ -58,7 +58,7 @@ def summarize(runs):
     for row in clean:
         if set(row.get("probes", {})) != set(PROBE_NAMES):
             raise HarnessError("probe set does not match the registration")
-        if any(row["probes"][name] not in (True, False) for name in PROBE_NAMES):
+        if any(not isinstance(row["probes"][name], bool) for name in PROBE_NAMES):
             raise HarnessError("probe result must be boolean")
         if sorted(row.get("criteria", {})) != sorted(CRITERIA):
             raise HarnessError("criteria set does not match the registration")

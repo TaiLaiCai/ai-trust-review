@@ -31,7 +31,7 @@
 | `scripts/repo_surface.py` | 脚本里出现无人值守合并，或 workflow 出现写权限，`assert_no_unattended_side_effects` 抛出 AssertionError | 本仓库扫描结果为空；`scripts/check_repository.py` 因此仍打印原来的 PASS 行 |
 | `require_valid_independent_verification` | `independent_verification.status` 为 `PASS` 时失败，消息是 `NOT_TESTED must not be rewritten as PASS` | 现有能力地图都是 `NOT_TESTED`，检查通过 |
 
-`repository-contracts` 在原有契约检查之后运行 `python3 -m unittest discover -s scripts/tests -v`。pull request 上另有作业 `delivery-record`：用事件里的正文和 head 调用 `scripts/delivery_record.py --from-env`。这个作业没有加入规则集必需检查，本变更也不改规则集。
+`repository-contracts` 在原有契约检查之后运行 `python3 -m unittest discover -s scripts/tests -v`。pull request 上另有作业 `delivery-record`：它读取当前 pull request 的正文和 head，不用触发事件里的旧快照；正文修改会重新跑该作业，其他作业在仅修改正文时跳过。这个作业没有加入规则集必需检查，本变更也不改规则集。
 
 违规样例的命令和退出码记在本 PR 的交付记录里，不写在这里复述成另一份清单。
 
@@ -113,5 +113,5 @@
 设计文件与本清单的字节在写完后测量，用 6 位数字记在这里。替换同宽数字不改变本文件大小。
 
 - `docs/prose-ablation-design.md`：005062
-- `docs/agent-instruction-inventory.md`：010393
-- 全库 Markdown 编辑后合计：464260
+- `docs/agent-instruction-inventory.md`：010477
+- 全库 Markdown 编辑后合计：464344

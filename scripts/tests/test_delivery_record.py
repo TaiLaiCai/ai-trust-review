@@ -101,6 +101,33 @@ class DeliveryRecordTest(unittest.TestCase):
             self.assertEqual(passed.returncode, 0, passed.stderr)
             self.assertEqual(passed.stdout.strip(), "delivery-record: ok")
 
+    def test_pull_payload_binds_the_record_to_that_pulls_head(self):
+        current = "c" * 40
+        payload = {
+            "body": fence(record(head_sha=current)),
+            "head": {"sha": current},
+        }
+        self.assertEqual(
+            delivery_record.record_from_pull(payload)["head_sha"],
+            current,
+        )
+        stale = {
+            "body": fence(record(head_sha=HEAD)),
+            "head": {"sha": current},
+        }
+        with self.assertRaises(delivery_record.DeliveryRecordError) as caught:
+            delivery_record.record_from_pull(stale)
+        self.assertEqual(caught.exception.code, "head_mismatch")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "pull.json"
+            path.write_text(json.dumps(stale), encoding="utf-8")
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPT), "--from-pull", str(path)],
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(proc.returncode, 1, proc.stderr)
+            self.assertIn("head_sha must equal the pull request head", proc.stderr)
+
     def test_from_env_reads_body_as_data(self):
         env = os.environ.copy()
         env["PR_BODY_JSON"] = json.dumps(fence(record()))

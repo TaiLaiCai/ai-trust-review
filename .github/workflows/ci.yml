@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
   schedule:
     # M2 窗口：连续 7 个自然日每天至少 1 次实际运行且成功（06-Dune与CI上线门禁.md；2026-11-08 主人裁定）。
@@ -12,6 +13,7 @@ permissions:
   contents: read
 jobs:
   repository-contracts:
+    if: github.event_name != 'pull_request' || github.event.action != 'edited'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -23,6 +25,7 @@ jobs:
           python3 scripts/check_repository.py
           python3 -m unittest discover -s scripts/tests -v
   capability-tests:
+    if: github.event_name != 'pull_request' || github.event.action != 'edited'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -44,6 +47,7 @@ jobs:
           set -e
           test "$rc" -eq 4
   event-gate:
+    if: github.event_name != 'pull_request' || github.event.action != 'edited'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -63,6 +67,7 @@ jobs:
           set -e
           test "$rc" -eq 1
   loop-history-v2:
+    if: github.event_name != 'pull_request' || github.event.action != 'edited'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -80,6 +85,7 @@ jobs:
           raise SystemExit(0 if result.wasSuccessful() else 1)
           PY
   review-independence:
+    if: github.event_name != 'pull_request' || github.event.action != 'edited'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -159,6 +165,7 @@ jobs:
             echo "no supplementary receipts under docs/reviews/independence/; primary gate is the platform-review step above (do not commit receipts into the reviewed tree: their head_sha goes stale by design)"
           fi
   handoff-recipient-v11:
+    if: github.event_name != 'pull_request' || github.event.action != 'edited'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -188,6 +195,7 @@ jobs:
                   raise SystemExit("real fixture regression")
           PY
   handoff-conventions:
+    if: github.event_name != 'pull_request' || github.event.action != 'edited'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -223,12 +231,23 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Check the pull request delivery record
+      - name: Check the current pull request delivery record
         env:
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          PR_BODY_JSON: ${{ toJson(github.event.pull_request.body) }}
-        run: python3 scripts/delivery_record.py --from-env
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          curl -sfS --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/pulls/$PR_NUMBER" \
+            -o "$RUNNER_TEMP/pull.json"
+          python3 scripts/delivery_record.py --from-pull "$RUNNER_TEMP/pull.json"

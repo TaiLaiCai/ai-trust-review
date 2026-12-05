@@ -161,6 +161,24 @@ def validate_delivery_record(obj, expect_head=None):
     return obj
 
 
+def record_from_pull(obj):
+    """Validate the body and head on a live pull-request payload.
+
+    Callers pass the current pull, not an event snapshot. The record's
+    head_sha has to match that payload's head.sha.
+    """
+    if not isinstance(obj, dict):
+        raise DeliveryRecordError("blocks", "delivery-record: pull payload must be an object")
+    head = obj.get("head")
+    sha = head.get("sha") if isinstance(head, dict) else None
+    if not isinstance(sha, str) or HEX40.fullmatch(sha) is None:
+        raise DeliveryRecordError(
+            "head_sha",
+            "delivery-record: pull head.sha must be 40 lowercase hex",
+        )
+    return validate_delivery_record(extract_record(obj.get("body")), expect_head=sha)
+
+
 def record_from_env():
     raw = os.environ.get("PR_BODY_JSON")
     if raw is None:
@@ -190,9 +208,22 @@ def main(argv):
             return 1
         print("delivery-record: ok")
         return 0
+    if len(argv) == 3 and argv[1] == "--from-pull":
+        try:
+            payload = json.loads(open(argv[2], encoding="utf-8").read())
+            record_from_pull(payload)
+        except DeliveryRecordError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            print(f"error: delivery-record: {exc}", file=sys.stderr)
+            return 1
+        print("delivery-record: ok")
+        return 0
     if len(argv) not in (3, 5) or argv[1] != "--json":
         print(
-            "usage: delivery_record.py --json FILE [--expect-head SHA] | --from-env",
+            "usage: delivery_record.py --json FILE [--expect-head SHA]"
+            " | --from-env | --from-pull FILE",
             file=sys.stderr,
         )
         return 2

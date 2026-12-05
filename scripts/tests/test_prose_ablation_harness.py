@@ -45,6 +45,21 @@ class HarnessRegistrationTest(unittest.TestCase):
         self.assertIn(harness.PRUNE_RULE, text)
         self.assertIn("执行臂数：**0**。", text)
 
+    def test_numeric_probe_zero_is_rejected(self):
+        row = run(4)
+        row["bytes"] = 10
+        for name in harness.PROBE_NAMES:
+            row["probes"][name] = 0
+        with self.assertRaises(harness.HarnessError) as caught:
+            harness.summarize([row, row, row])
+        self.assertIn("boolean", str(caught.exception))
+
+    def test_boolean_false_probe_counts_as_a_failure(self):
+        row = run(4, probes_ok=False)
+        row["bytes"] = 10
+        summary = harness.summarize([row, row, row])
+        self.assertEqual(summary["probe_failures"], len(harness.PROBE_NAMES))
+
     def test_cli_without_artifacts_is_not_run(self):
         proc = subprocess.run(
             [sys.executable, str(SCRIPT)],
