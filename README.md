@@ -256,3 +256,9 @@ rm -f "$tampered"
 - **历史协作图。** [docs/assets/collaboration.svg](docs/assets/collaboration.svg) 是 2026-11-02 前后的示意图。图中名称只是文字标注。 [发布说明](dist/v0.1.0/RELEASE-NOTES.md) 写明：本项目与 xAI、Anthropic、OpenAI 无隶属或背书关系。
 
 [submissions/](submissions/README.md) 只存放脱敏候选索引，不是信用账本。协作约定见 [AGENTS.md](AGENTS.md)。未完成的工程项见 [路线图](docs/ROADMAP.md)。
+
+---
+
+## 可下载技能
+
+可单独下载的 Cursor / Grok Bot 技能记在 [skills/README.md](skills/README.md)。当前这一份的加载名是 `poteto-framework`。稳定原文是 [main 上的 SKILL.md](https://raw.githubusercontent.com/TaiLaiCai/ai-trust-review/main/skills/poteto-framework/SKILL.md)（该文件进入 `main` 之后，这个地址即指向它）。该技能不认证身份、不授予权限、不写实际等级。
