@@ -30,8 +30,8 @@ Drop the larger instruction set unless its median on the frozen 0-6 scale beats 
 | 集合 | 内容 | 字节 |
 |---|---|---|
 | minimal | 只有 `AGENTS.md` | 974 |
-| domain | minimal，加上 `capabilities/**/*.md`、`control/README.md`、`control/gate/README.md`、`control/loop_status/README.md`、`docs/standards/*.md`、`docs/pr-prereview.md`、`docs/review-verdict-format.md`、`.github/pull_request_template.md`、`.github/ISSUE_TEMPLATE/task.md`、`.github/CODEOWNERS` | 152846 |
-| full | domain，加上 `README.md`、`README.en.md`、`docs/self-check-principles.md`、`docs/practice-card-template.md`、`docs/ROADMAP.md` | 221092 |
+| domain | minimal，加上 `capabilities/**/*.md`、`control/README.md`、`control/gate/README.md`、`control/loop_status/README.md`、`docs/standards/*.md`、`docs/pr-prereview.md`、`docs/review-verdict-format.md`、`.github/pull_request_template.md`、`.github/ISSUE_TEMPLATE/task.md`、`.github/CODEOWNERS` | 152860 |
+| full | domain，加上 `README.md`、`README.en.md`、`docs/self-check-principles.md`、`docs/practice-card-template.md`、`docs/ROADMAP.md` | 221131 |
 
 `control/loop_status/mutation/*.md`、`docs/handoffs/`、`docs/reviews/`、`docs/practice-card-apo*.md`、`submissions/`、`watch/`、`dist/` 是历史记录，不放进任何一臂的「待删指令」。本清单和本文件也不在三份集合里。
 

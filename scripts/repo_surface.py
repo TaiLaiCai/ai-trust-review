@@ -18,15 +18,12 @@ GH_MERGE = re.compile("gh" + r"\s+" + "pr" + r"\s+" + "merge")
 AUTO_MERGE = re.compile("enable" + r"[- ]?" + "auto" + r"[- ]?" + "merge", re.I)
 AUTO_MERGE_WORD = re.compile("auto" + "-" + "merge", re.I)
 PULLS_MERGE = re.compile("/pu" + "lls/" + r"[^/\s]+" + "/me" + "rge")
-RULESET_WRITE = re.compile(
-    "rule" + "sets" + r".{0,80}(P" + "UT|PO" + "ST|PA" + "TCH|DE" + "LETE)",
-    re.I,
-)
-PROTECTION_WRITE = re.compile(
-    "/prote" + "ction" + r".{0,80}(P" + "UT|PO" + "ST|PA" + "TCH|DE" + "LETE)",
-    re.I,
-)
-PERM_WRITE = re.compile(r":\s*" + "write" + r"\b")
+_METHODS = "(P" + "UT|PO" + "ST|PA" + "TCH|DE" + "LETE)"
+RULESET_WRITE = re.compile("rule" + "sets" + r".{0,80}" + _METHODS, re.I)
+RULESET_WRITE_REV = re.compile(_METHODS + r".{0,80}" + "rule" + "sets", re.I)
+PROTECTION_WRITE = re.compile("/prote" + "ction" + r".{0,80}" + _METHODS, re.I)
+PROTECTION_WRITE_REV = re.compile(_METHODS + r".{0,80}" + "/prote" + "ction", re.I)
+PERM_WRITE = re.compile(r":\s*" + "[\"']?" + "write" + "[\"']?")
 
 
 def hits_in(text, workflow):
@@ -37,7 +34,9 @@ def hits_in(text, workflow):
         ("unattended-merge", AUTO_MERGE_WORD),
         ("unattended-merge", PULLS_MERGE),
         ("ruleset-write", RULESET_WRITE),
+        ("ruleset-write", RULESET_WRITE_REV),
         ("protection-write", PROTECTION_WRITE),
+        ("protection-write", PROTECTION_WRITE_REV),
     ):
         if pattern.search(text):
             found.append(label)

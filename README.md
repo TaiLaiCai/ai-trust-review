@@ -81,7 +81,7 @@ flowchart TD
   pre --> merge
 ```
 
-Cursor Automation「信任审查 PR 预审」的约定写在 [docs/pr-prereview.md](docs/pr-prereview.md)。触发是 PR opened（任何人），在 Cursor 云端运行；允许的工具是 Memories 和 Comment on Pull Request，不允许 PR Approval。它以 `cursor[bot]` 发中文预审，结论只取「建议合并」「需修改」「阻塞」之一。这条自动化不在本仓库的 workflow 里。评论不能批准，也不能合并。要合并，三件事同时成立：规则集里的六项必需检查全绿、该预审结论为「建议合并」、总工程师核对。[AGENTS.md](AGENTS.md) 写明不自动合并。规则集的 `required_approving_review_count` 为 0；后两项是仓库约定，不是 status check。
+Cursor Automation「信任审查 PR 预审」的约定写在 [docs/pr-prereview.md](docs/pr-prereview.md)。触发是 PR opened（任何人），在 Cursor 云端运行；允许的工具是 Memories 和 Comment on Pull Request，不允许 PR Approval。它以 `cursor[bot]` 发中文预审，结论只取「建议合并」「需修改」「阻塞」之一。这条自动化不在本仓库的 workflow 里。评论不能批准，也不能合并。要合并，三件事同时成立：规则集里的六项必需检查全绿、该预审结论为「建议合并」、总工程师核对。[AGENTS.md](AGENTS.md) 写明不从客户端或 API 合并。规则集的 `required_approving_review_count` 为 0；后两项是仓库约定，不是 status check。
 
 2026-11-04 对 `TaiLaiCai/ai-trust-review` 做了只读 GitHub API 查询，没有修改规则集。读回时默认分支头是 `045ed7caaccf0f49b4255e87f63498b9b358d93e`。
 

@@ -29,6 +29,34 @@ class RepoSurfaceTest(unittest.TestCase):
             self.assertIn("unattended merge", str(caught.exception))
             self.assertIn("scripts/ship.py", str(caught.exception))
 
+    def test_quoted_write_permission_and_method_before_ruleset_fail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workflow = root / ".github" / "workflows"
+            workflow.mkdir(parents=True)
+            (workflow / "quoted.yml").write_text(
+                "permissions:\n  contents: \"write\"\n",
+                encoding="utf-8",
+            )
+            found = repo_surface.unattended_side_effects(root)
+            self.assertIn("workflow-write-permission", found[0][1])
+            (workflow / "quoted.yml").write_text(
+                "permissions:\n  contents: 'write'\n",
+                encoding="utf-8",
+            )
+            found = repo_surface.unattended_side_effects(root)
+            self.assertIn("workflow-write-permission", found[0][1])
+            (workflow / "quoted.yml").unlink()
+            live = root / "scripts"
+            live.mkdir()
+            (live / "call.py").write_text(
+                "call(" + repr("PO" + "ST") + ", " + repr("/repos/o/r/" + "rule" + "sets") + ")\n",
+                encoding="utf-8",
+            )
+            found = repo_surface.unattended_side_effects(root)
+            self.assertEqual(found[0][0], "scripts/call.py")
+            self.assertIn("ruleset-write", found[0][1])
+
     def test_workflow_write_permission_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

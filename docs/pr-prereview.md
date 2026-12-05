@@ -39,7 +39,7 @@ Pull Request 的 `opened`。任何人打开的 PR 都触发。
 
 ## 合并仍要同时满足的三件事
 
-这条自动化不执行合并。[AGENTS.md](../AGENTS.md) 写明不自动合并。要合并，下面三件同时成立：
+这条自动化不执行合并。[AGENTS.md](../AGENTS.md) 写明不从客户端或 API 合并。要合并，下面三件同时成立：
 
 1. 规则集 `main` 的四项必需状态检查全绿：`repository-contracts`、`capability-tests`、`event-gate`、`loop-history-v2`。这四项在 [ci.yml](../.github/workflows/ci.yml) 里是并列作业。2026-11-04 的只读读回见 [README](../README.md)「代码侧」一节：四项都在规则集 `26351164` 的 `required_status_checks` 中，`integration_id` 为 `15368`。
 2. 本预审的结论是「建议合并」。

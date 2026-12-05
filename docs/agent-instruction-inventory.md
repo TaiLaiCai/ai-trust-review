@@ -6,20 +6,21 @@
 
 ## 字节
 
-常驻和按需指令（对照集合 full）在编辑前是 225299 字节，编辑后是 221092 字节，少 4207 字节。减少来自下表这 6 个文件。其余 full 集合成员未改。
+常驻和按需指令（对照集合 full）在编辑前是 225299 字节，编辑后是 221131 字节，少 4168 字节。减少来自下表这 7 个文件。其余 full 集合成员未改。
 
 | 文件 | 之前 | 之后 | 差 |
 |---|---:|---:|---:|
 | `AGENTS.md` | 1235 | 974 | -261 |
-| `README.md` | 29777 | 27892 | -1885 |
-| `README.en.md` | 34392 | 32406 | -1986 |
+| `README.md` | 29777 | 27906 | -1871 |
+| `README.en.md` | 34392 | 32417 | -1975 |
 | `.github/pull_request_template.md` | 601 | 584 | -17 |
 | `docs/practice-card-template.md` | 2713 | 2671 | -42 |
 | `docs/self-check-principles.md` | 3987 | 3971 | -16 |
+| `docs/pr-prereview.md` | 2795 | 2809 | +14 |
 
-该提交上全部 Markdown 合计 453012 字节。另有 `.github/CODEOWNERS` 79 字节，不算在 Markdown 里。去掉上表的 4207 字节后，原有 Markdown 是 448805 字节。新增的两份审计文件大小见文末，不计入上面的 full 集合。
+该提交上全部 Markdown 合计 453012 字节。另有 `.github/CODEOWNERS` 79 字节，不算在 Markdown 里。去掉上表的 4168 字节后，原有 Markdown 是 448844 字节。新增的两份审计文件大小见文末，不计入上面的 full 集合。
 
-对照集合的登记大小：minimal 974，domain 152846，full 221092。文件名单在预注册里。这是登记时的测量，不是某一次工人运行的结果。
+对照集合的登记大小：minimal 974，domain 152860，full 221131。文件名单在预注册里。这是登记时的测量，不是某一次工人运行的结果。
 
 ## 已经落地的检查
 
@@ -31,7 +32,7 @@
 | `scripts/repo_surface.py` | 脚本里出现无人值守合并，或 workflow 出现写权限，`assert_no_unattended_side_effects` 抛出 AssertionError | 本仓库扫描结果为空；`scripts/check_repository.py` 因此仍打印原来的 PASS 行 |
 | `require_valid_independent_verification` | `independent_verification.status` 为 `PASS` 时失败，消息是 `NOT_TESTED must not be rewritten as PASS` | 现有能力地图都是 `NOT_TESTED`，检查通过 |
 
-`repository-contracts` 在原有契约检查之后运行 `python3 -m unittest discover -s scripts/tests -v`。pull request 上另有作业 `delivery-record`：它读取当前 pull request 的正文和 head，不用触发事件里的旧快照；正文修改会重新跑该作业，其他作业在仅修改正文时跳过。这个作业没有加入规则集必需检查，本变更也不改规则集。
+`repository-contracts` 在原有契约检查之后运行 `python3 -m unittest discover -s scripts/tests -v`。`delivery-record` 在单独的 workflow 里：读取当前 pull request 的正文和 head，触发含 `edited`。主 workflow 的 `pull_request` 仍是 `opened`、`synchronize`、`reopened`，改正文不会把契约作业跳过。这个作业没有加入规则集必需检查，本变更也不改规则集。
 
 违规样例的命令和退出码记在本 PR 的交付记录里，不写在这里复述成另一份清单。
 
@@ -79,7 +80,7 @@
 |---|---|---|
 | `capabilities/*/README.md`、`INSTALL.md`、`capabilities/README.md` | 能力契约。行为已有各目录测试 | 保留 |
 | `control/README.md`、`control/gate/README.md`、`control/loop_status/README.md` | 控制面边界 | 保留 |
-| `docs/pr-prereview.md` | 预审约定。合并三条件里，评论不能合并这一点不是 workflow 能完全代替的 | 保留。其中「AGENTS 写明不自动合并」仍然成立 |
+| `docs/pr-prereview.md` | 预审约定。合并三条件里，评论不能合并这一点不是 workflow 能完全代替的 | 保留。引用改为 AGENTS.md 里的「不从客户端或 API 合并」 |
 | `docs/review-verdict-format.md` | 评论格式。`scripts/parse_verdict.py` 只抽 `VERDICT:` 行，不检查五项发现的写法 | 保留 |
 | `docs/ROADMAP.md` | 未完成项。清单本身写明不能当完成证明 | 保留 |
 | `docs/standards/00` 到 `07` 与 `审查门槛.json` | 审查标准。`check_repository.py` 钉住版本、M2 为 7 天、阶段门编号各 8 个且顺序一致，以及 06 与 00、02、03 的若干原句 | 保留。不改钉住的句子 |
@@ -100,8 +101,8 @@
 
 | 集合 | 中位数 | 重复散布 | 探针通过率 | 登记字节 |
 |---|---|---|---|---|
-| full | 无 | 无 | 无 | 221092 |
-| domain | 无 | 无 | 无 | 152846 |
+| full | 无 | 无 | 无 | 221131 |
+| domain | 无 | 无 | 无 | 152860 |
 | minimal | 无 | 无 | 无 | 974 |
 
 没有工人，因此没有转录可审。上面每一个文档和每一份能力 README 都没有被对照工人打开。不存在跨臂读取，也没有可报告的脱敏泄漏。额外文本是帮了还是害了，没有运行证据，不补造。
@@ -113,5 +114,5 @@
 设计文件与本清单的字节在写完后测量，用 6 位数字记在这里。替换同宽数字不改变本文件大小。
 
 - `docs/prose-ablation-design.md`：005062
-- `docs/agent-instruction-inventory.md`：010477
-- 全库 Markdown 编辑后合计：464344
+- `docs/agent-instruction-inventory.md`：010555
+- 全库 Markdown 编辑后合计：464461
