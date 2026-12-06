@@ -152,7 +152,7 @@ def validate_delivery_record(obj, expect_head=None):
             "delivery-record: untested must be a list; NOT_TESTED must not be rewritten as PASS",
         )
     for item in untested:
-        if not isinstance(item, str) or not item.strip() or item == "PASS":
+        if not isinstance(item, str) or not item.strip() or item.strip().casefold() == "pass":
             raise DeliveryRecordError(
                 "pass_rewrite",
                 "delivery-record: untested entries must be non-empty strings; "

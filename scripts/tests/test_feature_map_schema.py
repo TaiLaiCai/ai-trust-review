@@ -68,6 +68,12 @@ class FeatureMapSchemaTest(unittest.TestCase):
                 "probe",
             )
         self.assertIn("NOT_TESTED must not be rewritten as PASS", str(caught.exception))
+        for disguised in ("pass", "Pass"):
+            with self.assertRaises(AssertionError):
+                check_repository.require_valid_independent_verification(
+                    {"status": disguised, "verifier": "someone", "head_sha": "abc123"},
+                    "probe",
+                )
 
     def test_reproduced_with_verifier_and_head_passes(self):
         check_repository.require_valid_independent_verification(

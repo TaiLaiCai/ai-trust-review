@@ -55,6 +55,9 @@ class DeliveryRecordTest(unittest.TestCase):
             delivery_record.validate_delivery_record(record(untested=["PASS"]))
         self.assertEqual(caught.exception.code, "pass_rewrite")
         self.assertIn("NOT_TESTED must not be rewritten as PASS", str(caught.exception))
+        with self.assertRaises(delivery_record.DeliveryRecordError) as caught:
+            delivery_record.validate_delivery_record(record(untested=["pass"]))
+        self.assertEqual(caught.exception.code, "pass_rewrite")
 
     def test_stale_head_fails(self):
         with self.assertRaises(delivery_record.DeliveryRecordError) as caught:
