@@ -87,6 +87,11 @@ def check_capability_feature_maps(root=ROOT):
         data = json.loads((root / rel).read_text())
         assert "independent_verification" in data, f"{rel}: missing independent_verification"
         require_valid_independent_verification(data["independent_verification"], rel)
+        for key in ("runtime_bot_integration", "independent_acceptance"):
+            if key in data:
+                assert data[key] == "NOT_TESTED", (
+                    f"{rel}: {key} must stay NOT_TESTED"
+                )
     review = json.loads((root / "capabilities/review_readonly/feature-map.json").read_text())
     assert review["runtime_bot_integration"] == "NOT_TESTED"
     assert review["independent_acceptance"] == "NOT_TESTED"

@@ -138,6 +138,23 @@ class FeatureMapSchemaTest(unittest.TestCase):
                 "probe",
             )
 
+    def test_isolation_probe_acceptance_cannot_be_rewritten(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for rel in check_repository.glob_capability_maps():
+                data = json.loads((check_repository.ROOT / rel).read_text())
+                target = root / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if rel.endswith("isolation_probe/feature-map.json"):
+                    data["independent_acceptance"] = "pass"
+                target.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaises(AssertionError) as caught:
+                check_repository.check_capability_feature_maps(root)
+            self.assertIn(
+                "independent_acceptance must stay NOT_TESTED",
+                str(caught.exception),
+            )
+
     def test_review_readonly_keeps_its_other_review_fields(self):
         review = json.loads(
             (
