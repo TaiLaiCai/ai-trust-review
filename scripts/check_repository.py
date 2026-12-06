@@ -64,6 +64,22 @@ def glob_capability_maps(root=ROOT):
     )
 
 
+CONTROL_GATE_MAP = "control/gate/feature-map.json"
+
+
+def check_control_gate_feature_map(root=ROOT):
+    """Same verification triple as capability maps. This does not grade the gate."""
+    path = root / CONTROL_GATE_MAP
+    assert path.is_file(), f"{CONTROL_GATE_MAP}: missing"
+    data = json.loads(path.read_text())
+    assert "independent_verification" in data, (
+        f"{CONTROL_GATE_MAP}: missing independent_verification"
+    )
+    require_valid_independent_verification(
+        data["independent_verification"], CONTROL_GATE_MAP
+    )
+
+
 def check_capability_feature_maps(root=ROOT):
     found = glob_capability_maps(root)
     assert found, "no capability feature maps found"
@@ -126,6 +142,7 @@ def main():
             target = target.split("#")[0]
             assert (path.parent / target).is_file(), f"{path}: missing {target}"
     check_capability_feature_maps()
+    check_control_gate_feature_map()
     require_approved_verification_layer((ROOT / "README.md").read_text())
     repo_surface.assert_no_unattended_side_effects(ROOT)
     print("PASS: repository structure and standard contracts; runtime trust review NOT_TESTED")

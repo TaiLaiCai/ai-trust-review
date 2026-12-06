@@ -22,6 +22,42 @@ class FeatureMapSchemaTest(unittest.TestCase):
     def test_repository_contract_checks_the_maps(self):
         check_repository.main()
 
+    def test_control_gate_map_rejects_pass_and_this_tree_stays_not_tested(self):
+        check_repository.check_control_gate_feature_map()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "control" / "gate"
+            target.mkdir(parents=True)
+            (target / "feature-map.json").write_text(
+                json.dumps(
+                    {
+                        "independent_verification": {
+                            "status": "pass",
+                            "verifier": "someone",
+                            "head_sha": "abc123",
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaises(AssertionError) as caught:
+                check_repository.check_control_gate_feature_map(root)
+            self.assertIn("NOT_TESTED must not be rewritten as PASS", str(caught.exception))
+
+    def test_contract_entry_checks_the_control_gate_map(self):
+        original = check_repository.check_control_gate_feature_map
+
+        def sentinel(root=check_repository.ROOT):
+            raise AssertionError("control-gate-map-sentinel")
+
+        check_repository.check_control_gate_feature_map = sentinel
+        try:
+            with self.assertRaises(AssertionError) as caught:
+                check_repository.main()
+            self.assertIn("control-gate-map-sentinel", str(caught.exception))
+        finally:
+            check_repository.check_control_gate_feature_map = original
+
     def test_readme_must_keep_the_approved_verification_layer(self):
         with self.assertRaises(AssertionError) as caught:
             check_repository.require_approved_verification_layer("no section here")
