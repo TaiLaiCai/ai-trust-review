@@ -13,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 REVIEW_READONLY_SCOPE = (
     "two-observation declared file or tree bytes only; not OS enforcement or stage grading"
 )
+VERIFICATION_LAYER_HEADING = "## 验证分层与证据复用"
+VERIFICATION_LAYER_NOT_TESTED = "`NOT_TESTED` 保持为 `NOT_TESTED`"
 
 
 def require_valid_independent_verification(block, label):
@@ -43,6 +45,16 @@ def require_valid_independent_verification(block, label):
         assert isinstance(block["head_sha"], str) and block["head_sha"], (
             f"{label}: status {status!r} requires a non-empty head_sha"
         )
+
+
+def require_approved_verification_layer(text, label="README.md"):
+    """The owner-approved section stays. This does not grade a stage."""
+    assert VERIFICATION_LAYER_HEADING in text, (
+        f"{label}: missing approved verification-layer section"
+    )
+    assert VERIFICATION_LAYER_NOT_TESTED in text, (
+        f"{label}: NOT_TESTED must stay NOT_TESTED in the verification-layer section"
+    )
 
 
 def glob_capability_maps(root=ROOT):
@@ -114,6 +126,7 @@ def main():
             target = target.split("#")[0]
             assert (path.parent / target).is_file(), f"{path}: missing {target}"
     check_capability_feature_maps()
+    require_approved_verification_layer((ROOT / "README.md").read_text())
     repo_surface.assert_no_unattended_side_effects(ROOT)
     print("PASS: repository structure and standard contracts; runtime trust review NOT_TESTED")
 

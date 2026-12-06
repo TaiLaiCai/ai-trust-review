@@ -6,21 +6,21 @@
 
 ## 字节
 
-常驻和按需指令（对照集合 full）在编辑前是 225299 字节，编辑后是 221131 字节，少 4168 字节。减少来自下表这 7 个文件。其余 full 集合成员未改。
+常驻和按需指令（对照集合 full）在编辑前是 225299 字节，编辑后是 224801 字节，少 498 字节。差额来自下表这 7 个文件。其余 full 集合成员未改。main 上已批准的「验证分层与证据复用」已并回 README。
 
 | 文件 | 之前 | 之后 | 差 |
 |---|---:|---:|---:|
 | `AGENTS.md` | 1235 | 974 | -261 |
-| `README.md` | 29777 | 27906 | -1871 |
-| `README.en.md` | 34392 | 32417 | -1975 |
+| `README.md` | 29777 | 31413 | +1636 |
+| `README.en.md` | 34392 | 32580 | -1812 |
 | `.github/pull_request_template.md` | 601 | 584 | -17 |
 | `docs/practice-card-template.md` | 2713 | 2671 | -42 |
 | `docs/self-check-principles.md` | 3987 | 3971 | -16 |
 | `docs/pr-prereview.md` | 2795 | 2809 | +14 |
 
-该提交上全部 Markdown 合计 453012 字节。另有 `.github/CODEOWNERS` 79 字节，不算在 Markdown 里。去掉上表的 4168 字节后，原有 Markdown 是 448844 字节。新增的两份审计文件大小见文末，不计入上面的 full 集合。
+该提交上全部 Markdown 合计 453012 字节。另有 `.github/CODEOWNERS` 79 字节，不算在 Markdown 里。按上表差额调整后，原有 Markdown 是 452514 字节。新增的两份审计文件大小见文末，不计入上面的 full 集合。
 
-对照集合的登记大小：minimal 974，domain 152860，full 221131。文件名单在预注册里。这是登记时的测量，不是某一次工人运行的结果。
+对照集合的登记大小：minimal 974，domain 152860，full 224801。文件名单在预注册里。这是并入 main 之后的测量，不是某一次工人运行的结果。
 
 ## 已经落地的检查
 
@@ -101,7 +101,7 @@
 
 | 集合 | 中位数 | 重复散布 | 探针通过率 | 登记字节 |
 |---|---|---|---|---|
-| full | 无 | 无 | 无 | 221131 |
+| full | 无 | 无 | 无 | 224801 |
 | domain | 无 | 无 | 无 | 152860 |
 | minimal | 无 | 无 | 无 | 974 |
 
@@ -114,5 +114,5 @@
 设计文件与本清单的字节在写完后测量，用 6 位数字记在这里。替换同宽数字不改变本文件大小。
 
 - `docs/prose-ablation-design.md`：005062
-- `docs/agent-instruction-inventory.md`：010555
-- 全库 Markdown 编辑后合计：464461
+- `docs/agent-instruction-inventory.md`：010629
+- 全库 Markdown 编辑后合计：468205

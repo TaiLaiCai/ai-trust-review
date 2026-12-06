@@ -22,6 +22,14 @@ class FeatureMapSchemaTest(unittest.TestCase):
     def test_repository_contract_checks_the_maps(self):
         check_repository.main()
 
+    def test_readme_must_keep_the_approved_verification_layer(self):
+        with self.assertRaises(AssertionError) as caught:
+            check_repository.require_approved_verification_layer("no section here")
+        self.assertIn("missing approved verification-layer section", str(caught.exception))
+        check_repository.require_approved_verification_layer(
+            (check_repository.ROOT / "README.md").read_text()
+        )
+
     def test_new_capability_map_is_checked_without_hardcoded_list(self):
         # A sixth legal map (three keys, NOT_TESTED/null/null) must pass.
         with tempfile.TemporaryDirectory() as tmp:
