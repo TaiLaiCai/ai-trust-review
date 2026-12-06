@@ -15,6 +15,20 @@ class RepoSurfaceTest(unittest.TestCase):
         self.assertEqual(repo_surface.unattended_side_effects(check_repository.ROOT), [])
         repo_surface.assert_no_unattended_side_effects(check_repository.ROOT)
 
+    def test_contract_entry_calls_the_surface_scan(self):
+        original = repo_surface.assert_no_unattended_side_effects
+
+        def sentinel(root):
+            raise AssertionError("surface-scan-sentinel")
+
+        repo_surface.assert_no_unattended_side_effects = sentinel
+        try:
+            with self.assertRaises(AssertionError) as caught:
+                check_repository.main()
+            self.assertIn("surface-scan-sentinel", str(caught.exception))
+        finally:
+            repo_surface.assert_no_unattended_side_effects = original
+
     def test_merge_command_in_a_script_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
