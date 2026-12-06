@@ -12,6 +12,26 @@ REVIEW_READONLY_SCOPE = (
     "two-observation declared file or tree bytes only; not OS enforcement or stage grading"
 )
 
+# Index tables are discovered from capabilities/*/, not a hardcoded list.
+# A missing or stale row fails with the file and the row to add or remove.
+CAPABILITY_INDEX_SPECS = (
+    (
+        "capabilities/README.md",
+        re.compile(r"^\|\s*\[[^\]]+\]\(([a-z0-9_]+)/README\.md\)\s*\|", re.MULTILINE),
+        "<name>/README.md",
+    ),
+    (
+        "README.md",
+        re.compile(r"^\|\s*\[[^\]]+\]\(capabilities/([a-z0-9_]+)/README\.md\)\s*\|", re.MULTILINE),
+        "capabilities/<name>/README.md",
+    ),
+    (
+        "README.en.md",
+        re.compile(r"^\|\s*\[[^\]]+\]\(capabilities/([a-z0-9_]+)/README\.md\)\s*\|", re.MULTILINE),
+        "capabilities/<name>/README.md",
+    ),
+)
+
 
 def require_valid_independent_verification(block, label):
     """Schema only. No receipt is invented and none is trusted.
@@ -59,6 +79,43 @@ def check_capability_feature_maps(root=ROOT):
     assert review["runtime_bot_integration"] == "NOT_TESTED"
     assert review["independent_acceptance"] == "NOT_TESTED"
     assert review["scope"] == REVIEW_READONLY_SCOPE
+
+
+def list_capability_dirs(root=ROOT):
+    return sorted(
+        path.name
+        for path in (root / "capabilities").iterdir()
+        if path.is_dir() and not path.name.startswith((".", "_"))
+    )
+
+
+def check_capability_index(root=ROOT):
+    caps = list_capability_dirs(root)
+    assert caps, "no capability directories found under capabilities/"
+    for cap in caps:
+        readme = root / "capabilities" / cap / "README.md"
+        assert readme.is_file(), (
+            f"capabilities/{cap}/README.md is missing; add a contract README for {cap}"
+        )
+    expected = set(caps)
+    for rel, pattern, link_shape in CAPABILITY_INDEX_SPECS:
+        text = (root / rel).read_text(encoding="utf-8")
+        listed = pattern.findall(text)
+        duplicates = sorted({name for name in listed if listed.count(name) > 1})
+        assert not duplicates, (
+            f"{rel}: duplicate capability table rows for {duplicates}; keep one row per capability"
+        )
+        listed_set = set(listed)
+        missing = sorted(expected - listed_set)
+        assert not missing, (
+            f"{rel}: missing capability table rows for {missing}; "
+            f"add a row linking to {link_shape} for each"
+        )
+        extra = sorted(listed_set - expected)
+        assert not extra, (
+            f"{rel}: capability table lists nonexistent directories {extra}; "
+            f"remove stale rows or restore capabilities/<name>/"
+        )
 
 
 def main():
@@ -110,6 +167,7 @@ def main():
             target = target.split("#")[0]
             assert (path.parent / target).is_file(), f"{path}: missing {target}"
     check_capability_feature_maps()
+    check_capability_index()
     print("PASS: repository structure and standard contracts; runtime trust review NOT_TESTED")
 
 
