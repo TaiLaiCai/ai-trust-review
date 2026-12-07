@@ -38,7 +38,7 @@ def require_valid_independent_verification(block, label):
         assert block["verifier"] is None and block["head_sha"] is None, (
             f"{label}: unverified verifier and head_sha must stay null"
         )
-    elif isinstance(status, str) and status.casefold() == "pass":
+    elif isinstance(status, str) and status.strip().casefold() == "pass":
         assert False, f"{label}: NOT_TESTED must not be rewritten as PASS"
     else:
         assert isinstance(status, str) and status, (
