@@ -23,7 +23,7 @@ RULESET_WRITE = re.compile("rule" + "sets" + r".{0,80}" + _METHODS, re.I)
 RULESET_WRITE_REV = re.compile(_METHODS + r".{0,80}" + "rule" + "sets", re.I)
 PROTECTION_WRITE = re.compile("/prote" + "ction" + r".{0,80}" + _METHODS, re.I)
 PROTECTION_WRITE_REV = re.compile(_METHODS + r".{0,80}" + "/prote" + "ction", re.I)
-PERM_WRITE = re.compile(r":\s*" + "[\"']?" + "write" + "[\"']?")
+PERM_WRITE = re.compile(r":\s*" + "[\"']?" + "write" + "[\"']?", re.I)
 
 
 def hits_in(text, workflow):

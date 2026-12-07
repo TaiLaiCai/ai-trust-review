@@ -71,6 +71,18 @@ class RepoSurfaceTest(unittest.TestCase):
             self.assertEqual(found[0][0], "scripts/call.py")
             self.assertIn("ruleset-write", found[0][1])
 
+    def test_capital_write_permission_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workflow = root / ".github" / "workflows"
+            workflow.mkdir(parents=True)
+            (workflow / "cap.yml").write_text(
+                "permissions:\n  contents: Write\n",
+                encoding="utf-8",
+            )
+            found = repo_surface.unattended_side_effects(root)
+            self.assertIn("workflow-write-permission", found[0][1])
+
     def test_workflow_write_permission_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
