@@ -14,7 +14,7 @@ WORKFLOW_SUFFIXES = frozenset({".yml", ".yaml"})
 TEXT_SUFFIXES = WORKFLOW_SUFFIXES | {".py", ".sh"}
 
 # Fragments stay split so this file does not contain the contiguous needles.
-GH_MERGE = re.compile("gh" + r"\s+" + "pr" + r"\s+" + "merge")
+GH_MERGE = re.compile("gh" + r"\s+" + "pr" + r"\s+" + "merge", re.I)
 AUTO_MERGE = re.compile("enable" + r"[- ]?" + "auto" + r"[- ]?" + "merge", re.I)
 AUTO_MERGE_WORD = re.compile("auto" + "-" + "merge", re.I)
 PULLS_MERGE = re.compile("/pu" + "lls/" + r"[^/\s]+" + "/me" + "rge")

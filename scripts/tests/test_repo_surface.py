@@ -29,6 +29,19 @@ class RepoSurfaceTest(unittest.TestCase):
         finally:
             repo_surface.assert_no_unattended_side_effects = original
 
+    def test_capital_merge_command_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / "scripts"
+            script.mkdir()
+            (script / "ship.py").write_text(
+                "os.system(" + repr("GH PR MERGE --auto") + ")\n",
+                encoding="utf-8",
+            )
+            found = repo_surface.unattended_side_effects(root)
+            self.assertEqual(found[0][0], "scripts/ship.py")
+            self.assertIn("unattended-merge", found[0][1])
+
     def test_merge_command_in_a_script_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
