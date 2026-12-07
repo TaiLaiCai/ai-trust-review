@@ -138,6 +138,20 @@ class FeatureMapSchemaTest(unittest.TestCase):
                 "probe",
             )
 
+    def test_handoff_conventions_deployment_cannot_be_rewritten(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for rel in check_repository.glob_capability_maps():
+                data = json.loads((check_repository.ROOT / rel).read_text())
+                target = root / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if rel.endswith("handoff_conventions/feature-map.json"):
+                    data["deployment"] = "DEPLOYED"
+                target.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaises(AssertionError) as caught:
+                check_repository.check_capability_feature_maps(root)
+            self.assertIn("deployment must stay NOT_DEPLOYED", str(caught.exception))
+
     def test_isolation_probe_acceptance_cannot_be_rewritten(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
