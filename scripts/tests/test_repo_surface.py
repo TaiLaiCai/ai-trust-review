@@ -29,6 +29,20 @@ class RepoSurfaceTest(unittest.TestCase):
         finally:
             repo_surface.assert_no_unattended_side_effects = original
 
+    def test_persisted_checkout_credentials_fail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workflow = root / ".github" / "workflows"
+            workflow.mkdir(parents=True)
+            (workflow / "ci.yml").write_text(
+                "jobs:\n  build:\n    steps:\n      - uses: actions/checkout@v4\n"
+                "        with:\n          persist-credentials: true\n",
+                encoding="utf-8",
+            )
+            found = repo_surface.unattended_side_effects(root)
+            self.assertEqual(found[0][0], ".github/workflows/ci.yml")
+            self.assertIn("persisted-checkout-credentials", found[0][1])
+
     def test_capital_merge_command_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

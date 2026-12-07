@@ -24,6 +24,10 @@ RULESET_WRITE_REV = re.compile(_METHODS + r".{0,80}" + "rule" + "sets", re.I)
 PROTECTION_WRITE = re.compile("/prote" + "ction" + r".{0,80}" + _METHODS, re.I)
 PROTECTION_WRITE_REV = re.compile(_METHODS + r".{0,80}" + "/prote" + "ction", re.I)
 PERM_WRITE = re.compile(r":\s*" + "[\"']?" + "write" + "[\"']?", re.I)
+PERSIST_TRUE = re.compile(
+    "persist-" + "credentials" + r"\s*:\s*" + "[\"']?" + "true" + "[\"']?",
+    re.I,
+)
 
 
 def hits_in(text, workflow):
@@ -42,6 +46,8 @@ def hits_in(text, workflow):
             found.append(label)
     if workflow and PERM_WRITE.search(text):
         found.append("workflow-write-permission")
+    if workflow and PERSIST_TRUE.search(text):
+        found.append("persisted-checkout-credentials")
     return found
 
 
@@ -79,5 +85,6 @@ def assert_no_unattended_side_effects(root):
         rendered = ", ".join(f"{path}:{','.join(hits)}" for path, hits in violations)
         raise AssertionError(
             "unattended merge, ruleset write, branch-protection write, "
-            "or workflow write permission is forbidden: " + rendered
+            "workflow write permission, or persisted checkout credentials "
+            "are forbidden: " + rendered
         )
