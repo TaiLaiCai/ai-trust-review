@@ -15,6 +15,11 @@ REVIEW_READONLY_SCOPE = (
 )
 VERIFICATION_LAYER_HEADING = "## 验证分层与证据复用"
 VERIFICATION_LAYER_NOT_TESTED = "`NOT_TESTED` 保持为 `NOT_TESTED`"
+MESSAGE_IDENTITY_ENFORCEMENT = (
+    "text_only until a Bot actually calls this check before work starts; "
+    "wiring it in is a configuration change that needs the owner's approval "
+    "and is not in this PR"
+)
 
 
 def require_valid_independent_verification(block, label):
@@ -97,6 +102,10 @@ def check_capability_feature_maps(root=ROOT):
         ):
             if key in data:
                 assert data[key] == expected, f"{rel}: {key} must stay {expected}"
+        if "enforcement" in data:
+            assert data["enforcement"] == MESSAGE_IDENTITY_ENFORCEMENT, (
+                f"{rel}: enforcement must stay text_only until owner-approved wiring"
+            )
     review = json.loads((root / "capabilities/review_readonly/feature-map.json").read_text())
     assert review["runtime_bot_integration"] == "NOT_TESTED"
     assert review["independent_acceptance"] == "NOT_TESTED"
