@@ -4,12 +4,22 @@ import json
 import re
 from pathlib import Path
 
+import repo_surface
+
 ROOT = Path(__file__).resolve().parents[1]
 
 # Every capability map under capabilities/ must carry the independent_verification triple.
 # The set is discovered by glob, not hardcoded, so merging other capability PRs stays green.
 REVIEW_READONLY_SCOPE = (
     "two-observation declared file or tree bytes only; not OS enforcement or stage grading"
+)
+VERIFICATION_LAYER_TITLE = "验证分层与证据复用"
+VERIFICATION_LAYER_HEADING = "## " + VERIFICATION_LAYER_TITLE
+VERIFICATION_LAYER_NOT_TESTED = "`NOT_TESTED` 保持为 `NOT_TESTED`"
+MESSAGE_IDENTITY_ENFORCEMENT = (
+    "text_only until a Bot actually calls this check before work starts; "
+    "wiring it in is a configuration change that needs the owner's approval "
+    "and is not in this PR"
 )
 
 
@@ -29,6 +39,8 @@ def require_valid_independent_verification(block, label):
         assert block["verifier"] is None and block["head_sha"] is None, (
             f"{label}: unverified verifier and head_sha must stay null"
         )
+    elif isinstance(status, str) and status.strip().casefold() == "pass":
+        assert False, f"{label}: NOT_TESTED must not be rewritten as PASS"
     else:
         assert isinstance(status, str) and status, (
             f"{label}: status must be a non-empty string"
@@ -41,10 +53,43 @@ def require_valid_independent_verification(block, label):
         )
 
 
+def require_approved_verification_layer(text, label="README.md"):
+    """The owner-approved section stays. This does not grade a stage."""
+    assert VERIFICATION_LAYER_HEADING in text, (
+        f"{label}: missing approved verification-layer section"
+    )
+    assert VERIFICATION_LAYER_NOT_TESTED in text, (
+        f"{label}: NOT_TESTED must stay NOT_TESTED in the verification-layer section"
+    )
+
+
+def require_verification_layer_reference(text, label="README.en.md"):
+    """The English page has no copy of the section. It must keep pointing at it."""
+    assert isinstance(text, str) and VERIFICATION_LAYER_TITLE in text, (
+        f"{label}: must reference the approved verification-layer section of README.md"
+    )
+
+
 def glob_capability_maps(root=ROOT):
     return sorted(
         path.relative_to(root).as_posix()
         for path in (root / "capabilities").glob("*/feature-map.json")
+    )
+
+
+CONTROL_GATE_MAP = "control/gate/feature-map.json"
+
+
+def check_control_gate_feature_map(root=ROOT):
+    """Same verification triple as capability maps. This does not grade the gate."""
+    path = root / CONTROL_GATE_MAP
+    assert path.is_file(), f"{CONTROL_GATE_MAP}: missing"
+    data = json.loads(path.read_text())
+    assert "independent_verification" in data, (
+        f"{CONTROL_GATE_MAP}: missing independent_verification"
+    )
+    require_valid_independent_verification(
+        data["independent_verification"], CONTROL_GATE_MAP
     )
 
 
@@ -55,6 +100,20 @@ def check_capability_feature_maps(root=ROOT):
         data = json.loads((root / rel).read_text())
         assert "independent_verification" in data, f"{rel}: missing independent_verification"
         require_valid_independent_verification(data["independent_verification"], rel)
+        for key, expected in (
+            ("runtime_bot_integration", "NOT_TESTED"),
+            ("independent_acceptance", "NOT_TESTED"),
+            ("remote_capability_tests", "NOT_TESTED"),
+            ("deployment", "NOT_DEPLOYED"),
+            ("real_platform_readback", "NOT_TESTED"),
+            ("durable_trigger_measurement", "NOT_TESTED"),
+        ):
+            if key in data:
+                assert data[key] == expected, f"{rel}: {key} must stay {expected}"
+        if "enforcement" in data:
+            assert data["enforcement"] == MESSAGE_IDENTITY_ENFORCEMENT, (
+                f"{rel}: enforcement must stay text_only until owner-approved wiring"
+            )
     review = json.loads((root / "capabilities/review_readonly/feature-map.json").read_text())
     assert review["runtime_bot_integration"] == "NOT_TESTED"
     assert review["independent_acceptance"] == "NOT_TESTED"
@@ -110,6 +169,10 @@ def main():
             target = target.split("#")[0]
             assert (path.parent / target).is_file(), f"{path}: missing {target}"
     check_capability_feature_maps()
+    check_control_gate_feature_map()
+    require_approved_verification_layer((ROOT / "README.md").read_text())
+    require_verification_layer_reference((ROOT / "README.en.md").read_text())
+    repo_surface.assert_no_unattended_side_effects(ROOT)
     print("PASS: repository structure and standard contracts; runtime trust review NOT_TESTED")
 
 

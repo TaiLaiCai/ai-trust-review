@@ -1,6 +1,6 @@
 # 交付自检与公开原则
 
-本文件把五条公开原则收成交付前可以核对的自检项。交付时仍要交出 [AGENTS.md](../AGENTS.md)、[PR 模板](../.github/pull_request_template.md) 和 [review_readonly](../capabilities/review_readonly/README.md) 已经写明的字段。审查门槛、等级和权限仍以仓库里已有的文件为准。
+本文件把五条公开原则收成交付前可以核对的自检项。交付时仍要满足 [AGENTS.md](../AGENTS.md) 里检查覆盖不了的约定，以及 [review_readonly](../capabilities/review_readonly/README.md) 的 verify 退出码。审查门槛、等级和权限仍以仓库里已有的文件为准。
 
 五条都在 [brain/principles](https://github.com/poteto/brainmaxxing/tree/main/brain/principles)。2026-11-04 读取的是该目录 `main` 上的文件。[poteto/brainmaxxing](https://github.com/poteto/brainmaxxing) 的许可证是 MIT，版权声明是 Copyright (c) 2026 Lauren Tan，原文在 [LICENSE](https://github.com/poteto/brainmaxxing/blob/main/LICENSE)。当天该 LICENSE 的 blob SHA 是 `6b5400237fdf6545be0b8fae370d6f2fcff8fb25`。下面每条用本仓库的话复述当天读到的做法。上游以后改字，以链接上的文件为准。
 

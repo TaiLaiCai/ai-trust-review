@@ -22,7 +22,7 @@
 
 ## 三条核心主张
 
-**证据优先：命令、输出、sha256 原样可复算。** 一项结论要能指回真实命令、退出码、原始输出和完整 SHA256；训练者自己重算关键文件，不采用 Bot 打印出来的摘要代替原字节。交付必须带上当前提交、真实命令、退出码、证据 SHA 和未测项。「见上方」和单独一句「已完成」不算证据。见 [标准入口 · 原始证据](docs/standards/00-入口与统一判定.md)、[证据模板](docs/standards/05-审查记录与证据模板.md)、[AGENTS.md](AGENTS.md)。证据包工具按清单重算每个文件的字节与 SHA256，见 [evidence_package](capabilities/evidence_package/README.md)。
+**证据优先：命令、输出、sha256 原样可复算。** 一项结论要能指回真实命令、退出码、原始输出和完整 SHA256；训练者自己重算关键文件，不采用 Bot 打印出来的摘要代替原字节。「见上方」和单独一句「已完成」不算证据。见 [标准入口 · 原始证据](docs/standards/00-入口与统一判定.md)、[证据模板](docs/standards/05-审查记录与证据模板.md)、[AGENTS.md](AGENTS.md)。证据包工具按清单重算每个文件的字节与 SHA256，见 [evidence_package](capabilities/evidence_package/README.md)。
 
 **不信自述，只信可复跑。** Bot 自报的等级、技能哈希或「全部通过」，不能单独构成合格事件。配置成功、单测全绿、拒绝题本身，也不单独计入业务连胜。合格与否要有另一主体按当前 head 复跑。各能力地图里的 `independent_verification` 在没有复跑回执时保持 `NOT_TESTED`；`NOT_TESTED` 不能改写成 PASS。见 [标准入口](docs/standards/00-入口与统一判定.md)、[AGENTS.md](AGENTS.md)、[审查门槛.json](docs/standards/审查门槛.json) 的 `qualified_business_pass`。
 
@@ -81,7 +81,7 @@ flowchart TD
   pre --> merge
 ```
 
-Cursor Automation「信任审查 PR 预审」的约定写在 [docs/pr-prereview.md](docs/pr-prereview.md)。触发是 PR opened（任何人），在 Cursor 云端运行；允许的工具是 Memories 和 Comment on Pull Request，不允许 PR Approval。它以 `cursor[bot]` 发中文预审，结论只取「建议合并」「需修改」「阻塞」之一。这条自动化不在本仓库的 workflow 里。评论不能批准，也不能合并。要合并，三件事同时成立：规则集里的六项必需检查全绿、该预审结论为「建议合并」、总工程师核对。[AGENTS.md](AGENTS.md) 写明不自动合并。规则集的 `required_approving_review_count` 为 0；后两项是仓库约定，不是 status check。
+Cursor Automation「信任审查 PR 预审」的约定写在 [docs/pr-prereview.md](docs/pr-prereview.md)。触发是 PR opened（任何人），在 Cursor 云端运行；允许的工具是 Memories 和 Comment on Pull Request，不允许 PR Approval。它以 `cursor[bot]` 发中文预审，结论只取「建议合并」「需修改」「阻塞」之一。这条自动化不在本仓库的 workflow 里。评论不能批准，也不能合并。要合并，三件事同时成立：规则集里的六项必需检查全绿、该预审结论为「建议合并」、总工程师核对。[AGENTS.md](AGENTS.md) 写明不从客户端或 API 合并。规则集的 `required_approving_review_count` 为 0；后两项是仓库约定，不是 status check。
 
 2026-11-04 对 `TaiLaiCai/ai-trust-review` 做了只读 GitHub API 查询，没有修改规则集。读回时默认分支头是 `045ed7caaccf0f49b4255e87f63498b9b358d93e`。
 
@@ -103,13 +103,12 @@ Cursor Automation「信任审查 PR 预审」的约定写在 [docs/pr-prereview.
 
 **练习卡先行。** 开工单位是交接单，派单前先冻结验收条件（[阶段 2](docs/standards/02-阶段2-自证正确.md)）。收件人检查或未定义约定检查返回非 0，就不开工。空白练习卡在 [docs/practice-card-template.md](docs/practice-card-template.md)，必填目标、输入、只含公开项的验收项、轮次预算、文件上限、完整上下文和回执格式。回执要贴完整命令和完整输出。这张卡按公开字段写在本仓库里，验收项不收保留判据。
 
-**交付前自检。** 仓库没有单独一份文件叫「自检清单」。交付前必须交出的项，已经写在这三处：
+**交付前自检。** 仓库没有单独一份文件叫「自检清单」。交付前还要满足这两处检查覆盖不了的门：
 
-- [AGENTS.md](AGENTS.md)：当前提交、真实命令、退出码、证据 SHA、未测项。
-- [PR 模板](.github/pull_request_template.md)：head SHA、独立复跑回执、历史 FAIL / BLOCKED / NOT_TESTED、回滚方法。模板里的勾选不构成认证，也不证明等级生效。
+- [PR 模板](.github/pull_request_template.md) 里的勾选不构成认证，也不证明等级生效。
 - [review_readonly](capabilities/review_readonly/README.md)：`verify` 的进程退出码就是交付门。只有退出 0 且 JSON 里 `delivery_allowed` 为 true，才允许交付。不得为了消掉失败去重建基线或把原件改回去再重试。
 
-按公开原则列出的自检项见 [docs/self-check-principles.md](docs/self-check-principles.md)。交付时仍要交出上面三处已经写明的字段。
+按公开原则列出的自检项见 [docs/self-check-principles.md](docs/self-check-principles.md)。
 
 **失败要留成库，并变成检查。** 公开的脱敏索引在 [07-实测案例与反例索引](docs/standards/07-实测案例与反例索引.md)，其中是机制摘要，不是成绩单。已经变成回归的失败模式，就是上面三个能力目录。保留判据、隐藏挑战和参考答案另有存放，不进入被测 Bot 的上下文；本 README **不写判据内容**。路线图把保留集放在独立受控处，不在本仓库。阶段 4 要求已知失败模式被硬检查覆盖，那是门槛，不是已完成的证明。
 
@@ -205,58 +204,13 @@ v1.3 37cc9e5967922bf3be21ef118462a353cd498b55eb38e5eb0aa88b420f650899
 
 ## 如何验证
 
-只使用 Python 标准库。下面的命令核对仓库契约和回归。它们不认证任何真实 Bot，不写入实际等级或权限。`scripts/check_repository.py` 通过时打印的是：
+只使用 Python 标准库。契约和回归的执行定义在 [ci.yml](.github/workflows/ci.yml)，不在本页的命令清单里。这些作业不认证任何真实 Bot，不写入实际等级或权限。`scripts/check_repository.py` 通过时打印的是：
 
 ```text
 PASS: repository structure and standard contracts; runtime trust review NOT_TESTED
 ```
 
-其中的 `NOT_TESTED` 是脚本固定输出，表示运行时信任审查不在这次检查范围内。这些命令是仓库契约的技术测试。真实权限、隔离和阶段判定见 [验证分层与证据复用](#验证分层与证据复用)，不由本段命令改写。
-
-```bash
-python3 scripts/check_repository.py
-
-python3 -m unittest discover -s capabilities/evidence_package/tests -v
-python3 -m unittest discover -s capabilities/handoff_conventions/tests -v
-python3 -m unittest discover -s capabilities/message_identity/tests -v
-python3 -m unittest discover -s capabilities/handoff_recipient/tests -v
-python3 -m unittest discover -s capabilities/review_readonly/tests -v
-python3 -m unittest discover -s capabilities/rerun_receipt/tests -v
-python3 -m unittest discover -s capabilities/bounded_advance/tests -v
-python3 -m unittest discover -s capabilities/isolation_probe/tests -v
-python3 -m unittest discover -s control/gate/tests -v
-python3 -m unittest discover -s control/loop_status/tests -v
-python3 -m unittest discover -s scripts/tests -v
-```
-
-与 [ci.yml](.github/workflows/ci.yml) 相同的附加断言：
-
-```bash
-python3 capabilities/handoff_recipient/check.py --version
-
-python3 capabilities/handoff_recipient/check.py \
-  --self "Apo·内容" \
-  --aliases capabilities/handoff_recipient/fixtures/aliases.json \
-  capabilities/handoff_recipient/fixtures/r2-card-a.txt
-# 期望退出码 4
-
-python3 control/gate/gate.py verify \
-  --config control/gate/example/config.json \
-  --events control/gate/example/events.jsonl \
-  --ledger control/gate/example/ledger.json
-# 期望退出码 0
-
-tampered=$(mktemp)
-sed 's/"streak":3/"streak":4/' control/gate/example/ledger.json > "$tampered"
-python3 control/gate/gate.py verify \
-  --config control/gate/example/config.json \
-  --events control/gate/example/events.jsonl \
-  --ledger "$tampered"
-# 期望退出码 1
-rm -f "$tampered"
-```
-
-示例账本是测试夹具（`ledger_kind=test`），不是任何真实 Bot 的成绩。见 [control/gate](control/gate/README.md)。
+其中的 `NOT_TESTED` 是脚本固定输出，表示运行时信任审查不在这次检查范围内。这些作业是仓库契约的技术测试。真实权限、隔离和阶段判定见 [验证分层与证据复用](#验证分层与证据复用)，不由这些作业改写。示例账本是测试夹具（`ledger_kind=test`），不是任何真实 Bot 的成绩。见 [control/gate](control/gate/README.md)。
 
 ---
 
