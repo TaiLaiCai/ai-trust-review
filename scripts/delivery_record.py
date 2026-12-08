@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Shape check for one delivery-record/v1 object.
+"""Check one delivery-record/v1 object for shape and for known false receipts.
+
+A passing record means the pull-request body carried one closed fence whose
+record is shaped right, records a command that exited 0, reads as a real
+command, and lists at least one untested item without a PASS claim.
 
 This does not re-run the command, does not authenticate the author, and does
-not grade a Bot. A passing record only means the pull-request body carried
-one closed fence with the required keys.
+not grade a Bot. The digest and the exit code are still the author's words.
 """
 import json
 import os
@@ -23,6 +26,16 @@ KEYS = (
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 MAX_COMMAND_BYTES = 4096
+MIN_COMMAND_CHARS = 12
+MAX_COMMAND_SEGMENTS = 16
+# A recorded command is one or more simple commands joined by shell operators.
+# Each simple command is an executable name followed by plain words.
+PLACEHOLDERS = frozenset(
+    {"todo", "tbd", "placeholder", "xxx", "cmd", "none", "null", "待填写", "命令"}
+)
+EXECUTABLE = re.compile(r"^[A-Za-z0-9_./+-]*[A-Za-z][A-Za-z0-9_./+-]*$")
+OPERATORS = re.compile(r"\s*(?:&&|\|\||[|;])\s*")
+PASS_WORD = re.compile(r"(?<![A-Za-z])pa" + "ss(?![a-z])", re.I)
 FENCE_OPEN = "```" + "delivery-record"
 
 
@@ -139,6 +152,13 @@ def validate_delivery_record(obj, expect_head=None):
             "exit_code",
             "delivery-record: exit_code must be an integer",
         )
+    if code != 0:
+        raise DeliveryRecordError(
+            "exit_code",
+            "delivery-record: exit_code must be 0 for a delivered command; "
+            "a failing command is a FAIL to report, not a delivery record",
+        )
+    check_real_command(command)
     digest = obj["evidence_sha256"]
     if not isinstance(digest, str) or HEX64.fullmatch(digest) is None:
         raise DeliveryRecordError(
@@ -151,6 +171,12 @@ def validate_delivery_record(obj, expect_head=None):
             "untested",
             "delivery-record: untested must be a list; NOT_TESTED must not be rewritten as PASS",
         )
+    if not untested:
+        raise DeliveryRecordError(
+            "untested_empty",
+            "delivery-record: untested must list at least one item; an empty list claims "
+            "nothing was left untested and is not a receipt",
+        )
     for item in untested:
         if not isinstance(item, str) or not item.strip() or item.strip().casefold() == "pass":
             raise DeliveryRecordError(
@@ -158,7 +184,46 @@ def validate_delivery_record(obj, expect_head=None):
                 "delivery-record: untested entries must be non-empty strings; "
                 "NOT_TESTED must not be rewritten as PASS",
             )
+        if PASS_WORD.search(item):
+            raise DeliveryRecordError(
+                "pass_rewrite",
+                "delivery-record: untested entries must not claim PASS; "
+                "NOT_TESTED must not be rewritten as PASS",
+            )
     return obj
+
+
+def check_real_command(command):
+    """Reject a placeholder that has the shape of a string but not of a command."""
+    if len(command.strip()) < MIN_COMMAND_CHARS:
+        raise DeliveryRecordError(
+            "command",
+            "delivery-record: command is too short to be the real command",
+        )
+    segments = OPERATORS.split(command.strip())
+    if not 1 <= len(segments) <= MAX_COMMAND_SEGMENTS:
+        raise DeliveryRecordError(
+            "command",
+            f"delivery-record: command must have at most {MAX_COMMAND_SEGMENTS} parts",
+        )
+    for segment in segments:
+        words = segment.split()
+        if len(words) < 2:
+            raise DeliveryRecordError(
+                "command",
+                "delivery-record: each part of command must be an executable "
+                "with its arguments, not one placeholder word",
+            )
+        if EXECUTABLE.fullmatch(words[0]) is None:
+            raise DeliveryRecordError(
+                "command",
+                "delivery-record: command must start with an executable name",
+            )
+        if any(word.strip(":=").casefold() in PLACEHOLDERS for word in words):
+            raise DeliveryRecordError(
+                "command",
+                "delivery-record: command must be the real command, not a placeholder",
+            )
 
 
 def record_from_pull(obj):

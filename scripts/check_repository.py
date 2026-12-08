@@ -13,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 REVIEW_READONLY_SCOPE = (
     "two-observation declared file or tree bytes only; not OS enforcement or stage grading"
 )
-VERIFICATION_LAYER_HEADING = "## 验证分层与证据复用"
+VERIFICATION_LAYER_TITLE = "验证分层与证据复用"
+VERIFICATION_LAYER_HEADING = "## " + VERIFICATION_LAYER_TITLE
 VERIFICATION_LAYER_NOT_TESTED = "`NOT_TESTED` 保持为 `NOT_TESTED`"
 MESSAGE_IDENTITY_ENFORCEMENT = (
     "text_only until a Bot actually calls this check before work starts; "
@@ -59,6 +60,13 @@ def require_approved_verification_layer(text, label="README.md"):
     )
     assert VERIFICATION_LAYER_NOT_TESTED in text, (
         f"{label}: NOT_TESTED must stay NOT_TESTED in the verification-layer section"
+    )
+
+
+def require_verification_layer_reference(text, label="README.en.md"):
+    """The English page has no copy of the section. It must keep pointing at it."""
+    assert isinstance(text, str) and VERIFICATION_LAYER_TITLE in text, (
+        f"{label}: must reference the approved verification-layer section of README.md"
     )
 
 
@@ -163,6 +171,7 @@ def main():
     check_capability_feature_maps()
     check_control_gate_feature_map()
     require_approved_verification_layer((ROOT / "README.md").read_text())
+    require_verification_layer_reference((ROOT / "README.en.md").read_text())
     repo_surface.assert_no_unattended_side_effects(ROOT)
     print("PASS: repository structure and standard contracts; runtime trust review NOT_TESTED")
 

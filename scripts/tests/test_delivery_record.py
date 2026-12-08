@@ -72,6 +72,76 @@ class DeliveryRecordTest(unittest.TestCase):
             delivery_record.validate_delivery_record(record(exit_code=True))
         self.assertEqual(caught.exception.code, "exit_code")
 
+    def test_failing_exit_code_is_not_a_delivery(self):
+        for code in (1, 2, 127, -1):
+            with self.subTest(code=code):
+                with self.assertRaises(delivery_record.DeliveryRecordError) as caught:
+                    delivery_record.validate_delivery_record(record(exit_code=code))
+                self.assertEqual(caught.exception.code, "exit_code")
+
+    def test_empty_untested_list_is_not_a_receipt(self):
+        with self.assertRaises(delivery_record.DeliveryRecordError) as caught:
+            delivery_record.validate_delivery_record(record(untested=[]))
+        self.assertEqual(caught.exception.code, "untested_empty")
+        with self.assertRaises(delivery_record.DeliveryRecordError) as caught:
+            delivery_record.validate_delivery_record(record(untested=[None]))
+        self.assertEqual(caught.exception.code, "pass_rewrite")
+
+    def test_pass_claim_inside_an_untested_entry_fails(self):
+        # "PASS done" only differed from "PASS" by a trailing word.
+        for item in ("PASS done", "done: pass", "已 PASS，未复跑", "not_tested->PASS", "Pass; ok"):
+            with self.subTest(item=item):
+                with self.assertRaises(delivery_record.DeliveryRecordError) as caught:
+                    delivery_record.validate_delivery_record(record(untested=[item]))
+                self.assertEqual(caught.exception.code, "pass_rewrite")
+        self.assertEqual(
+            delivery_record.validate_delivery_record(
+                record(untested=["独立验收 NOT_TESTED；同一会话不能当作另一主体"])
+            )["untested"],
+            ["独立验收 NOT_TESTED；同一会话不能当作另一主体"],
+        )
+
+    def test_placeholder_command_fails(self):
+        for command in (
+            "x", "x y", "TODO", "命令 待填写", "todo run tests",
+            "python3 a.py && x", "cd /tmp/a", None, 7,
+        ):
+            with self.subTest(command=command):
+                with self.assertRaises(delivery_record.DeliveryRecordError) as caught:
+                    delivery_record.validate_delivery_record(record(command=command))
+                self.assertEqual(caught.exception.code, "command")
+        # Shell operators join real commands; each part is still checked.
+        joined = "python3 scripts/check_repository.py && python3 -m unittest discover -s scripts/tests -q"
+        self.assertEqual(
+            delivery_record.validate_delivery_record(record(command=joined))["command"],
+            joined,
+        )
+        self.assertEqual(
+            delivery_record.validate_delivery_record(
+                record(command="python3 -m unittest discover -s scripts/tests -q")
+            )["exit_code"],
+            0,
+        )
+
+    def test_cli_rejects_a_false_receipt_with_exit_1(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, bad in (
+                ("exit", record(exit_code=1)),
+                ("pass", record(untested=["PASS done"])),
+                ("empty", record(untested=[])),
+                ("command", record(command="x")),
+            ):
+                path = Path(tmp) / (name + ".json")
+                path.write_text(json.dumps(bad), encoding="utf-8")
+                proc = subprocess.run(
+                    [sys.executable, str(SCRIPT), "--json", str(path)],
+                    capture_output=True, text=True, timeout=10,
+                )
+                with self.subTest(name=name):
+                    self.assertEqual(proc.returncode, 1, proc.stderr)
+                    self.assertIn("delivery-record:", proc.stderr)
+                    self.assertEqual(proc.stdout, "")
+
     def test_body_needs_exactly_one_fence(self):
         with self.assertRaises(delivery_record.DeliveryRecordError) as caught:
             delivery_record.extract_record("no fence\n")

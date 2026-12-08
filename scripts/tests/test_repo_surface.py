@@ -1,3 +1,4 @@
+import json
 import sys
 import tempfile
 import textwrap
@@ -128,6 +129,52 @@ class RepoSurfaceTest(unittest.TestCase):
             with self.assertRaises(AssertionError) as caught:
                 repo_surface.assert_no_unattended_side_effects(root)
             self.assertIn("workflow-write-permission", str(caught.exception))
+
+    def test_argument_list_merge_and_push_to_main_fail(self):
+        # The three samples that passed the scan before this test.
+        samples = (
+            (["gh", "pr", "mer" + "ge", "96"], "unattended-merge"),
+            (["git", "push", "origin", "ma" + "in"], "unattended-merge"),
+            (["gh", "pr", "rev" + "iew", "96", "--ap" + "prove"], "unattended-merge"),
+            (["gh", "pr", "rev" + "iew", "96", "-a"], "unattended-merge"),
+            (["gh", "pr", "rev" + "iew", "--ap" + "prove", "96"], "unattended-merge"),
+            (["GH", "PR", "REV" + "IEW", "96", "--AP" + "PROVE"], "unattended-merge"),
+            (["git", "push", "--force", "origin", "ma" + "in"], "unattended-merge"),
+            (["git", "push", "origin", "HEAD:ma" + "in"], "unattended-merge"),
+            (["git", "push", "origin", "refs/heads/ma" + "in"], "unattended-merge"),
+        )
+        for words, label in samples:
+            with self.subTest(words=words):
+                found = repo_surface.hits_in(json.dumps(words), workflow=False)
+                self.assertIn(label, found)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / "scripts"
+            script.mkdir()
+            (script / "ship.py").write_text(
+                "import subprocess\n"
+                "subprocess.run(" + json.dumps(["gh", "pr", "mer" + "ge", "96"]) + ")\n",
+                encoding="utf-8",
+            )
+            found = repo_surface.unattended_side_effects(root)
+            self.assertEqual(found, [("scripts/ship.py", ("unattended-merge",))])
+
+    def test_read_only_pull_request_commands_and_other_branches_pass(self):
+        allowed = (
+            "gh pr view 96",
+            "gh pr checkout 96",
+            "gh pr diff 96",
+            "gh pr review 96 --request-changes",
+            "gh pr comment 96 -b ok",
+            "git push origin fix/thing",
+            "git push origin HEAD",
+            "git pull origin main",
+            "git push --tags origin",
+        )
+        for text in allowed:
+            with self.subTest(text=text):
+                self.assertEqual(repo_surface.hits_in(text, workflow=False), [])
+
 
     def test_ruleset_post_fails_and_a_test_directory_is_ignored(self):
         with tempfile.TemporaryDirectory() as tmp:

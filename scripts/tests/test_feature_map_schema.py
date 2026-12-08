@@ -65,6 +65,12 @@ class FeatureMapSchemaTest(unittest.TestCase):
         check_repository.require_approved_verification_layer(
             (check_repository.ROOT / "README.md").read_text()
         )
+        with self.assertRaises(AssertionError) as caught:
+            check_repository.require_verification_layer_reference("no reference here")
+        self.assertIn("must reference the approved verification-layer section", str(caught.exception))
+        check_repository.require_verification_layer_reference(
+            (check_repository.ROOT / "README.en.md").read_text()
+        )
 
     def test_new_capability_map_is_checked_without_hardcoded_list(self):
         # A sixth legal map (three keys, NOT_TESTED/null/null) must pass.

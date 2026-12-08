@@ -18,6 +18,8 @@
 | `docs/self-check-principles.md` | 3987 | 3971 | -16 |
 | `docs/pr-prereview.md` | 2795 | 2809 | +14 |
 
+上表是 `263a752` 及之前提交的测量。其后 APO-309 把 `AGENTS.md` 末段恢复为主人在 `597d790` 上的原文，并改了 `docs/practice-card-template.md` 和本文件；这几个文件的字节数不再等于上表，其余不变。
+
 该提交上全部 Markdown 合计 453012 字节。另有 `.github/CODEOWNERS` 79 字节，不算在 Markdown 里。按上表差额调整后，原有 Markdown 是 452514 字节。新增的两份审计文件大小见文末，不计入上面的 full 集合。
 
 对照集合的登记大小：minimal 974，domain 152860，full 224801。文件名单在预注册里。这是并入 main 之后的测量，不是某一次工人运行的结果。
@@ -28,8 +30,8 @@
 
 | 检查 | 违规时 | 当前树 |
 |---|---|---|
-| `scripts/delivery_record.py` | 缺字段、`untested` 含 `PASS`、head 与给定值不符、正文没有恰好一个围栏，进程退出 1 | 形状正确的对象退出 0，打印 `delivery-record: ok` |
-| `scripts/repo_surface.py` | 脚本里出现无人值守合并，或 workflow 出现写权限，`assert_no_unattended_side_effects` 抛出 AssertionError | 本仓库扫描结果为空；`scripts/check_repository.py` 因此仍打印原来的 PASS 行 |
+| `scripts/delivery_record.py` | 缺字段、`exit_code` 不是 0、`command` 是单个占位词、`untested` 为空或含 PASS、head 与给定值不符、正文没有恰好一个围栏，进程退出 1 | 上述各项都满足的对象退出 0，打印 `delivery-record: ok`；退出码和摘要仍是作者的自述 |
+| `scripts/repo_surface.py` | 脚本里出现无人值守合并（含引号参数列表写法）、`gh pr review` 批准、直推 `main`，或 workflow 出现写权限，`assert_no_unattended_side_effects` 抛出 AssertionError | 本仓库扫描结果为空；`scripts/check_repository.py` 因此仍打印原来的 PASS 行 |
 | `require_valid_independent_verification` | `independent_verification.status` 为 `PASS` 时失败，消息是 `NOT_TESTED must not be rewritten as PASS` | 现有能力地图都是 `NOT_TESTED`，检查通过 |
 
 `repository-contracts` 在原有契约检查之后运行 `python3 -m unittest discover -s scripts/tests -v`。`delivery-record` 在单独的 workflow 里：读取当前 pull request 的正文和 head，触发含 `edited`。主 workflow 的 `pull_request` 仍是 `opened`、`synchronize`、`reopened`，改正文不会把契约作业跳过。这个作业没有加入规则集必需检查，本变更也不改规则集。

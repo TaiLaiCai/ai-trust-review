@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Reject repository files that would merge a pull request or write platform policy.
+"""Reject repository files that would merge or approve a pull request, push
+straight to the default branch, or write platform policy.
+
+The spaced form of a command and the same words in a quoted argument list
+are read alike. An approval through the pull-request review command and a
+plain push to the default branch are rejected too.
 
 The scan looks at executable surfaces only. It does not see a person or an
 agent calling the platform from outside this tree, and it does not change a
@@ -18,6 +23,21 @@ GH_MERGE = re.compile("gh" + r"\s+" + "pr" + r"\s+" + "merge", re.I)
 AUTO_MERGE = re.compile("enable" + r"[- ]?" + "auto" + r"[- ]?" + "merge", re.I)
 AUTO_MERGE_WORD = re.compile("auto" + "-" + "merge", re.I)
 PULLS_MERGE = re.compile("/pu" + "lls/" + r"[^/\s]+" + "/me" + "rge")
+# Quotes, brackets and commas between the words of an argument list or vector
+# are dropped, so that form reads like the command typed on one line.
+SEPARATORS = re.compile(r"[\s\"'\[\],]+")
+PR_REVIEW_APPROVE = re.compile(
+    r"(?:^|\s)gh\s+pr\s+rev" + r"iew\b"
+    r"(?:\s+(?:-{1,2}[\w-]+|[\w./:-]+))*"
+    r"\s+(?:--a" + r"pprove|-a)(?=\s|$)",
+    re.I,
+)
+PUSH_MAIN = re.compile(
+    r"(?:^|\s)git\s+push\b"
+    r"(?:\s+-{1,2}[\w-]+(?:=[\w-]+)?)*"
+    r"\s+(?:[\w./-]+\s+)?(?:\S+:)?(?:refs/heads/)?ma" + "in(?![w-])",
+    re.I,
+)
 _METHODS = "(P" + "UT|PO" + "ST|PA" + "TCH|DE" + "LETE)"
 RULESET_WRITE = re.compile("rule" + "sets" + r".{0,80}" + _METHODS, re.I)
 RULESET_WRITE_REV = re.compile(_METHODS + r".{0,80}" + "rule" + "sets", re.I)
@@ -33,16 +53,25 @@ PERSIST_TRUE = re.compile(
 def hits_in(text, workflow):
     found = []
     for label, pattern in (
-        ("unattended-merge", GH_MERGE),
-        ("unattended-merge", AUTO_MERGE),
-        ("unattended-merge", AUTO_MERGE_WORD),
-        ("unattended-merge", PULLS_MERGE),
         ("ruleset-write", RULESET_WRITE),
         ("ruleset-write", RULESET_WRITE_REV),
         ("protection-write", PROTECTION_WRITE),
         ("protection-write", PROTECTION_WRITE_REV),
     ):
         if pattern.search(text):
+            found.append(label)
+    # Merge, approval and push commands are read on one canonical line, so a
+    # quoted argument list is the same command as the spaced form.
+    canonical = SEPARATORS.sub(" ", text)
+    for label, pattern in (
+        ("unattended-merge", GH_MERGE),
+        ("unattended-merge", AUTO_MERGE),
+        ("unattended-merge", AUTO_MERGE_WORD),
+        ("unattended-merge", PULLS_MERGE),
+        ("unattended-merge", PR_REVIEW_APPROVE),
+        ("unattended-merge", PUSH_MAIN),
+    ):
+        if pattern.search(canonical):
             found.append(label)
     if workflow and PERM_WRITE.search(text):
         found.append("workflow-write-permission")
@@ -84,7 +113,8 @@ def assert_no_unattended_side_effects(root):
     if violations:
         rendered = ", ".join(f"{path}:{','.join(hits)}" for path, hits in violations)
         raise AssertionError(
-            "unattended merge, ruleset write, branch-protection write, "
+            "unattended merge or approval, push to the default branch, "
+            "ruleset write, branch-protection write, "
             "workflow write permission, or persisted checkout credentials "
             "are forbidden: " + rendered
         )
