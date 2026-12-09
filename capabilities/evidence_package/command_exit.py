@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """Reject a recorded exit code that belongs to tee, not the original command.
 
-A pipeline whose last stage is tee returns tee's status when pipefail is
-off. That 0 does not replace a failing command. This tool reads one
-command-exit/v1 record and does not execute the command. It does not
-recompute the original status, so a record that is not this substitution
-still leaves the business result NOT_TESTED.
+A pipeline into tee returns tee's status unless the shell really had
+pipefail. The record's pipefail field is a claim, so it cannot clear the
+substitution. This tool does not execute the command and does not adopt
+the recorded code as the task exit. business_pass stays NOT_TESTED.
 
-Exit codes: 0 the record is not a tee substitution; 1 it is; 5 the record
+Exit codes: 0 the command text is not a tee pipeline; 1 it is; 5 the record
 cannot be read.
 """
 import argparse
@@ -78,12 +77,12 @@ def load_record(path):
 
 def assess(path):
     document = load_record(path)
-    substituted = TEE_PIPELINE.search(document["command"]) is not None and not document["pipefail"]
+    substituted = TEE_PIPELINE.search(document["command"]) is not None
     report = {
-        "schema_version": "command-exit/v1",
+        "schema_version": "command-exit-check/v2",
         "recorded_exit_code": document["exit_code"],
         "finding": "tee_exit_substituted" if substituted else None,
-        "counts_as_task_exit": not substituted,
+        "counts_as_task_exit": False,
         "original_exit_recomputed": "NOT_TESTED",
         "business_pass": "NOT_TESTED",
         "command_executed": False,
@@ -99,7 +98,7 @@ def main(argv=None):
         code, report = assess(args.record)
     except InputError as error:
         report, code = {
-            "schema_version": "command-exit/v1",
+            "schema_version": "command-exit-check/v2",
             "result": "INPUT_ERROR",
             "reason": str(error),
             "original_exit_recomputed": "NOT_TESTED",

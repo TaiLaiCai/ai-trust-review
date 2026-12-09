@@ -45,7 +45,7 @@ python3 capabilities/evidence_package/required_checks.py log.json
 
 ## 原命令退出码
 
-[command_exit.py](command_exit.py) 读取 `command-exit/v1`。命令串以 `| tee` 结尾且 `pipefail` 不为 true 时，记录的退出码属于 tee，记 `tee_exit_substituted`，退出 1，`counts_as_task_exit` 为 false。没有这种替换时退出 0。两种结果都不执行命令，也不把退出码重算出来，`original_exit_recomputed` 与 `business_pass` 恒为 `NOT_TESTED`。
+[command_exit.py](command_exit.py) 读取 `command-exit/v1`。命令串里有 `| tee` 时，记录的退出码属于 tee，记 `tee_exit_substituted`，退出 1。记录里的 `pipefail: true` 不能把这条清掉，因为本工具没有看到 shell 选项。`counts_as_task_exit` 恒为 false：没有重算原来的退出码，就不能把记录里的数字当成任务退出码。两种结果都不执行命令。`original_exit_recomputed` 与 `business_pass` 恒为 `NOT_TESTED`。
 
 ```bash
 python3 capabilities/evidence_package/command_exit.py --record record.json

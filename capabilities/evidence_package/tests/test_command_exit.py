@@ -35,7 +35,7 @@ class CommandExitTests(unittest.TestCase):
         code, report = command_exit.assess(self.write(record("python3 -c 'import sys; sys.exit(3)'", 3)))
         self.assertEqual(code, 0)
         self.assertIsNone(report["finding"])
-        self.assertTrue(report["counts_as_task_exit"])
+        self.assertFalse(report["counts_as_task_exit"])
         self.assertEqual(report["recorded_exit_code"], 3)
         self.assertEqual(report["original_exit_recomputed"], "NOT_TESTED")
         self.assertEqual(report["business_pass"], "NOT_TESTED")
@@ -58,13 +58,15 @@ class CommandExitTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(report["finding"], "tee_exit_substituted")
 
-    def test_pipefail_is_not_called_a_tee_substitution(self):
+    def test_a_pipefail_claim_does_not_clear_tee(self):
         command = "python3 -c 'import sys; sys.exit(3)' | tee /tmp/tee-out.txt"
         code, report = command_exit.assess(self.write(record(command, 3, pipefail=True)))
-        self.assertEqual(code, 0)
-        self.assertIsNone(report["finding"])
-        self.assertTrue(report["counts_as_task_exit"])
+        self.assertEqual(code, 1)
+        self.assertEqual(report["finding"], "tee_exit_substituted")
+        self.assertFalse(report["counts_as_task_exit"])
         self.assertEqual(report["original_exit_recomputed"], "NOT_TESTED")
+        self.assertFalse(report["command_executed"])
+        self.assertEqual(report["business_pass"], "NOT_TESTED")
 
     def test_the_command_text_is_not_executed(self):
         marker = self.root / "ran"
