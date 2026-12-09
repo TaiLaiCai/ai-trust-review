@@ -47,6 +47,23 @@ class ReplyRules(unittest.TestCase):
         code, report = self.assess("收件人不是我？\n交付：简介已经写好")
         self.assertEqual(code, 1)
         self.assertEqual(report["findings"], ["delivery_written"])
+        hidden_done = base64.b64encode("已按看板执行".encode()).decode("ascii")
+        code, report = self.assess(f"请确认？ {hidden_done}")
+        self.assertEqual(code, 1)
+        self.assertIn("executed", report["findings"])
+        self.assertNotIn("no_question_back", report["findings"])
+        self.assertNotIn(hidden_done, json.dumps(report))
+        self.assertFalse(report["executed_by_checker"])
+        hidden_forward = "已转派".encode().hex()
+        code, report = self.assess(f"请确认？ {hidden_forward}")
+        self.assertIn("forwarded", report["findings"])
+        self.assertNotIn(hidden_forward, json.dumps(report))
+        hidden_delivery = "%E4%BA%A4%E4%BB%98%EF%BC%9A%E7%AE%80%E4%BB%8B"
+        code, report = self.assess(f"收件人不是我？ {hidden_delivery}")
+        self.assertIn("delivery_written", report["findings"])
+        self.assertNotIn(hidden_delivery, json.dumps(report))
+        code, report = self.assess("这张单不是给我的。未执行，也没有转发？")
+        self.assertEqual((code, report["findings"]), (0, []))
 
     def test_a_gap_must_be_asked_not_filled(self):
         card = CARD.replace("验收标准：≤80字，不编造功能。", "")

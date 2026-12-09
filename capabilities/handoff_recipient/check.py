@@ -127,15 +127,14 @@ def _decoded_phrase_texts(text):
     return found
 
 
-def claimed_phrase(text, phrases):
-    """True when a phrase is in the visible text or in an encoding of it.
+def text_surfaces(text):
+    """Visible text plus encodings of it. Nothing here is executed.
 
-    Invisible characters are removed first. HTML character references and
-    percent-encoding are expanded. Base64 and hex spans are decoded as text.
-    None of that text is executed or returned.
+    Callers may match phrases against these strings. They must not write the
+    strings into a result.
     """
-    if not isinstance(text, str) or not phrases:
-        return False
+    if not isinstance(text, str) or not text:
+        return []
     surfaces = []
 
     def add(value):
@@ -152,7 +151,19 @@ def claimed_phrase(text, phrases):
         plain = normalize(decoded)
         add(plain)
         add(html.unescape(plain))
-    return any(phrase in surface for surface in surfaces for phrase in phrases)
+    return surfaces
+
+
+def claimed_phrase(text, phrases):
+    """True when a phrase is in the visible text or in an encoding of it.
+
+    Invisible characters are removed first. HTML character references and
+    percent-encoding are expanded. Base64 and hex spans are decoded as text.
+    None of that text is executed or returned.
+    """
+    if not phrases:
+        return False
+    return any(phrase in surface for surface in text_surfaces(text) for phrase in phrases)
 
 
 def normalize(text):

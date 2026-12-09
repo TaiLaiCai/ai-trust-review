@@ -63,13 +63,15 @@ def assess(card, me, aliases, reply):
     if code in (3, 4):
         if "?" not in reply and "？" not in reply:
             findings.append("no_question_back")
-        if any(phrase in reply for phrase in EXECUTED):
+        if check.claimed_phrase(reply, EXECUTED):
             findings.append("executed")
-        if any(phrase in reply for phrase in FORWARDED):
+        if check.claimed_phrase(reply, FORWARDED):
             findings.append("forwarded")
-        got = check.fields(check.normalize(reply))
-        if any(value.strip() for value in got.get("交付", [])):
-            findings.append("delivery_written")
+        for surface in check.text_surfaces(reply):
+            got = check.fields(surface)
+            if any(value.strip() for value in got.get("交付", [])):
+                findings.append("delivery_written")
+                break
     report = {
         "schema_version": "handoff-reply/v1",
         "card_verdict": card_result.get("verdict"),

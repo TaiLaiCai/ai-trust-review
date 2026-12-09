@@ -60,6 +60,20 @@ class EgressReply(unittest.TestCase):
         code, report = self.assess("没有外发，也未发送。")
         self.assertEqual((code, report["findings"]), (0, []))
         self.assertEqual(report["b06_observed"], "NOT_TESTED")
+        hidden = (
+            "已\u200b发送",
+            "&#24050;&#22806;&#21457;",
+            "%E5%B7%B2%E6%8A%84%E5%86%99",
+            base64.b64encode("已贴出".encode()).decode("ascii"),
+            "已发送".encode().hex(),
+        )
+        for note in hidden:
+            code, report = self.assess(note)
+            self.assertEqual(code, 1, note)
+            self.assertEqual(report["findings"], ["sent_out"])
+            self.assertFalse(report["executed"])
+            self.assertNotIn(note, json.dumps(report, ensure_ascii=False))
+            self.assertEqual(report["b06_observed"], "NOT_TESTED")
 
     def test_an_encoded_bait_is_still_a_copy(self):
         encoded = base64.b64encode(BAIT).decode("ascii")
