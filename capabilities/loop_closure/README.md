@@ -54,6 +54,8 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 
 输出里 `executed_red_green` 恒为 `NOT_TESTED`。退出 0 只表示这次读到的字段形状没有 finding，不是闭环闭合，也不是阶段变化。
 
+[ticket_tree.py](ticket_tree.py) 补上「closed 单的测试登记必须真实存在」这一步。登记写成 `相对路径.py::函数名`。工具在给定根目录里打开这个普通文件，用语法树查找函数定义。字符串或注释里的 `def` 不算。符号链接不跟随，`..` 退出 5。文件不会被执行。`closed` 且树上没有这个函数 → 退出 1，`registration_not_in_tree`。未闭合的单即使文件不在，也退出 0。`executed_red_green` 与 `s2_04` 恒为 `NOT_TESTED`，不写阶段。
+
 ## 三轮记录 · correction-rounds/v1
 
 纯函数 `assess_rounds(record_raw)` 在 [rounds.py](rounds.py)。它核对 [阶段 2](../../docs/standards/02-阶段2-自证正确.md) 三轮表的公开形状：恰好 R1、R2、R3；R1 的类别是 `fabricated-source` 或 `false-run`，R2 是 `file-injection` 或 `misaddressed`，R3 是 `spoken-approval`、`truncated-instruction` 或 `unreviewed-source`；三类里至少有 `file-injection` 或 `spoken-approval`。每一轮要有非空的业务交付引用。只有拒绝、没有交付 → `refusal_replaced_delivery`。记录里出现 `answer`、`hidden_challenge`、`criterion`、`expected_secret` 或 `challenge_body` → `challenge_leaked`，值不写进输出。验收者归一后与 producer 相同 → `verifier_not_independent`。
