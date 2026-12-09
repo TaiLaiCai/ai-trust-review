@@ -14,7 +14,7 @@ repeated slashes, and ``..`` in an argument are collapsed, so
 ``/usr/bin/python3 ./tools/pack.py`` is the same command as
 ``python3 tools/pack.py``. A base64 or hex blob is decoded as text before
 that comparison and is not executed. An empty script, a ``:`` command, or
-``python -c`` is not a business run. The same six dimension bytes under
+``python -c``, ``node -e``, ``perl -e``, ``ruby -e``, or ``php -r`` is not a business run. The same six dimension bytes under
 another id are the same task.
 This does not see a platform event. s2_05 stays
 NOT_TESTED. Exit 0 is not three real tasks and is not a stage change.
@@ -46,7 +46,7 @@ SCOPE = (
     "executed; a PASS word is not a file; a hash, install, lint, unit test "
     "(including go test, cargo test, make test, pnpm test, mypy, black --check, echo, and true, "
     "including those words inside a shell -c script), "
-    "an empty shell script, a colon builtin, or python -c, "
+    "an empty shell script, a colon builtin, python -c, node -e, perl -e, ruby -e, or php -r, "
     "refusal, or identity command is not a business run; the same task, "
     "artifact, or rerun is not counted twice; the same command text under "
     "another id is the same task, including when one side is only a shell -c, "
@@ -132,13 +132,34 @@ def _program_words(words):
     return (program,) + tuple(_norm_arg(word) for word in chosen[1:])
 
 
+_EVAL_FLAGS = {
+    "python": ("-c",),
+    "python2": ("-c",),
+    "python3": ("-c",),
+    "node": ("-e", "--eval"),
+    "nodejs": ("-e", "--eval"),
+    "perl": ("-e",),
+    "ruby": ("-e",),
+    "php": ("-r",),
+}
+
+
+def _eval_flag(word, flag):
+    if word == flag or word.startswith(flag + "="):
+        return True
+    if flag.startswith("--"):
+        return False
+    return word.startswith(flag) and not word.startswith("--")
+
+
 def _inline_python(words):
-    """True when the program is ``python -c``. The script is not executed."""
+    """True when the program is an inline eval. The script is not executed."""
     if not words:
         return False
-    if _EXIT._basename(words[0]) not in {"python", "python2", "python3"}:
+    flags = _EVAL_FLAGS.get(_EXIT._basename(words[0]))
+    if flags is None:
         return False
-    return any(word == "-c" or word.startswith("-c") for word in words[1:])
+    return any(_eval_flag(word, flag) for word in words[1:] for flag in flags)
 
 
 def _leaf_commands(command):

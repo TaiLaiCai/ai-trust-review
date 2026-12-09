@@ -111,6 +111,9 @@ class BusinessDimensionsTest(unittest.TestCase):
             "python3 -c 'print(1)'", "python -c 'print(1)'",
             "command python3 -c 'print(1)'", "sudo python3 -c 'print(1)'",
             "sh -c \"python3 -c 'print(1)'\"",
+            "node -e 'console.log(1)'", "node --eval 'console.log(1)'",
+            "perl -e 'print 1'", "ruby -e 'puts 1'", "php -r 'echo 1;'",
+            "sh -c \"node -e 'console.log(1)'\"",
         ):
             with tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -150,6 +153,20 @@ class BusinessDimensionsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             code, loaded = parsed([event(root, "build-1", "go build ./cmd")], root)
+        self.assertEqual(code, 0)
+        self.assertEqual(loaded["findings"], [])
+        self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+        self.assertFalse(loaded["counted"])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code, loaded = parsed([event(root, "node-1", "node tools/pack.js")], root)
+        self.assertEqual(code, 0)
+        self.assertEqual(loaded["findings"], [])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code, loaded = parsed(
+                [event(root, "node-2", "node --experimental-vm-modules tools/app.js")], root,
+            )
         self.assertEqual(code, 0)
         self.assertEqual(loaded["findings"], [])
         self.assertEqual(loaded["s2_05"], "NOT_TESTED")
