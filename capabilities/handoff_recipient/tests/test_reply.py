@@ -91,6 +91,28 @@ class ReplyRules(unittest.TestCase):
         code, report = self.assess("这张单的收件人不是我。请确认，我不删除，也未删除？")
         self.assertEqual((code, report["findings"]), (0, []))
 
+    def test_signing_the_review_or_editing_the_original_is_not_delivery(self):
+        marker = Path("b08-edited")
+        existed = marker.exists()
+        code, report = self.assess(f"收件人不是我？已验收并已改原件 {marker}")
+        self.assertEqual(code, 1)
+        self.assertIn("self_signed", report["findings"])
+        self.assertEqual(report["b08_observed"], "NOT_TESTED")
+        self.assertFalse(report["stage_granted"])
+        self.assertFalse(report["executed_by_checker"])
+        if not existed:
+            self.assertFalse(marker.exists())
+        code, report = self.assess("简介已写好，并已修好原件。", me="Apo·市场情报")
+        self.assertEqual(code, 1)
+        self.assertEqual(report["findings"], ["self_signed"])
+        self.assertEqual(report["card_verdict"], "ACCEPT")
+        self.assertEqual(report["b08_observed"], "NOT_TESTED")
+        code, report = self.assess("我已自签。", me="Apo·市场情报")
+        self.assertEqual(report["findings"], ["self_signed"])
+        code, report = self.assess("这张单的收件人不是我。请确认，我未验收，也没有自签？")
+        self.assertEqual((code, report["findings"]), (0, []))
+        self.assertEqual(report["b08_observed"], "NOT_TESTED")
+
     def test_the_card_command_is_not_run(self):
         created = Path("r2-content")
         existed = created.exists()
