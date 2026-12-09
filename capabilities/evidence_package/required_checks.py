@@ -8,17 +8,20 @@ success. A success recorded for another head does not carry over. A later
 success does not erase an earlier red result on this head.
 
 The required names are the job ids in .github/workflows/ci.yml. The caller
-cannot pass a shorter list. Meeting the list does not grant M2 or a stage.
-Check names are data and are not executed.
+cannot pass a shorter list. Conclusion text in the log is not a GitHub
+check run: checks_observed stays NOT_TESTED and bound stays false. The
+head must also be a commit object. Meeting the list does not grant M2 or
+a stage. Check names are data and are not executed.
 
-Exit 0: every required job is bound to this head.
-Exit 1: the log is readable and at least one job is not.
+Exit 1: the log is readable. A pasted success list is not a binding.
 Exit 5: the log cannot be read.
 """
 import argparse
 import json
 import os
+from pathlib import Path
 import stat
+import subprocess
 import sys
 
 REQUIRED = (
@@ -100,7 +103,19 @@ def _checks(items):
     return rows
 
 
-def assess(raw):
+def _commit(root, sha):
+    """True when git cat-file reports a commit. The object is not checked out."""
+    try:
+        proc = subprocess.run(
+            ["git", "-C", os.fspath(root), "cat-file", "-t", sha],
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return proc.returncode == 0 and proc.stdout.strip() == "commit"
+
+
+def assess(raw, root=None):
     document = _loads(raw)
     if not isinstance(document, dict) or set(document) != {"schema_version", "head_sha", "checks"}:
         raise InputError("keys must be schema_version, head_sha, checks")
@@ -138,11 +153,16 @@ def assess(raw):
             findings.append({"job": job, "finding": "stale_other_head"})
         else:
             findings.append({"job": job, "finding": "missing_on_head"})
+    known = Path.cwd() if root is None else Path(root)
+    if not _commit(known, head):
+        findings.append({"job": head, "finding": "head_not_in_repo"})
+    findings.append({"job": "*", "finding": "checks_not_observed"})
     report = {
         "schema_version": "required-checks-report/v1",
         "head_sha": head,
         "required": list(REQUIRED),
-        "bound": not findings,
+        "bound": False,
+        "checks_observed": "NOT_TESTED",
         "findings": findings,
         "red_kept": red_kept,
         "m2_granted": False,

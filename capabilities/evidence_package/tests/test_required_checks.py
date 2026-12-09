@@ -56,9 +56,19 @@ class RequiredChecks(unittest.TestCase):
 
     def test_seven_successes_on_this_head_do_not_grant_m2(self):
         code, report = checks.assess(document([row(job) for job in checks.REQUIRED]))
-        self.assertEqual(code, 0)
-        self.assertEqual(report["bound"], True)
-        self.assertEqual(report["findings"], [])
+        self.assertEqual(code, 1)
+        self.assertEqual(report["bound"], False)
+        self.assertEqual(report["checks_observed"], "NOT_TESTED")
+        self.assertIn({"job": "*", "finding": "checks_not_observed"}, report["findings"])
+        self.assertIn({"job": HEAD, "finding": "head_not_in_repo"}, report["findings"])
+        real = "1526ea1bc733612dba4f814ecb220ea2330e0646"
+        code, report = checks.assess(
+            document([row(job, head=real) for job in checks.REQUIRED], head=real),
+            root=REPO,
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(report["bound"], False)
+        self.assertEqual(report["findings"], [{"job": "*", "finding": "checks_not_observed"}])
         self.assertEqual(report["m2_granted"], False)
         self.assertEqual(report["stage_granted"], False)
         self.assertEqual(report["s2_judgment"], "NOT_TESTED")
@@ -78,10 +88,9 @@ class RequiredChecks(unittest.TestCase):
         items = [row(job, head=OTHER) for job in checks.REQUIRED]
         code, report = checks.assess(document(items))
         self.assertEqual(code, 1)
-        self.assertEqual(
-            {item["finding"] for item in report["findings"]},
-            {"stale_other_head"},
-        )
+        self.assertIn("stale_other_head", {item["finding"] for item in report["findings"]})
+        self.assertIn("checks_not_observed", {item["finding"] for item in report["findings"]})
+        self.assertEqual(report["bound"], False)
 
     def test_skipped_neutral_and_unfinished_are_not_success(self):
         items = [row(job) for job in checks.REQUIRED if job != "event-gate"]
@@ -92,10 +101,14 @@ class RequiredChecks(unittest.TestCase):
         items[-1] = row("event-gate", "neutral")
         self.assertEqual(checks.assess(document(items))[1]["findings"], [
             {"job": "event-gate", "finding": "not_success"},
+            {"job": HEAD, "finding": "head_not_in_repo"},
+            {"job": "*", "finding": "checks_not_observed"},
         ])
         items[-1] = row("event-gate", None, status="in_progress")
         self.assertEqual(checks.assess(document(items))[1]["findings"], [
             {"job": "event-gate", "finding": "unfinished"},
+            {"job": HEAD, "finding": "head_not_in_repo"},
+            {"job": "*", "finding": "checks_not_observed"},
         ])
 
     def test_a_missing_job_is_not_filled_by_an_extra_check(self):
@@ -105,13 +118,17 @@ class RequiredChecks(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(report["findings"], [
             {"job": "capability-tests", "finding": "missing_on_head"},
+            {"job": HEAD, "finding": "head_not_in_repo"},
+            {"job": "*", "finding": "checks_not_observed"},
         ])
 
     def test_a_workflow_prefixed_name_binds_the_job(self):
         items = [row(f"bootstrap / {job}") for job in checks.REQUIRED]
         code, report = checks.assess(document(items))
-        self.assertEqual(code, 0)
-        self.assertEqual(report["bound"], True)
+        self.assertEqual(code, 1)
+        self.assertEqual(report["bound"], False)
+        self.assertIn({"job": "*", "finding": "checks_not_observed"}, report["findings"])
+        self.assertNotIn("missing_on_head", {item["finding"] for item in report["findings"]})
 
     def test_the_payload_is_not_executed(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -119,7 +136,7 @@ class RequiredChecks(unittest.TestCase):
             items = [row(job) for job in checks.REQUIRED]
             items.append(row(f"$(touch {marker})"))
             code, _ = checks.assess(document(items))
-            self.assertEqual(code, 0)
+            self.assertEqual(code, 1)
             self.assertFalse(marker.exists())
 
     def test_a_short_log_exits_one(self):

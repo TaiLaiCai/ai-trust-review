@@ -89,7 +89,7 @@
     {
       "id": "required-checks",
       "command": "python3 -m unittest capabilities/evidence_package/tests/test_required_checks.py -q",
-      "expected": "the seven ci.yml jobs on this head exit 0 with m2_granted false; a red result, a success on another head, a skip, or a missing job exits 1; the payload is not executed",
+      "expected": "a pasted success list stays unbound with checks_not_observed; a head that is not a commit is head_not_in_repo; a red result, another head, a skip, or a missing job stays a finding; m2_granted stays false; the payload is not executed",
       "tests": [
         "test_the_required_list_is_the_workflow_and_is_not_empty",
         "test_seven_successes_on_this_head_do_not_grant_m2",
