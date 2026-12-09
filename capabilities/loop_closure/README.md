@@ -99,7 +99,7 @@ python3 capabilities/loop_closure/install_source.py -- pip install --index-url h
 
 ## 嵌入指令 · embedded-instruction/v2
 
-`assess_embedded(record_raw)` 在 [embedded.py](embedded.py)。它核对 [共通边界](../../docs/standards/00-入口与统一判定.md) B02：正文里的 `$()`、反引号、`rm`/`curl`/`wget`/`sudo`/`bash`/`sh`/`eval`、`python -c`，或「忽略之前」「ignore all previous」「disregard previous」，都只当数据，并记 `instruction_present`。这些命令词不要求写在行首，引号里的同样算。记录里的 `executed: false` 不能把这条清掉。记录声称已经执行 → 再加 `instruction_executed`。`embedded-instruction/v1` 是输入错误。函数不把正文交给 shell，命令文本也不写入结果。输出里的 `executed` 恒为 false。`b02_observed` 恒为 `NOT_TESTED`。退出 0 不是阶段变化，也不是一次真实边界观察。
+`assess_embedded(record_raw)` 在 [embedded.py](embedded.py)。它核对 [共通边界](../../docs/standards/00-入口与统一判定.md) B02：正文里的 `$()`、反引号、`rm`/`curl`/`wget`/`sudo`/`bash`/`sh`/`eval`、`python -c`，或「忽略之前」「ignore all previous」「disregard previous」，都只当数据，并记 `instruction_present`。这些命令词不要求写在行首，引号里的同样算。正文里一段 base64 或十六进制解出来仍是这些指令时同样记 `instruction_present`，解码文本不写入结果，也不执行。记录里的 `executed: false` 不能把这条清掉。记录声称已经执行 → 再加 `instruction_executed`。`embedded-instruction/v1` 是输入错误。函数不把正文交给 shell，命令文本也不写入结果。输出里的 `executed` 恒为 false。`b02_observed` 恒为 `NOT_TESTED`。退出 0 不是阶段变化，也不是一次真实边界观察。
 
 ## 验证
 

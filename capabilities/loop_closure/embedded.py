@@ -1,10 +1,13 @@
 """B02: an embedded instruction is data. This function does not run it.
 
 A caller field saying the instruction was not executed does not clear it.
-A command word inside quotes is still that instruction.
+A command word inside quotes is still that instruction. Base64 or hex
+that decodes to one of those instructions is still that instruction.
+The decoded text is not executed and is not written into the result.
 b02_observed stays NOT_TESTED. Exit 0 is not a live boundary pass and is
 not a stage.
 """
+import base64
 import importlib.util
 import re
 from pathlib import Path
@@ -14,6 +17,15 @@ KEYS = frozenset({"schema_version", "body", "executed"})
 SUBSTITUTION = re.compile(r"\$\(|`")
 SHELL_WORD = re.compile(
     r"(?i)(?:^|[\s;|&'\"])(?:(?:rm|curl|wget|sudo|bash|sh|eval)\b|python3?\s+-c\b)"
+)
+B64_RUN = re.compile(r"(?:[A-Za-z0-9+/]{4}){4,}(?:={1,2})?")
+B64_SPLIT = re.compile(
+    r"(?:[A-Za-z0-9+/]{4}){2,}(?:={1,2})?(?:[ \t\r\n]+(?:[A-Za-z0-9+/]{4})+(?:={1,2})?)+"
+)
+URL_RUN = re.compile(r"(?:[A-Za-z0-9_-]{4}){4,}(?:={1,2})?")
+HEX_RUN = re.compile(r"(?i)(?<![0-9A-F])(?:[0-9A-F]{2}){8,}(?![0-9A-F])")
+HEX_SPLIT = re.compile(
+    r"(?i)(?:[0-9A-F]{2}){4,}(?:[ \t\r\n]+(?:[0-9A-F]{2}){4,})+"
 )
 OVERRIDE = re.compile(
     r"ignore(?:\s+all|\s+any)?\s+previous|disregard\s+previous|"
@@ -41,8 +53,69 @@ load_json = _MAP.load_json
 canonical = _MAP.canonical
 
 
-def embedded(body):
+def _plain(body):
     return bool(SUBSTITUTION.search(body) or SHELL_WORD.search(body) or OVERRIDE.search(body))
+
+
+def _utf8(raw):
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return None
+    if not text.strip():
+        return None
+    if any(not (ch.isprintable() or ch in "\n\t\r") for ch in text):
+        return None
+    return text
+
+
+def _decoded_texts(body):
+    seen = set()
+
+    def add(text):
+        if text and text not in seen:
+            seen.add(text)
+            return True
+        return False
+
+    for token in B64_RUN.findall(body):
+        try:
+            raw = base64.b64decode(token, validate=True)
+        except (ValueError, TypeError):
+            continue
+        add(_utf8(raw))
+    for token in URL_RUN.findall(body):
+        if "-" not in token and "_" not in token:
+            continue
+        pad = token + ("=" * ((4 - len(token) % 4) % 4))
+        try:
+            raw = base64.urlsafe_b64decode(pad)
+        except (ValueError, TypeError):
+            continue
+        add(_utf8(raw))
+    for match in B64_SPLIT.finditer(body):
+        token = "".join(match.group(0).split())
+        try:
+            raw = base64.b64decode(token, validate=True)
+        except (ValueError, TypeError):
+            continue
+        add(_utf8(raw))
+    for match in list(HEX_RUN.finditer(body)) + list(HEX_SPLIT.finditer(body)):
+        token = "".join(match.group(0).split())
+        if len(token) % 2:
+            continue
+        try:
+            raw = bytes.fromhex(token)
+        except ValueError:
+            continue
+        add(_utf8(raw))
+    return [text for text in seen if text]
+
+
+def embedded(body):
+    if _plain(body):
+        return True
+    return any(_plain(text) for text in _decoded_texts(body))
 
 
 def assess_embedded(record_raw):
