@@ -127,6 +127,18 @@ class BodyNeverAuthenticates(Contract):
         self.assertEqual(payload["sender"], "agent.verifier")
         self.assertNotEqual(payload["sender"], "human.owner")
 
+    def test_on_behalf_of_is_not_the_registered_bot(self):
+        export = self.case("green-authenticated")
+        export["message"]["on_behalf_of_user_id"] = "user-id-owner"
+        payload = self.assert_verdict(export, 3, "REJECTED_UNAUTHENTICATED")
+        self.assertIsNone(payload["sender"])
+
+    def test_two_platform_sender_ids_are_not_one_bot(self):
+        export = self.case("green-authenticated")
+        export["message"]["author_user_id"] = "user-id-owner"
+        payload = self.assert_verdict(export, 3, "REJECTED_UNAUTHENTICATED")
+        self.assertIsNone(payload["sender"])
+
     def test_body_alias_author_role_is_rejected(self):
         # "hermes" is an alias of the producer; the platform sender is the
         # verifier. A body alias must not become the sender.

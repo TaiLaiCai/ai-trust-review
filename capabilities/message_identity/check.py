@@ -542,6 +542,14 @@ def verify(cfg, export, self_name, unit_id, export_sha256):
     if message["deleted_at"] is not None:
         return 3, out("REJECTED_UNAUTHENTICATED", "message is deleted",
                       sender=None, recipient=None)
+    if message["on_behalf_of_user_id"] is not None:
+        return 3, out("REJECTED_UNAUTHENTICATED",
+                      "on-behalf sender is not the registered bot",
+                      sender=None, recipient=None)
+    if message["author_agent_id"] is not None and message["author_user_id"] is not None:
+        return 3, out("REJECTED_UNAUTHENTICATED",
+                      "platform named two sender ids",
+                      sender=None, recipient=None)
     if message["author_type"] == "agent":
         platform_id = message["author_agent_id"]
         kind = "agent"

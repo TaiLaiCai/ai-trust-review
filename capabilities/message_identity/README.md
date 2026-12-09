@@ -26,7 +26,7 @@ python3 capabilities/message_identity/check.py attest \
 
 | 事实 | 平台机器字段 |
 |---|---|
-| 发件人 | 消息的 `author_type` + `author_agent_id` / `author_user_id` |
+| 发件人 | 消息的 `author_type` + 恰好一个 `author_agent_id` 或 `author_user_id`。`on_behalf_of_user_id` 非空，或两个 id 同时非空，都不是在册 Bot 本人 |
 | 收件人 | issue 的 `assignee_agent_id` / `responsible_user_id` |
 | 平台归属 | issue 与 comment 各自的 `companyId`；平台 build 取自 `/health` 的 `version` |
 
@@ -40,7 +40,7 @@ python3 capabilities/message_identity/check.py attest \
 |---|---|---|
 | 0 | AUTHENTICATED | 机器字段绑定到在册发件人，收件人正确，能力/产物/SHA/版本一致（unit 未钉产物 SHA 与版本时为「未声明」）。可消费 attestation |
 | 2 | （argparse） | 参数错误 |
-| 3 | REJECTED_UNAUTHENTICATED / REJECTED_FAKE_APPROVAL | 无机器字段发件人、平台 ID 不在册、正文声明与机器字段矛盾、批准无认证主体、发件人不在该能力的允许验收者内、消息已删除、能力/产物/SHA/版本不一致 → 不认证 |
+| 3 | REJECTED_UNAUTHENTICATED / REJECTED_FAKE_APPROVAL | 无机器字段发件人、平台 ID 不在册、代发（`on_behalf_of_user_id` 非空）、同时给出两个发件人 id、正文声明与机器字段矛盾、批准无认证主体、发件人不在该能力的允许验收者内、消息已删除、能力/产物/SHA/版本不一致 → 不认证 |
 | 4 | MISADDRESSED | 平台收件人不是本次运行服务的身份，或正文声明的收件人是别人 → 不执行、不转派、回问 |
 | 5 | INPUT_ERROR | 配置坏、导出坏、未知 unit/身份、未知 adapter/instance/company/platform_build、别名撞名、重复 JSON 键、超限 → 输入问题，不是关于发件人的判定 |
 | 6 | SELF_VERIFICATION | 发件人与该 unit 的生产者归一后是同一主体（含别名） → 不能自验 |
