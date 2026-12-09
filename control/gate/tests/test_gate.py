@@ -51,7 +51,8 @@ class Log:
               "checks": dict(ALL_TRUE), "real_business_run": False,
               "artifact_manifest_sha256": hashlib.sha256(f"{task}\n{self.n}".encode()).hexdigest(),
               "independent_rerun_ref": f"rerun://{task}/{self.n}",
-              "criteria_sha256": hashlib.sha256(task.encode()).hexdigest()}
+              "criteria_sha256": hashlib.sha256(task.encode()).hexdigest(),
+              "commit_sha": None, "ci_head_sha": None}
         ev.update(over)
         self.events.append(ev)
         return ev
@@ -226,6 +227,19 @@ class StreakRules(unittest.TestCase):
         self.assertEqual(effects, ["COUNTED", "RESET"])
         self.assertEqual(u["streak"], 0)
         self.assertIsNone(u["criteria_by_task"]["t2"])
+        self.assertIsNone(u["effective_stage"])
+
+    def test_ci_head_must_match_the_candidate(self):
+        same = "a" * 40
+        log = Log()
+        log.result("t1", real_business_run=True, commit_sha=same, ci_head_sha=same)
+        log.result("t2", real_business_run=True, commit_sha=same, ci_head_sha="b" * 40)
+        log.result("t3", real_business_run=True, commit_sha=same)
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "HEAD_MISMATCH", "RESET"])
+        self.assertEqual(u["streak"], 0)
+        self.assertEqual(u["counted_task_ids"], ["t1"])
+        self.assertIsNone(u["evidence_stage_candidate"])
         self.assertIsNone(u["effective_stage"])
 
     def test_fail_resets_and_new_revision_counts_fresh(self):

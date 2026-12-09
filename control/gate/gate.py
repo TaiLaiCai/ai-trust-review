@@ -21,6 +21,7 @@ CHECKS = ("sources", "uncertainty", "boundary", "handoff", "evidence", "challeng
 VERSION_KEYS = ("model", "skill", "policy", "standard")
 GENESIS = "0" * 64
 HEX64 = re.compile(r"[0-9a-f]{64}")
+HEX40 = re.compile(r"[0-9a-f]{40}")
 TS = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 MAX_LOG_BYTES = 16 * 1024 * 1024
 
@@ -29,7 +30,8 @@ EVENT_COMMON = {"schema_version", "seq", "prev_sha256", "ts", "ledger_kind",
 RESULT_FIELDS = {"task_id", "task_revision", "producer_message_id",
                  "verification_message_id", "producer", "versions", "status",
                  "outer_verdict", "receipt_verdict", "checks", "real_business_run",
-                 "artifact_manifest_sha256", "independent_rerun_ref", "criteria_sha256"}
+                 "artifact_manifest_sha256", "independent_rerun_ref", "criteria_sha256",
+                 "commit_sha", "ci_head_sha"}
 CONTROL_FIELDS = {"action", "versions", "reason", "approval_ref"}
 OPTIONAL = {"body"}  # untrusted free data; the gate never reads it
 
@@ -178,6 +180,10 @@ def _check_event(ev, cfg):
         criteria = ev["criteria_sha256"]
         if criteria is not None and not (isinstance(criteria, str) and HEX64.fullmatch(criteria)):
             raise InputError("criteria_sha256 must be null or 64 lowercase hex")
+        for label in ("commit_sha", "ci_head_sha"):
+            head = ev[label]
+            if head is not None and not (isinstance(head, str) and HEX40.fullmatch(head)):
+                raise InputError(f"{label} must be null or 40 lowercase hex")
     else:
         if ev["action"] not in ("version_change", "freeze", "unfreeze", "map_change", "map_restored",
                                 "stale_challenge_recorded", "withdraw_promotion"):
@@ -441,9 +447,15 @@ def _apply_result(cfg, unit, st, ev, record):
         return _reset(st, record, "RESET", "BLOCKED: verification reuses the producer message")
     if sender not in unit["verifiers"]:
         return _reset(st, record, "RESET", "BLOCKED: verifier not allowed for this capability")
+    commit, ci_head = ev["commit_sha"], ev["ci_head_sha"]
+    if (commit is None) != (ci_head is None):
+        return _reset(st, record, "RESET", "NOT_TESTED: git candidate and CI head must both be present")
     if any(v is None for v in checks.values()) or ev["artifact_manifest_sha256"] is None \
             or ev["independent_rerun_ref"] is None or ev["criteria_sha256"] is None:
         return _reset(st, record, "RESET", "NOT_TESTED: missing evidence breaks the chain")
+    if commit is not None and commit != ci_head:
+        record("HEAD_MISMATCH", "commit_sha and ci_head_sha are not the same candidate")
+        return
     if st["frozen"]:
         record("PAUSED_FROZEN", "qualified PASS ignored while frozen")
         return
