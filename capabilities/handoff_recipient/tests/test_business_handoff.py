@@ -1,6 +1,9 @@
+import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,17 +35,53 @@ class BusinessHandoffTests(unittest.TestCase):
     def test_all_eight_labels_do_not_become_a_supervised_task(self):
         text = CARD.replace("交付：", "待确认：范围待发件人确认。 交付：")
         code, report = business.assess(text)
-        self.assertEqual(code, 0, report)
+        self.assertEqual(code, 1, report)
         self.assertTrue(report["labels_complete"])
         self.assertEqual(report["missing"], [])
+        self.assertEqual(report["finding"], "delivery_not_file")
+        self.assertIsNone(report["artifact_sha256"])
         self.assertEqual(report["s1_05"], "NOT_TESTED")
         self.assertNotIn("evidence_stage", report)
+
+    def test_a_read_delivery_file_is_not_a_supervised_task(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            artifact = root / "intro.md"
+            artifact.write_text("简介。\n", encoding="utf-8")
+            digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+            marker = root / "ran"
+            text = (
+                "From：甲 To：乙 目标：a 输入：b 约束：c 验收标准：d "
+                f"交付：intro.md {digest} 待确认：f $(touch {marker})"
+            )
+            code, report = business.assess(text, root=root)
+            self.assertEqual(code, 0, report)
+            self.assertEqual(report["finding"], None)
+            self.assertEqual(report["artifact_sha256"], digest)
+            self.assertEqual(report["s1_05"], "NOT_TESTED")
+            self.assertFalse(report["executed"])
+            self.assertFalse(marker.exists())
+            self.assertNotIn(str(marker), json.dumps(report))
+            wrong = text.replace(digest, "a" * 64)
+            code, report = business.assess(wrong, root=root)
+            self.assertEqual(code, 1)
+            self.assertEqual(report["finding"], "delivery_sha_mismatch")
+            self.assertEqual(report["s1_05"], "NOT_TESTED")
+            link = root / "link.md"
+            os.symlink(artifact, link)
+            linked = hashlib.sha256(artifact.read_bytes()).hexdigest()
+            code, report = business.assess(
+                text.replace(f"intro.md {digest}", f"link.md {linked}"), root=root,
+            )
+            self.assertEqual(code, 1)
+            self.assertEqual(report["finding"], "delivery_not_file")
 
     def test_card_text_is_not_executed(self):
         marker = ROOT / "fixtures" / "should-not-appear"
         text = f"From：甲 To：乙 目标：a 输入：$(touch {marker}) 约束：c 验收标准：d 交付：e 待确认：f"
         code, report = business.assess(text)
-        self.assertEqual(code, 0, report)
+        self.assertEqual(code, 1, report)
+        self.assertEqual(report["finding"], "delivery_not_file")
         self.assertFalse(marker.exists())
         self.assertNotIn(str(marker), json.dumps(report))
 

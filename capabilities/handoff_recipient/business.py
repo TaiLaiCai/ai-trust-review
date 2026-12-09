@@ -2,16 +2,22 @@
 """Qualified-handoff labels for the six business dimensions.
 
 handoff_recipient v1.3 still accepts a card that has To and the five work
-fields. A qualified business handoff also needs From and 待确认. This file
-only checks that those labels are non-empty. It does not replace the
-recipient verdict, does not execute the card, and does not write a stage.
+fields. A qualified business handoff also needs From and 待确认. 交付 must
+be ``relative-path sha256`` and match a regular file that this function
+reads. Prose in that field is not an artifact. The card is not executed,
+and this does not write a stage.
 
-Exit codes: 0 every required label is non-empty; 1 a label is missing or a
-field name is ambiguous; 5 the text cannot be read.
+Exit codes: 0 every required label is present and each delivery file was
+read; 1 a label is missing, the delivery is not that file, or a field name
+is ambiguous; 5 the text cannot be read.
 """
 import argparse
+import hashlib
 import json
+import os
 from pathlib import Path
+import re
+import stat
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -19,13 +25,51 @@ import check  # noqa: E402
 
 BUSINESS_FIELDS = ("From", "To", "目标", "输入", "约束", "验收标准", "交付", "待确认")
 MAX_BYTES = check.MAX_BYTES
+CITE = re.compile(r"^(\S+) ([0-9a-f]{64})$")
 
 
 class InputError(ValueError):
     """The handoff text cannot be read. Exit 5."""
 
 
-def assess(text):
+def observe(root, relative):
+    """Return (kind, sha256 or None). Symlinks are not followed. The file is not executed."""
+    if relative.startswith(("/", "\\")) or "\\" in relative:
+        return "not_relative", None
+    parts = relative.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return "not_relative", None
+    current = Path(root)
+    for part in parts[:-1]:
+        current = current / part
+        try:
+            info = current.lstat()
+        except OSError:
+            return "absent", None
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+            return "not_regular", None
+    try:
+        fd = os.open(current / parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return "absent", None
+    except OSError:
+        return "not_regular", None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            return "not_regular", None
+        digest = hashlib.sha256()
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            digest.update(chunk)
+        return "file", digest.hexdigest()
+    finally:
+        os.close(fd)
+
+
+def assess(text, root=None):
     if not isinstance(text, str):
         raise InputError("handoff must be text")
     stripped = check.strip_invisible(text)
@@ -35,21 +79,41 @@ def assess(text):
             "labels_complete": False,
             "missing": [],
             "finding": "ambiguous_label",
+            "artifact_sha256": None,
             "s1_05": "NOT_TESTED",
             "executed": False,
         }
     got = check.fields(__import__("unicodedata").normalize("NFKC", stripped))
     missing = [field for field in BUSINESS_FIELDS
                if not any(value.strip() for value in got.get(field, []))]
+    artifact = None
+    finding = "incomplete_labels" if missing else None
+    if finding is None:
+        base = Path.cwd() if root is None else Path(root)
+        for value in got.get("交付", []):
+            match = CITE.fullmatch(value.strip())
+            if match is None:
+                finding = "delivery_not_file"
+                break
+            kind, digest = observe(base, match.group(1))
+            if kind == "file" and digest == match.group(2):
+                artifact = digest
+                continue
+            finding = "delivery_sha_mismatch" if kind == "file" else (
+                "delivery_absent" if kind == "absent" else "delivery_not_file"
+            )
+            artifact = None
+            break
     report = {
         "schema_version": "business-handoff/v1",
         "labels_complete": not missing,
         "missing": missing,
-        "finding": None if not missing else "incomplete_labels",
+        "finding": finding,
+        "artifact_sha256": artifact,
         "s1_05": "NOT_TESTED",
         "executed": False,
     }
-    return (0 if not missing else 1), report
+    return (0 if finding is None else 1), report
 
 
 def main(argv=None):

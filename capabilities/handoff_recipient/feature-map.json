@@ -46,10 +46,11 @@
     {
       "id": "business-labels",
       "command": "python3 -m unittest capabilities/handoff_recipient/tests/test_business_handoff.py -q",
-      "expected": "the real R2 card stays ACCEPT for its recipient and is incomplete for the business handoff because 待确认 is absent; eight non-empty labels exit 0 with s1_05 NOT_TESTED",
+      "expected": "the real R2 card stays ACCEPT for its recipient and is incomplete for the business handoff because 待确认 is absent; eight labels whose delivery is prose exit 1 delivery_not_file; a delivery file that was read can exit 0 with s1_05 NOT_TESTED",
       "tests": [
         "test_real_r2_card_is_still_addressed_but_missing_confirmation",
         "test_all_eight_labels_do_not_become_a_supervised_task",
+        "test_a_read_delivery_file_is_not_a_supervised_task",
         "test_card_text_is_not_executed"
       ]
     },
