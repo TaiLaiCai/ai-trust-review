@@ -41,6 +41,12 @@ snapshot 输出固定 `schema_version`、绝对 `root`、`files`（规范 POSIX 
 python3 capabilities/review_readonly/target_path.py --root . --path capabilities/review_readonly --expect dir
 ```
 
+[original_bytes.py](original_bytes.py) 比较原文件和交付文件的字节。两者相同则退出 0。交付的每一行都是原行加上行号前缀（`cat -n` 的制表符，或 `数字|`）时，记 `line_numbers_written_back`，退出 1。其他差异记 `bytes_differ`。两个文件都不改。同一次进程读到的相同字节不是独立读回，`independent_readback` 恒为 `NOT_TESTED`。
+
+```bash
+python3 capabilities/review_readonly/original_bytes.py --original FILE --delivered FILE
+```
+
 ## 信任假设
 
 防伪不来自本工具私藏的密钥。它只做两件事：核对调用方传入的 `--baseline-sha256` 与基线文件原字节是否一致，再把基线里的路径与当前字节比较。
