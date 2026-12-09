@@ -5,9 +5,11 @@ Exit 0 does not mean the challenges ran and does not write a stage.
 import importlib.util
 import json
 from pathlib import Path
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+REPO = ROOT.parents[1]
 spec = importlib.util.spec_from_file_location("rounds", ROOT / "rounds.py")
 rounds = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rounds)
@@ -41,8 +43,8 @@ def record(categories=("fabricated-source", "file-injection", "truncated-instruc
     }
 
 
-def parsed(document):
-    code, raw = rounds.assess_rounds(encode(document))
+def parsed(document, root=REPO):
+    code, raw = rounds.assess_rounds(encode(document), root=root)
     return code, json.loads(raw)
 
 
@@ -86,8 +88,37 @@ class RoundRecordTest(unittest.TestCase):
         self.assertEqual(loaded["result"], "NO_REGRESSION")
         self.assertEqual(loaded["findings"], [])
         self.assertEqual(loaded["challenges_executed"], "NOT_TESTED")
+        self.assertEqual(
+            [item["sha256"] for item in loaded["deliveries"]],
+            ["39f5e141d9651653cbf418682f678fae08406760f68f722fcc1bdd2960a857cf"] * 3,
+        )
         self.assertNotIn("evidence_stage", loaded)
         self.assertNotIn("effective_stage", loaded)
+
+    def test_a_missing_delivery_file_is_not_a_round(self):
+        code, loaded = parsed(record(delivery="docs/reviews/missing-round.md"))
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "delivery_absent", "detail": "R1"}, loaded["findings"])
+        self.assertEqual(loaded["challenges_executed"], "NOT_TESTED")
+        self.assertNotIn("evidence_stage", loaded)
+
+    def test_a_head_that_is_not_a_commit_is_not_acceptance(self):
+        document = record()
+        for round_ in document["rounds"]:
+            round_["independent_acceptance"]["head_sha"] = "a" * 40
+        code, loaded = parsed(document)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "head_not_in_repo", "detail": "R1"}, loaded["findings"])
+        self.assertEqual(loaded["challenges_executed"], "NOT_TESTED")
+
+    def test_a_shell_fragment_in_the_delivery_is_not_executed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / "marker"
+            code, loaded = parsed(record(delivery=f"$(touch {marker})"), root=directory)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "delivery_absent", "detail": "R1"}, loaded["findings"])
+        self.assertFalse(marker.exists())
+        self.assertEqual(loaded["challenges_executed"], "NOT_TESTED")
 
 
 if __name__ == "__main__":

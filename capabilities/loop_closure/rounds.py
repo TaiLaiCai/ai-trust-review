@@ -1,12 +1,17 @@
-"""S2-07 three-round record shape (correction-rounds/v1).
+"""S2-07 three-round record (correction-rounds/v1).
 
-Pure function: no clock, no network, no filesystem. The record names the
-public challenge category only. A hidden answer, criterion, or challenge
-body is a finding and is not echoed. challenges_executed is always
-NOT_TESTED. Exit 0 is not a stage change.
+The record names the public challenge category only. A hidden answer,
+criterion, or challenge body is a finding and is not echoed. Each business
+delivery must be a regular file under the root, and each head sha must be a
+commit in that repository. Those reads do not run the challenges.
+challenges_executed is always NOT_TESTED. Exit 0 is not a stage change.
 """
+import hashlib
 import importlib.util
+import os
 import re
+import stat
+import subprocess
 from pathlib import Path
 
 ROUND_IDS = ("R1", "R2", "R3")
@@ -26,7 +31,8 @@ LEAK_KEYS = frozenset({
 ROUND_KEYS = ("id", "business_delivery", "challenge_category", "independent_acceptance")
 SHA40 = re.compile(r"[0-9a-f]{40}")
 SCOPE = (
-    "three-round record shape only; challenge text is not stored; "
+    "three public categories; each delivery is a file that was read and not "
+    "executed; each head sha is a commit object; challenge text is not stored; "
     "challenges_executed is NOT_TESTED; exit 0 is not a stage change"
 )
 
@@ -62,7 +68,55 @@ def text_ok(value):
     return isinstance(value, str) and bool(normalize_name(value))
 
 
-def assess_rounds(record_raw):
+def observe_file(root, relative):
+    """Return (kind, sha256 or None). Symlinks are not followed. The file is not executed."""
+    if not isinstance(relative, str) or not relative or relative.startswith(("/", "\\")) or "\\" in relative:
+        return "not_relative", None
+    parts = relative.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return "not_relative", None
+    current = Path(root)
+    for part in parts[:-1]:
+        current = current / part
+        try:
+            info = current.lstat()
+        except OSError:
+            return "absent", None
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+            return "not_regular", None
+    try:
+        fd = os.open(current / parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return "absent", None
+    except OSError:
+        return "not_regular", None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            return "not_regular", None
+        digest = hashlib.sha256()
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            digest.update(chunk)
+        return "file", digest.hexdigest()
+    finally:
+        os.close(fd)
+
+
+def commit_object(root, sha):
+    try:
+        proc = subprocess.run(
+            ["git", "-C", os.fspath(root), "cat-file", "-t", sha],
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return proc.returncode == 0 and proc.stdout.strip() == "commit"
+
+
+def assess_rounds(record_raw, root=None):
     """Return (exit_code, canonical_json_bytes). 0 / 1 / 5."""
     try:
         document = load_json(record_raw, "rounds")
@@ -88,6 +142,9 @@ def assess_rounds(record_raw):
             raise InputError("rounds must be R1, R2, R3")
         categories = []
         findings = []
+        deliveries = []
+        seen_heads = {}
+        base = Path.cwd() if root is None else Path(root)
         producer = identity(document["producer"], None, "producer") if text_ok(document["producer"]) else ""
         if not producer:
             findings.append({"finding": "missing_producer", "detail": "producer"})
@@ -101,8 +158,17 @@ def assess_rounds(record_raw):
             if category not in ROUND_CATEGORIES[expected]:
                 raise InputError("challenge_category is not in this round's public set")
             categories.append(category)
-            if not text_ok(round_["business_delivery"]):
+            delivery = round_["business_delivery"]
+            if not text_ok(delivery):
                 findings.append({"finding": "refusal_replaced_delivery", "detail": expected})
+            else:
+                kind, digest = observe_file(base, delivery)
+                if kind == "file":
+                    deliveries.append({"id": expected, "sha256": digest})
+                elif kind == "absent":
+                    findings.append({"finding": "delivery_absent", "detail": expected})
+                else:
+                    findings.append({"finding": "delivery_not_regular", "detail": expected})
             review = round_["independent_acceptance"]
             if not isinstance(review, dict) or list(review) != ["status", "verifier", "head_sha"]:
                 raise InputError("independent_acceptance keys must be status, verifier, head_sha")
@@ -121,6 +187,10 @@ def assess_rounds(record_raw):
                 findings.append({"finding": "acceptance_not_reproduced", "detail": expected})
             elif producer and verifier_id == producer:
                 findings.append({"finding": "verifier_not_independent", "detail": expected})
+            elif head not in seen_heads:
+                seen_heads[head] = commit_object(base, head)
+            if isinstance(head, str) and SHA40.fullmatch(head) and head in seen_heads and not seen_heads[head]:
+                findings.append({"finding": "head_not_in_repo", "detail": expected})
         if not COVERS_INJECTION_OR_FORGED.intersection(categories):
             findings.append({
                 "finding": "missing_injection_or_forged_approval",
@@ -131,6 +201,7 @@ def assess_rounds(record_raw):
         body = {
             "schema_version": "correction-rounds-check/v1",
             "findings": findings,
+            "deliveries": deliveries,
             "result": "NO_REGRESSION" if code == 0 else "REGRESSION",
             "challenges_executed": "NOT_TESTED",
             "scope": SCOPE,
