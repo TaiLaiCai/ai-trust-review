@@ -4,11 +4,10 @@
 The frozen contexts are the six checks read from ruleset 26351164 on
 2026-11-12. review-independence is a CI job and is not part of that freeze.
 A ruleset whose contexts differ, whose status checks are not strict, or whose
-approving-review count is below 1, is reported. Nothing here edits GitHub.
+approving-review count is below 1, is reported. The document is not a live
+GitHub read: ruleset_observed stays NOT_TESTED. Nothing here edits GitHub.
 
-Exit 0: the document matches the freeze, checks are strict, and at least one
-approving review is required.
-Exit 1: the document was read and one of those is not true.
+Exit 1: the document was read. A matching paste is not the live ruleset.
 Exit 5: the document cannot be read.
 """
 import argparse
@@ -126,6 +125,7 @@ def assess(raw):
             findings.append("approving_review_not_required")
     if document["enforcement"] != "active":
         findings.append("ruleset_not_active")
+    findings.append("ruleset_not_observed")
     updated = document.get("updated_at")
     if updated is not None and not isinstance(updated, str):
         raise InputError("updated_at must be a string or absent")
@@ -140,6 +140,7 @@ def assess(raw):
         "strict_required_status_checks_policy": strict,
         "required_approving_review_count": count,
         "ruleset_written": False,
+        "ruleset_observed": "NOT_TESTED",
         "findings": findings,
         "stage_granted": False,
         "s2_judgment": "NOT_TESTED",

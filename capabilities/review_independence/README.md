@@ -43,7 +43,7 @@ python3 -m unittest discover -s capabilities/review_independence/tests -v
 
 - 本作业只是 CI 作业，且不在规则集必需检查里。冻结的六项是 2026-11-12 对 ruleset `main`（id 26351164）的只读读回：`repository-contracts`、`capability-tests`、`event-gate`、`loop-history-v2`、`handoff-conventions`、`handoff-recipient-v11`。把 `review-independence` 列为必需仍是主人的收尾动作。本能力不调用设置 API。
 
-[ruleset_readback.py](ruleset_readback.py) 读取一份 GitHub ruleset 文档。上下文与这六项不同，记 `ruleset_drift`。`strict_required_status_checks_policy` 不为 true，记 `checks_not_required_on_latest_head`。`required_approving_review_count` 小于 1，记 `approving_review_not_required`。`ruleset_written` 恒为 false。退出 0 不授予阶段，`s2_judgment` 恒为 `NOT_TESTED`。上下文字符串不执行。
+[ruleset_readback.py](ruleset_readback.py) 读取一份 GitHub ruleset 文档。上下文与这六项不同，记 `ruleset_drift`。`strict_required_status_checks_policy` 不为 true，记 `checks_not_required_on_latest_head`。`required_approving_review_count` 小于 1，记 `approving_review_not_required`。`ruleset_written` 恒为 false。这份 JSON 不是 GitHub 上的规则集，`ruleset_observed` 恒为 `NOT_TESTED`，可读文档的退出码是 1。`stage_granted` 恒为 false，`s2_judgment` 恒为 `NOT_TESTED`。上下文字符串不执行。
 
 ```bash
 python3 capabilities/review_independence/ruleset_readback.py ruleset.json

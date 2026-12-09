@@ -56,8 +56,9 @@ class RulesetReadback(unittest.TestCase):
 
     def test_a_strict_ruleset_with_one_review_does_not_grant_a_stage(self):
         code, report = readback.assess(document())
-        self.assertEqual(code, 0)
-        self.assertEqual(report["findings"], [])
+        self.assertEqual(code, 1)
+        self.assertEqual(report["findings"], ["ruleset_not_observed"])
+        self.assertEqual(report["ruleset_observed"], "NOT_TESTED")
         self.assertEqual(report["review_independence_in_ruleset"], False)
         self.assertEqual(report["required_approving_review_count"], 1)
         self.assertEqual(report["ruleset_written"], False)
@@ -72,6 +73,7 @@ class RulesetReadback(unittest.TestCase):
         self.assertEqual(report["findings"], [
             "checks_not_required_on_latest_head",
             "approving_review_not_required",
+            "ruleset_not_observed",
         ])
         self.assertEqual(report["observed_contexts"], list(readback.FROZEN_CONTEXTS))
         self.assertEqual(report["review_independence_in_ruleset"], False)
