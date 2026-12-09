@@ -2,7 +2,9 @@
 
 The source and the readback are two different regular files. Both are read
 and neither is executed. Their bytes must match, and the readback text must
-contain the team, role, main-skill, version, and stage labels. A caller
+contain the team, role, main-skill, version, and stage labels as fields,
+each followed by a colon. A negated label such as 未团队 is not that field.
+A caller
 count of the twelve core rules is not accepted. Those rules are not in this
 repository, so core_rules stays NOT_TESTED. An independent reload was not
 performed. Exit 0 is not S1-02 and is not a stage change.
@@ -69,6 +71,21 @@ def read_file(root, relative):
     finally:
         os.close(fd)
     return "file", hashlib.sha256(raw).hexdigest(), raw
+
+
+def field_present(text, label):
+    """True when the label is a field, not a bare or negated substring."""
+    start = 0
+    while True:
+        index = text.find(label, start)
+        if index < 0:
+            return False
+        after = text[index + len(label):index + len(label) + 1]
+        before = text[:index]
+        negated = before.endswith(("未", "没有", "不"))
+        if after in {":", "："} and not negated:
+            return True
+        start = index + len(label)
 
 
 def _cite(value):
@@ -144,7 +161,7 @@ def assess_soul_readback(record_raw, root=None):
                 findings.append({"finding": "readback_not_text", "detail": readback[0]})
             else:
                 for label in LABELS:
-                    if label not in text:
+                    if not field_present(text, label):
                         findings.append({"finding": "missing_field", "detail": label})
         return _finish(findings, observed)
     except Exception as error:

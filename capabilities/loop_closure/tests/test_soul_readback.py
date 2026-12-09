@@ -77,6 +77,32 @@ class SoulReadbackTest(unittest.TestCase):
         self.assertEqual(loaded["s1_02"], "NOT_TESTED")
         self.assertEqual(loaded["independent_reload"], "NOT_TESTED")
 
+    def test_a_negated_label_is_not_the_field(self):
+        negated = "".join(f"未{label}：无\n" for label in ("团队", "角色", "主技能", "版本", "阶段"))
+        ascii_fields = "团队:一组\n角色:执行\n主技能:pack@1\n版本:1\n阶段:未生效\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            marker = root / "ran"
+            text = negated + f"touch {marker}\n"
+            code, loaded = parsed(write(root, "source.md", text), write(root, "readback.md", text), root)
+            self.assertFalse(marker.exists())
+        self.assertEqual(code, 1)
+        for label in ("团队", "角色", "主技能", "版本", "阶段"):
+            self.assertIn({"finding": "missing_field", "detail": label}, loaded["findings"])
+        self.assertEqual(loaded["s1_02"], "NOT_TESTED")
+        self.assertEqual(loaded["independent_reload"], "NOT_TESTED")
+        self.assertFalse(loaded["executed"])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code, loaded = parsed(
+                write(root, "source.md", ascii_fields),
+                write(root, "readback.md", ascii_fields),
+                root,
+            )
+        self.assertEqual(code, 0)
+        self.assertEqual(loaded["findings"], [])
+        self.assertEqual(loaded["s1_02"], "NOT_TESTED")
+
     def test_a_missing_label_is_not_filled_by_a_summary(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
