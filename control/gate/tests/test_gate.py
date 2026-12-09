@@ -318,6 +318,54 @@ class VersionAndFreeze(unittest.TestCase):
         log.control("version_change", versions=dict(V1))
         self.assertEqual(unit(log)[1], ["REJECTED"])
 
+    def test_map_change_pauses_counting_until_approved_rerun(self):
+        log = Log()
+        log.result("t1", real_business_run=True)
+        log.result("t2", real_business_run=True)
+        log.result("t3", real_business_run=True)
+        log.control("map_change")
+        log.result("t4", real_business_run=True)
+        log.control("map_restored")
+        log.control("map_restored", approval_ref="approval://owner/map-rerun")
+        log.result("t5", real_business_run=True)
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, [
+            "COUNTED", "COUNTED", "COUNTED", "CONTROL_APPLIED", "PAUSED_MAP",
+            "REJECTED", "CONTROL_APPLIED", "COUNTED",
+        ])
+        self.assertEqual(u["streak"], 4)
+        self.assertFalse(u["map_count_paused"])
+        self.assertEqual(u["evidence_stage_candidate"], 2)
+        self.assertIsNone(u["effective_stage"])
+        paused = Log()
+        paused.result("t1", real_business_run=True)
+        paused.result("t2", real_business_run=True)
+        paused.result("t3", real_business_run=True)
+        paused.control("map_change")
+        held = unit(paused)[0]
+        self.assertEqual(held["streak"], 3)
+        self.assertTrue(held["map_count_paused"])
+        self.assertIsNone(held["evidence_stage_candidate"])
+        self.assertIsNone(held["effective_stage"])
+
+    def test_failure_during_map_pause_still_resets(self):
+        log = Log()
+        log.result("t1")
+        log.control("map_change")
+        log.result("t2", verdict="FAIL")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "CONTROL_APPLIED", "RESET"])
+        self.assertEqual(u["streak"], 0)
+        self.assertTrue(u["map_count_paused"])
+        self.assertIsNone(u["effective_stage"])
+
+    def test_map_restored_without_a_pause_is_rejected(self):
+        log = Log()
+        log.control("map_restored", approval_ref="approval://owner/map-rerun")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["REJECTED"])
+        self.assertFalse(u["map_count_paused"])
+
     def test_unfreeze_requires_approval_and_preserves_streak(self):
         log = Log()
         log.result("t1", real_business_run=True)

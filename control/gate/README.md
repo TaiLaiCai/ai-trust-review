@@ -10,7 +10,7 @@ Issue #2 中 C2（门控规则）与 C5（审计重放）的最小纯函数实�
 - 公共：`seq`（从 1 连续）、`prev_sha256`（上一行原始字节的 SHA256，首行 64 个 0）、`ts`（`YYYY-MM-DDTHH:MM:SSZ`，不得倒退）、`ledger_kind`、`event_id`、`kind`、`bot_id`、`capability_scope`、`auth`。
 - `auth` 只能是 null 或 `{adapter, sender, evidence_ref}`，且仅当 `adapter` 在配置的 `trusted_adapters` 中、`evidence_ref` 非空时才视为已认证。可选 `body` 存放任意不受信正文，门控**从不读取**，其中的 `author_role`、`approved_by` 没有任何效力。
 - `result`：task_id、task_revision、producer/verification_message_id、producer、versions、`status`（FINAL/HOLD）、outer_verdict、receipt_verdict、六维 checks（true/false/null）、real_business_run、artifact_manifest_sha256、independent_rerun_ref。
-- `control`：action（version_change/freeze/unfreeze）、versions、reason、approval_ref。
+- `control`：action（version_change/freeze/unfreeze/map_change/map_restored）、versions、reason、approval_ref。
 
 **输出** `gate-state/v1`：规范化 JSON（键排序、紧凑、UTF-8、末尾换行），含各单元 streak、窗口、冻结状态、已计 task、已计清单 SHA、已计复跑引用、`evidence_stage_candidate`（null 或 2）、恒为 null 的 `effective_stage`，以及逐事件 decisions（effect、reason、streak 前后）。
 
@@ -32,12 +32,15 @@ Issue #2 中 C2（门控规则）与 C5（审计重放）的最小纯函数实�
 | PASS 但未经可信适配器认证、身份未知、生产者不符、自验（含别名）、复用同一消息、验收者不在名单 | RESET（BLOCKED） | 清零 |
 | PASS 但有检查为 null、缺清单 SHA 或独立复跑引用 | RESET（NOT_TESTED） | 清零 |
 | 合格 PASS 但单元已冻结 | PAUSED_FROZEN | 不变 |
+| 主人 `map_change` | CONTROL_APPLIED | 不变，`map_count_paused`，候选清空 |
+| 合格 PASS 但地图复跑已过期 | PAUSED_MAP | 不变 |
+| 主人 `map_restored` 且带 approval_ref | CONTROL_APPLIED | 不变，恢复计数 |
 | 合格 PASS | COUNTED | +1 |
 | 控制事件非已认证主人 | REJECTED | 不变 |
 | version_change | CONTROL_APPLIED | 清零 |
 | freeze / 带 approval_ref 的 unfreeze | CONTROL_APPLIED | 保留 |
 
-`evidence_stage_candidate=2` 当且仅当：streak ≥ 3（窗口内是 3 个不同 task）、窗口内至少 1 次真实业务运行、未冻结。上限常量为 2。冻结时失败仍会清零，成功不会计入。
+`evidence_stage_candidate=2` 当且仅当：streak ≥ 3（窗口内是 3 个不同 task）、窗口内至少 1 次真实业务运行、未冻结、地图复跑未过期。上限常量为 2。冻结或地图暂停时失败仍会清零，成功不会计入。`map_restored` 只在主人给出 `approval_ref` 后恢复计数。它不读取复跑字节，不把这次恢复写成阶段通过。`effective_stage` 仍恒为 null。
 
 ## 退出码与命令
 

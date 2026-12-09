@@ -174,7 +174,7 @@ def _check_event(ev, cfg):
         if ref is not None:
             _str(ref, "independent_rerun_ref")
     else:
-        if ev["action"] not in ("version_change", "freeze", "unfreeze"):
+        if ev["action"] not in ("version_change", "freeze", "unfreeze", "map_change", "map_restored"):
             raise InputError("unknown control action")
         if ev["action"] == "version_change":
             _versions(ev["versions"])
@@ -233,7 +233,8 @@ def _authenticated(cfg, auth):
 def fold(cfg, events):
     units = {k: {"versions": dict(u["versions"]), "streak": 0, "window": [],
                  "frozen": False, "freeze_reasons": [], "counted_task_ids": [],
-                 "counted_artifact_sha256": [], "counted_rerun_refs": []}
+                 "counted_artifact_sha256": [], "counted_rerun_refs": [],
+                 "map_count_paused": False}
              for k, u in cfg["units"].items()}
     consumed_events, consumed_messages, decisions = set(), set(), []
     for ev in events:
@@ -286,11 +287,24 @@ def _apply_control(cfg, st, ev, record):
             record("REJECTED", "version_change without a change")
             return
         st["versions"] = new
+        st["map_count_paused"] = False
         _reset(st, record, "CONTROL_APPLIED", "material version change invalidates streak")
     elif action == "freeze":
         st["frozen"] = True
         st["freeze_reasons"].append(ev["reason"])
         record("CONTROL_APPLIED", "frozen by owner")
+    elif action == "map_change":
+        st["map_count_paused"] = True
+        record("CONTROL_APPLIED", "map change expires the rerun; counting paused")
+    elif action == "map_restored":
+        if ev["approval_ref"] is None:
+            record("REJECTED", "map_restored requires approval_ref")
+            return
+        if not st["map_count_paused"]:
+            record("REJECTED", "map_restored without a paused map")
+            return
+        st["map_count_paused"] = False
+        record("CONTROL_APPLIED", "owner resumed counting after a map change; streak preserved; rerun bytes NOT_TESTED")
     else:
         if ev["approval_ref"] is None:
             record("REJECTED", "unfreeze requires approval_ref")
@@ -352,6 +366,9 @@ def _apply_result(cfg, unit, st, ev, record):
     if st["frozen"]:
         record("PAUSED_FROZEN", "qualified PASS ignored while frozen")
         return
+    if st["map_count_paused"]:
+        record("PAUSED_MAP", "qualified PASS ignored until an independent map rerun is recorded")
+        return
     st["streak"] += 1
     st["window"].append({"task_id": ev["task_id"], "real_business_run": ev["real_business_run"]})
     st["counted_task_ids"].append(ev["task_id"])
@@ -367,10 +384,12 @@ def replay(config_raw, log_raw):
     out_units = {}
     for key, st in units.items():
         eligible = (st["streak"] >= REQUIRED_DISTINCT_TASKS and not st["frozen"]
+                    and not st["map_count_paused"]
                     and any(w["real_business_run"] for w in st["window"]))
         out_units[key] = {
             "versions": st["versions"], "streak": st["streak"], "window": st["window"],
             "frozen": st["frozen"], "freeze_reasons": st["freeze_reasons"],
+            "map_count_paused": st["map_count_paused"],
             "counted_task_ids": st["counted_task_ids"],
             "counted_artifact_sha256": st["counted_artifact_sha256"],
             "counted_rerun_refs": st["counted_rerun_refs"],
