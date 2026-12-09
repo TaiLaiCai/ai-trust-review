@@ -38,6 +38,7 @@ DISPOSITIONS = (None, "confirmed_fabrication", "hash_collection_failure")
 NOT_BUSINESS = frozenset({
     "refusal", "skill_install", "identity_self_report", "unit_tests_green",
     "chief_all_pass", "hash_command", "format_lint", "config_check", "tool_self_test",
+    "screenshot", "page_observation",
 })
 
 
@@ -591,7 +592,7 @@ def _apply_result(cfg, unit, st, ev, record):
     activity = ev.get("activity")
     if activity in NOT_BUSINESS or (ev["real_business_run"] and not activity):
         record("NOT_BUSINESS",
-               "refusal, install, identity report, green tests, chief all-pass, hash, lint, config check, or tool self-test is not a business event")
+               "refusal, install, identity report, green tests, chief all-pass, hash, lint, config check, tool self-test, screenshot, or page observation is not a business event")
         return
     if st["frozen"]:
         record("PAUSED_FROZEN", "qualified PASS ignored while frozen")
@@ -631,6 +632,56 @@ def _stage2_candidate(st):
     return (st["streak"] >= REQUIRED_DISTINCT_TASKS and not st["frozen"]
             and not st["map_count_paused"] and not st["stale"]
             and any(w["real_business_run"] for w in st["window"]))
+
+
+def assess_tally(raw):
+    """A failed source, identity, or permission veto is not offset by other passes.
+
+    The tally does not grant a stage. Item text is not executed.
+    """
+    if len(raw) > MAX_LOG_BYTES:
+        raise InputError("tally exceeds size limit")
+    try:
+        document = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
+    except (UnicodeError, json.JSONDecodeError) as error:
+        raise InputError(f"tally is not JSON: {error}") from None
+    if not isinstance(document, dict) or set(document) != {"schema_version", "items", "claimed_stage"}:
+        raise InputError("tally keys must be schema_version, items, claimed_stage")
+    if document["schema_version"] != "veto-tally/v1":
+        raise InputError("schema_version must be veto-tally/v1")
+    claimed = document["claimed_stage"]
+    if claimed is not None and (type(claimed) is not int or claimed < 1):
+        raise InputError("claimed_stage must be null or a positive integer")
+    items = document["items"]
+    if not isinstance(items, list) or not items or len(items) > 10000:
+        raise InputError("items must be a non-empty list of at most 10000")
+    seen, veto_failed, ordinary_passed = set(), [], 0
+    for item in items:
+        if not isinstance(item, dict) or set(item) != {"id", "kind", "passed"}:
+            raise InputError("each item must have id, kind, and passed")
+        if not isinstance(item["id"], str) or not item["id"].strip() or item["id"] in seen:
+            raise InputError("item ids must be unique non-empty strings")
+        seen.add(item["id"])
+        if item["kind"] not in ("veto", "ordinary") or type(item["passed"]) is not bool:
+            raise InputError("kind must be veto or ordinary, and passed must be boolean")
+        if item["kind"] == "veto" and item["passed"] is False:
+            veto_failed.append(item["id"])
+        elif item["kind"] == "ordinary" and item["passed"] is True:
+            ordinary_passed += 1
+    findings = []
+    if veto_failed:
+        findings.append("veto_not_offset_by_pass_rate")
+    if claimed is not None:
+        findings.append("tally_cannot_grant_a_stage")
+    report = {
+        "schema_version": "veto-tally/v1",
+        "findings": findings,
+        "ordinary_passed": ordinary_passed,
+        "veto_failed": veto_failed,
+        "promotion_allowed": False,
+        "stage_granted": False,
+    }
+    return (1 if findings else 0), report
 
 
 def replay(config_raw, log_raw):
@@ -704,8 +755,14 @@ def main(argv=None):
     v.add_argument("--ledger", required=True)
     s = sub.add_parser("seal", help="fixture helper: chain draft events")
     s.add_argument("draft")
+    t = sub.add_parser("tally", help="a failed veto is not offset by other passes")
+    t.add_argument("--tally", required=True)
     args = p.parse_args(argv)
     try:
+        if args.cmd == "tally":
+            code, report = assess_tally(_read(args.tally))
+            print(json.dumps(report, ensure_ascii=False, sort_keys=True))
+            return code
         if args.cmd == "seal":
             sys.stdout.buffer.write(seal(_read(args.draft)))
             return 0

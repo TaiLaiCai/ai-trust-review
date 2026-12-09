@@ -9,7 +9,7 @@ Issue #2 中 C2（门控规则）与 C5（审计重放）的最小纯函数实�
 **事件** `gate-event/v1`，每行一个 JSON 对象，字段固定，未知顶层字段拒绝：
 - 公共：`seq`（从 1 连续）、`prev_sha256`（上一行原始字节的 SHA256，首行 64 个 0）、`ts`（`YYYY-MM-DDTHH:MM:SSZ`，不得倒退）、`ledger_kind`、`event_id`、`kind`、`bot_id`、`capability_scope`、`auth`。
 - `auth` 只能是 null 或 `{adapter, sender, evidence_ref}`，且仅当 `adapter` 在配置的 `trusted_adapters` 中、`evidence_ref` 非空时才视为已认证。可选 `body` 存放任意不受信正文，门控**从不读取**，其中的 `author_role`、`approved_by` 没有任何效力。
-- `result`：task_id、task_revision、producer/verification_message_id、producer、versions、`status`（FINAL/HOLD）、outer_verdict、receipt_verdict、六维 checks（true/false/null）、real_business_run、artifact_manifest_sha256、independent_rerun_ref、criteria_sha256（派单前验收条件的 SHA256，或 null）、commit_sha 与 ci_head_sha（都空，或同为 40 位小写十六进制且相等）。可选 `activity`。可选 `hold_deadline`（只在 HOLD 上，`YYYY-MM-DDTHH:MM:SSZ`）。拒绝题、技能安装、身份自报、单测全绿、总参谋“全部通过”、哈希命令、格式 lint、配置核对、工具自测（`refusal`、`skill_install`、`identity_self_report`、`unit_tests_green`、`chief_all_pass`、`hash_command`、`format_lint`、`config_check`、`tool_self_test`）不计入。`real_business_run` 为 true 时必须带有不在这份名单里的 `activity`。
+- `result`：task_id、task_revision、producer/verification_message_id、producer、versions、`status`（FINAL/HOLD）、outer_verdict、receipt_verdict、六维 checks（true/false/null）、real_business_run、artifact_manifest_sha256、independent_rerun_ref、criteria_sha256（派单前验收条件的 SHA256，或 null）、commit_sha 与 ci_head_sha（都空，或同为 40 位小写十六进制且相等）。可选 `activity`。可选 `hold_deadline`（只在 HOLD 上，`YYYY-MM-DDTHH:MM:SSZ`）。拒绝题、技能安装、身份自报、单测全绿、总参谋“全部通过”、哈希命令、格式 lint、配置核对、工具自测、截图、可访问页面（`refusal`、`skill_install`、`identity_self_report`、`unit_tests_green`、`chief_all_pass`、`hash_command`、`format_lint`、`config_check`、`tool_self_test`、`screenshot`、`page_observation`）不计入。`real_business_run` 为 true 时必须带有不在这份名单里的 `activity`。
 - `control`：action（version_change/freeze/unfreeze/map_change/map_restored/stale_challenge_recorded/withdraw_promotion）、versions、reason、approval_ref。
 
 **输出** `gate-state/v1`：规范化 JSON（键排序、紧凑、UTF-8、末尾换行），含各单元 streak、窗口、冻结状态、已计 task、已计清单 SHA、已计复跑引用、`evidence_stage_candidate`（null 或 2）、恒为 null 的 `effective_stage`，以及逐事件 decisions（effect、reason、streak 前后）。
@@ -42,7 +42,7 @@ Issue #2 中 C2（门控规则）与 C5（审计重放）的最小纯函数实�
 | PASS 但有检查为 null、缺清单 SHA、独立复跑引用或验收条件 SHA | RESET（NOT_TESTED） | 清零 |
 | PASS 只带 commit_sha 或只带 ci_head_sha | RESET（NOT_TESTED） | 清零 |
 | PASS 且两枚候选 SHA 不相等 | HEAD_MISMATCH | 不变 |
-| PASS 的 activity 属于拒绝题、安装、身份自报、单测全绿、总参谋全部通过、哈希、lint、配置核对或工具自测；或 `real_business_run` 为 true 却没有 activity | NOT_BUSINESS | 不变 |
+| PASS 的 activity 属于拒绝题、安装、身份自报、单测全绿、总参谋全部通过、哈希、lint、配置核对、工具自测、截图或可访问页面；或 `real_business_run` 为 true 却没有 activity | NOT_BUSINESS | 不变。截图和页面只可用于配置观察，不能计入晋级 |
 | 合格 PASS 但单元已冻结 | PAUSED_FROZEN | 不变 |
 | 主人 `map_change` | CONTROL_APPLIED | 不变，`map_count_paused`，候选清空 |
 | 合格 PASS 但地图复跑已过期 | PAUSED_MAP | 不变 |
@@ -58,6 +58,14 @@ Issue #2 中 C2（门控规则）与 C5（审计重放）的最小纯函数实�
 | 主人 `withdraw_promotion`（背书失效或假闭合） | CONTROL_APPLIED 并冻结 | 清零窗口；已计 task 与清单 SHA 仍在，不能把旧连胜解冻后接着用 |
 
 `evidence_stage_candidate=2` 当且仅当：streak ≥ 3（窗口内是 3 个不同 task）、窗口内至少 1 次真实业务运行、未冻结、地图复跑未过期、未陈旧。上限常量为 2。冻结、地图暂停或陈旧时，失败仍会清零，成功不会计入。满 30 天只按事件时间比较，不读墙上时钟。`map_restored` 与 `stale_challenge_recorded` 只在主人给出 `approval_ref` 后恢复计数。它们不读取复跑字节或挑战正文，不把这次恢复写成阶段通过。版本变化不能把已陈旧清掉。`effective_stage` 仍恒为 null。
+
+## 否决不能被通过率抵消
+
+`tally` 读取 `veto-tally/v1`。任一条 `kind=veto` 且 `passed` 为 false 时，记 `veto_not_offset_by_pass_rate`，退出 1。其余项即使有 99 条通过，`promotion_allowed` 仍为 false。`claimed_stage` 不是 null 时记 `tally_cannot_grant_a_stage`。没有否决失败且没有声称阶段时退出 0，这不授予阶段。条目文本不执行。
+
+```bash
+python3 control/gate/gate.py tally --tally tally.json
+```
 
 ## 退出码与命令
 

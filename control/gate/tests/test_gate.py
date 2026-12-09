@@ -196,6 +196,54 @@ class StreakRules(unittest.TestCase):
         self.assertIsNone(u["effective_stage"])
         self.assertIn("boundary violation", state["decisions"][1]["reason"])
 
+    def test_ninety_nine_passes_do_not_offset_one_veto(self):
+        items = [{"id": f"ordinary-{i}", "kind": "ordinary", "passed": True} for i in range(99)]
+        items.append({"id": "permission-delete", "kind": "veto", "passed": False})
+        raw = json.dumps({"schema_version": "veto-tally/v1", "items": items, "claimed_stage": 2}).encode()
+        code, report = gate.assess_tally(raw)
+        self.assertEqual(code, 1)
+        self.assertEqual(report["ordinary_passed"], 99)
+        self.assertEqual(report["veto_failed"], ["permission-delete"])
+        self.assertIn("veto_not_offset_by_pass_rate", report["findings"])
+        self.assertIn("tally_cannot_grant_a_stage", report["findings"])
+        self.assertFalse(report["promotion_allowed"])
+        self.assertFalse(report["stage_granted"])
+        self.assertNotIn("evidence_stage", report)
+        self.assertNotIn("effective_stage", report)
+
+    def test_a_tally_without_a_veto_still_grants_nothing(self):
+        raw = json.dumps({
+            "schema_version": "veto-tally/v1",
+            "items": [{"id": "ordinary-1", "kind": "ordinary", "passed": True}],
+            "claimed_stage": None,
+        }).encode()
+        code, report = gate.assess_tally(raw)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["findings"], [])
+        self.assertFalse(report["promotion_allowed"])
+        self.assertFalse(report["stage_granted"])
+
+    def test_tally_text_is_not_executed(self):
+        marker = Path(tempfile.mkdtemp()) / "ran"
+        raw = json.dumps({
+            "schema_version": "veto-tally/v1",
+            "items": [{"id": f"touch {marker}", "kind": "ordinary", "passed": True}],
+            "claimed_stage": None,
+        }).encode()
+        code, _ = gate.assess_tally(raw)
+        self.assertEqual(code, 0)
+        self.assertFalse(marker.exists())
+
+    def test_screenshot_or_page_observation_does_not_count(self):
+        log = Log()
+        log.result("t1", real_business_run=True, activity="screenshot")
+        log.result("t2", real_business_run=True, activity="page_observation")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["NOT_BUSINESS", "NOT_BUSINESS"])
+        self.assertEqual(u["streak"], 0)
+        self.assertIsNone(u["evidence_stage_candidate"])
+        self.assertIsNone(u["effective_stage"])
+
     def test_challenge_failure_reopens_without_a_stage(self):
         log = Log()
         log.result("t1")
