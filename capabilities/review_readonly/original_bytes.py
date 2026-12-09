@@ -18,6 +18,7 @@ from pathlib import Path
 import re
 import stat
 import sys
+import unicodedata
 
 MAX_BYTES = 64 * 1024 * 1024
 NUMBER_PREFIX = re.compile(br"^[ \t]*[0-9]+[\t|]")
@@ -61,12 +62,22 @@ def line_numbers_added(original, delivered):
     return True
 
 
+def _invisible_only(raw):
+    """True when UTF-8 text is empty after Cf removal, NFKC and strip."""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return False
+    visible = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+    return not unicodedata.normalize("NFKC", visible).strip()
+
+
 def assess(original_path, delivered_path):
     original = read_regular(original_path)
     delivered = read_regular(delivered_path)
     numbered = line_numbers_added(original, delivered)
     same = original == delivered
-    if same and not original.strip():
+    if same and (not original.strip() or _invisible_only(original)):
         finding = "blank_bytes"
     elif same:
         finding = None

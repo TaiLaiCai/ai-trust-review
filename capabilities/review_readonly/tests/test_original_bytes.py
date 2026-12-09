@@ -34,7 +34,7 @@ class OriginalBytesTests(unittest.TestCase):
         self.assertNotIn("effective_stage", report)
 
     def test_blank_files_are_not_a_delivery(self):
-        for raw in (b"", b" \n\t"):
+        for raw in (b"", b" \n\t", "\u200b".encode(), "\ufeff".encode()):
             self.source.write_bytes(raw)
             copy = self.root / "copy.txt"
             copy.write_bytes(raw)

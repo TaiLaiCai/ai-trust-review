@@ -21,6 +21,7 @@ from pathlib import Path
 import re
 import stat
 import sys
+import unicodedata
 
 MAX_BYTES = 64 * 1024 * 1024
 HEX64 = re.compile(r"[0-9a-f]{64}")
@@ -81,6 +82,16 @@ def load_transfer(path):
     return document
 
 
+def _invisible_only(raw):
+    """True when UTF-8 text is empty after Cf removal, NFKC and strip."""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return False
+    visible = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+    return not unicodedata.normalize("NFKC", visible).strip()
+
+
 def _decode(payload):
     try:
         return base64.b64decode(payload, validate=True)
@@ -122,7 +133,7 @@ def assess(original_path, transfer_path):
         finding = "chat_reflow" if same_tokens and TOKEN.findall(original) else "bytes_differ"
     elif not declared_ok:
         finding = "declared_digest_mismatch"
-    elif not decoded.strip():
+    elif not decoded.strip() or _invisible_only(decoded):
         finding = "blank_transfer"
     else:
         finding = None

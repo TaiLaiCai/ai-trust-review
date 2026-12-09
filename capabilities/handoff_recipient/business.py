@@ -94,9 +94,10 @@ def observe(root, relative):
             if blank and chunk.strip():
                 blank = False
             digest.update(chunk)
-        if blank:
+        raw = b"".join(chunks)
+        if blank or _STATUS._folded_text(raw) == "":
             return "blank", digest.hexdigest()
-        if _STATUS._only_status(b"".join(chunks)):
+        if _STATUS._only_status(raw):
             return "status", digest.hexdigest()
         return "file", digest.hexdigest()
     finally:

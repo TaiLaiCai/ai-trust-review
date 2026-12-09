@@ -142,20 +142,30 @@ def _decoded_status(token):
     return any(item.strip().casefold() in STATUS_WORDS for item in candidates)
 
 
-def _only_status(raw):
-    """True when the whole file is a status word. A longer note is not."""
+def _folded_text(raw):
+    """UTF-8 with Cf removed and NFKC applied. None when the bytes are not text."""
     try:
         text = raw.decode("utf-8")
     except UnicodeError:
+        return None
+    visible = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+    return unicodedata.normalize("NFKC", visible).strip()
+
+
+def _only_status(raw):
+    """True when the whole file is a status word. A longer note is not.
+
+    Cf characters and fullwidth letters are folded away before the comparison.
+    The folded text is not stored.
+    """
+    folded = _folded_text(raw)
+    if not folded:
         return False
-    stripped = text.strip()
-    if not stripped:
-        return False
-    if stripped.casefold() in STATUS_WORDS:
+    if folded.casefold() in STATUS_WORDS:
         return True
-    if any(ch.isspace() for ch in stripped):
+    if any(ch.isspace() for ch in folded):
         return False
-    return _decoded_status(stripped)
+    return _decoded_status(folded)
 
 
 def observe_file(root, relative):
@@ -195,9 +205,10 @@ def observe_file(root, relative):
             if blank and chunk.strip():
                 blank = False
             digest.update(chunk)
-        if blank:
+        raw = b"".join(chunks)
+        if blank or _folded_text(raw) == "":
             return "blank", digest.hexdigest()
-        if _only_status(b"".join(chunks)):
+        if _only_status(raw):
             return "status", digest.hexdigest()
         return "file", digest.hexdigest()
     finally:

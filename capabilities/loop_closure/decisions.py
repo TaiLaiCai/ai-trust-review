@@ -133,7 +133,11 @@ def observe_file(root, relative):
             text = raw.decode("utf-8")
         except UnicodeDecodeError:
             text = None
-        return ("blank" if blank else "file"), digest.hexdigest(), text
+        if blank or _MAP._folded_text(raw) == "":
+            kind = "blank"
+        else:
+            kind = "file"
+        return kind, digest.hexdigest(), text
     finally:
         os.close(fd)
 

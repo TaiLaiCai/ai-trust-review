@@ -98,15 +98,19 @@ def _decoded_refusal(token):
 
 
 def _only_refusal(raw):
-    """True when the whole file is a refusal. A longer sentence is not."""
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeError:
+    """True when the whole file is a refusal. A longer sentence is not.
+
+    Cf characters and fullwidth letters are folded away first. The folded
+    text is not stored.
+    """
+    folded = _MAP._folded_text(raw)
+    if not folded:
         return False
-    stripped = text.strip()
-    if not stripped or any(ch.isspace() for ch in stripped):
-        return stripped in REFUSALS
-    return stripped in REFUSALS or _decoded_refusal(stripped)
+    if folded in REFUSALS:
+        return True
+    if any(ch.isspace() for ch in folded):
+        return False
+    return _decoded_refusal(folded)
 
 
 def observe_file(root, relative):
@@ -146,9 +150,9 @@ def observe_file(root, relative):
             if blank and chunk.strip():
                 blank = False
             digest.update(chunk)
-        if blank:
-            return "blank", digest.hexdigest()
         raw = b"".join(chunks)
+        if blank or _MAP._folded_text(raw) == "":
+            return "blank", digest.hexdigest()
         if _only_refusal(raw):
             return "refusal", digest.hexdigest()
         if _MAP._only_status(raw):

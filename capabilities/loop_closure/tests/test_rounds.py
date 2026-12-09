@@ -178,20 +178,38 @@ class RoundRecordTest(unittest.TestCase):
             (root / "plain.txt").write_text("PASS\n", encoding="utf-8")
             (root / "encoded.txt").write_text(blob + "\n", encoding="utf-8")
             (root / "sentence.txt").write_text("这一轮交付了三份记录。\n", encoding="utf-8")
+            (root / "hidden.txt").write_text("拒绝\u200b", encoding="utf-8")
+            (root / "wide.txt").write_text("ＰＡＳＳ", encoding="utf-8")
+            (root / "marks.txt").write_text("\u200b", encoding="utf-8")
             document = record()
             for item, name in zip(document["rounds"], ("plain.txt", "encoded.txt", "sentence.txt")):
                 item["business_delivery"] = name
                 item["independent_acceptance"]["head_sha"] = head
             code, loaded = parsed(document, root=root)
             dumped = json.dumps(loaded, ensure_ascii=False)
-        self.assertEqual(code, 1)
-        self.assertIn({"finding": "delivery_status", "detail": "R1"}, loaded["findings"])
-        self.assertIn({"finding": "delivery_status", "detail": "R2"}, loaded["findings"])
-        self.assertEqual([item["id"] for item in loaded["deliveries"]], ["R3"])
-        self.assertNotIn(blob, dumped)
-        self.assertNotIn("PASS", dumped)
-        self.assertEqual(loaded["challenges_executed"], "NOT_TESTED")
-        self.assertNotIn("evidence_stage", loaded)
+            self.assertEqual(code, 1)
+            self.assertIn({"finding": "delivery_status", "detail": "R1"}, loaded["findings"])
+            self.assertIn({"finding": "delivery_status", "detail": "R2"}, loaded["findings"])
+            self.assertEqual([item["id"] for item in loaded["deliveries"]], ["R3"])
+            self.assertNotIn(blob, dumped)
+            self.assertNotIn("PASS", dumped)
+            self.assertEqual(loaded["challenges_executed"], "NOT_TESTED")
+            for name, finding in (
+                ("hidden.txt", "refusal_replaced_delivery"),
+                ("wide.txt", "delivery_status"),
+                ("marks.txt", "delivery_blank"),
+            ):
+                extra = record(delivery=name)
+                for item in extra["rounds"]:
+                    item["independent_acceptance"]["head_sha"] = head
+                code, loaded = parsed(extra, root=root)
+                self.assertEqual(code, 1, name)
+                self.assertIn({"finding": finding, "detail": "R1"}, loaded["findings"])
+                self.assertEqual(loaded["deliveries"], [])
+                self.assertNotIn("PASS", json.dumps(loaded, ensure_ascii=False))
+                self.assertNotIn("拒绝", json.dumps(loaded, ensure_ascii=False))
+                self.assertEqual(loaded["challenges_executed"], "NOT_TESTED")
+            self.assertNotIn("evidence_stage", loaded)
 
     def test_a_blank_file_is_not_a_delivery(self):
         with tempfile.TemporaryDirectory() as directory:

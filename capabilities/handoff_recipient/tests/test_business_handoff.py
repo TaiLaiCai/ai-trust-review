@@ -104,7 +104,8 @@ class BusinessHandoffTests(unittest.TestCase):
             root = Path(directory)
             marker = root / "ran"
             blob = base64.b64encode(b"exit 0").decode("ascii")
-            for name, body in (("status.md", "PASS\n"), ("encoded.md", blob + "\n")):
+            for name, body in (("status.md", "PASS\n"), ("encoded.md", blob + "\n"),
+                                ("hidden.md", "PASS\u200b"), ("wide.md", "ＰＡＳＳ")):
                 artifact = root / name
                 artifact.write_text(body, encoding="utf-8")
                 digest = hashlib.sha256(artifact.read_bytes()).hexdigest()

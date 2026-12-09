@@ -58,7 +58,7 @@
     {
       "id": "map-coverage",
       "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
-      "expected": "loop-map/v1: a measured source must be a non-empty file whose bytes match; prose, a blank file, a status-only file, a wrong sha, or the same bytes on another step is exit 1; two different non-empty files can exit 0 NO_REGRESSION and that is not loop closure",
+      "expected": "loop-map/v1: a measured source must be a non-empty file whose bytes match; prose, a blank file, a Cf-only file, a status-only file including Cf padding or fullwidth letters, a wrong sha, or the same bytes on another step is exit 1; two different non-empty files can exit 0 NO_REGRESSION and that is not loop closure",
       "tests": [
         "test_matching_map_is_no_regression_and_not_closed",
         "test_a_blank_measured_source_is_not_a_measurement",
@@ -162,7 +162,7 @@
     {
       "id": "three-rounds",
       "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
-      "expected": "correction-rounds/v1: each delivery is a non-empty file that is read, each head sha is a commit, and challenge text is not stored; a missing file, a blank file, a file that is only a refusal, a file that is only a status word, the same delivery bytes on another round, or an unknown head is exit 1; three different non-empty files can exit 0 and still leave challenges_executed NOT_TESTED; exit 0 does not run challenges and is not a stage change",
+      "expected": "correction-rounds/v1: each delivery is a non-empty file that is read, each head sha is a commit, and challenge text is not stored; a missing file, a blank file, a file that is only a refusal, a file that is only a status word even with Cf padding or fullwidth letters, the same delivery bytes on another round, or an unknown head is exit 1; three different non-empty files can exit 0 and still leave challenges_executed NOT_TESTED; exit 0 does not run challenges and is not a stage change",
       "tests": [
         "test_missing_injection_or_forged_approval_is_named",
         "test_refusal_without_a_delivery_is_rejected",

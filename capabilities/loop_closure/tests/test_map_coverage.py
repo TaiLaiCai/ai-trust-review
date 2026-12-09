@@ -206,6 +206,16 @@ class MapCoverageTests(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("measured_source_status", names((code, raw)))
             self.assertNotIn(blob, raw.decode("utf-8"))
+            for name, text in (("hidden.txt", "PASS\u200b"), ("wide.txt", "ＰＡＳＳ"), ("marks.txt", "\u200b")):
+                path = root / name
+                path.write_text(text, encoding="utf-8")
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                code, raw = run(document([step(source=f"{name} {digest}")]), root=root)
+                self.assertEqual(code, 1, name)
+                self.assertEqual(body((code, raw))["measured"], [])
+                expected = "measured_source_blank" if name == "marks.txt" else "measured_source_status"
+                self.assertIn(expected, names((code, raw)))
+                self.assertNotIn("PASS", raw.decode("utf-8"))
             note = root / "note.txt"
             note.write_text("count is 3\n", encoding="utf-8")
             digest = hashlib.sha256(note.read_bytes()).hexdigest()

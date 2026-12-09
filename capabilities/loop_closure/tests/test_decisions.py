@@ -155,13 +155,23 @@ class DecisionLogTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             path = root / "status.txt"
-            path.write_text("PASS\n", encoding="utf-8")
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            for name, body in (("status.txt", "PASS\n"), ("hidden.txt", "PASS\u200b"), ("wide.txt", "ＰＡＳＳ")):
+                path = root / name
+                path.write_text(body, encoding="utf-8")
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                code, loaded = parsed(
+                    b"", row("pass", evidence=f"{name} {digest}").encode(), root=root,
+                )
+                self.assertEqual(code, 1, name)
+                self.assertIn({"finding": "evidence_status", "detail": "1"}, loaded["findings"])
+            marks = root / "marks.txt"
+            marks.write_text("\u200b", encoding="utf-8")
+            digest = hashlib.sha256(marks.read_bytes()).hexdigest()
             code, loaded = parsed(
-                b"", row("pass", evidence=f"status.txt {digest}").encode(), root=root,
+                b"", row("pass", evidence=f"marks.txt {digest}").encode(), root=root,
             )
-        self.assertEqual(code, 1)
-        self.assertIn({"finding": "evidence_status", "detail": "1"}, loaded["findings"])
+            self.assertEqual(code, 1)
+            self.assertIn({"finding": "evidence_blank", "detail": "1"}, loaded["findings"])
         self.assertFalse(loaded["credit_ledger"])
         self.assertNotIn("evidence_stage", loaded)
 
