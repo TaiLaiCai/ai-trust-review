@@ -159,7 +159,7 @@ The directories below are the paths that exist in the repository. [capabilities/
 
 `VERSION` in `capabilities/handoff_recipient/check.py` is `v1.3`. `--version` does not read a handoff. It reads this file's bytes, computes SHA-256, prints one stdout line `version digest`, and exits 0. The published fingerprint is registered under "已发布版本指纹" in [INSTALL.md](capabilities/handoff_recipient/INSTALL.md), and `capabilities/handoff_recipient/tests/test_published_fingerprint.py` locks it: the registered value, the `--version` stdout, and the file sha256 must match.
 
-On the current tree (main includes that registration; commit `84fbeb8dfd0cc669aaf73b17126b754474ba2437` introduced `--version`, and later registration commits did not change `check.py` again), these two commands agree:
+On the current tree these two commands agree. Commit `84fbeb8dfd0cc669aaf73b17126b754474ba2437` introduced `--version`; later checks replaced those bytes, so the old digest is not listed beside this line:
 
 ```bash
 python3 capabilities/handoff_recipient/check.py --version
@@ -169,7 +169,7 @@ sha256sum capabilities/handoff_recipient/check.py
 `--version` stdout is:
 
 ```text
-v1.3 37cc9e5967922bf3be21ef118462a353cd498b55eb38e5eb0aa88b420f650899
+v1.3 ec826b37073f33c27066294cc45e84614af5421e3c875dbd694508720469a4f1
 ```
 
 The `sha256sum` digest is the sha256 on that line. A copy on a host that does not print this line is not deployed, under the registration rule in INSTALL. The registration describes this file in the repository. It does not mean the file has been copied onto any bot host. The deployed copy in the training record is still v1 (PR #11, head `6da4715`). The full-text sha256 in that record is truncated, and the complete digest is not in this repository. v1.3 does not hot-update a deployed copy.
