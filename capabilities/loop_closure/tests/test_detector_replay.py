@@ -61,7 +61,7 @@ def assess_closure(report):
 def map_pair(ids, receipt_ids, author="生产方", verifier="验收方", pin=None, aliases=None):
     document = {"schema_version": "loop-map/v1", "author": author, "verifier": verifier, "steps": [
         {"id": sid, "command": ["python3", "-m", "unittest"], "expected": "exit 0",
-         "measured_source": "stdout sha256 " + OLD} for sid in ids]}
+         "measured_source": "docs/reviews/2026-11-02-worker-stage2-pilot.md 39f5e141d9651653cbf418682f678fae08406760f68f722fcc1bdd2960a857cf"} for sid in ids]}
     raw = encode(document)
     digest = hashlib.sha256(raw).hexdigest()
     receipt = {"schema_version": "loop-map-receipt/v1", "map_sha256": digest,
@@ -272,7 +272,7 @@ class DetectorReplay(unittest.TestCase):
         self.assertIsNot(map_a, map_b)
         document = {"schema_version": "loop-map/v1", "author": "生产方", "verifier": "验收方", "steps": [
             {"id": "s1", "command": ["python3", "-m", "unittest"], "expected": "exit 0",
-             "measured_source": "stdout sha256 " + OLD}]}
+             "measured_source": "docs/reviews/2026-11-02-worker-stage2-pilot.md 39f5e141d9651653cbf418682f678fae08406760f68f722fcc1bdd2960a857cf"}]}
         raw_map = encode(document)
         digest = hashlib.sha256(raw_map).hexdigest()
         raw_receipt = encode({"schema_version": "loop-map-receipt/v1", "map_sha256": digest, "steps": [{"id": "s1"}]})

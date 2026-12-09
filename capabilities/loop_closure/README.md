@@ -25,11 +25,11 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 
 ## 地图覆盖 · loop-map/v1
 
-纯函数 `assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None)` 在 [map_coverage.py](map_coverage.py)。不读文件系统、不联网、不读时钟、不执行 step 里的 command。退出码：`0` NO_REGRESSION、`1` REGRESSION、`5` INPUT_ERROR。退出 0 只表示这次没有地图覆盖或独立性 finding，不表示闭环已闭合。
+`assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None, root=None)` 在 [map_coverage.py](map_coverage.py)。不联网、不读时钟、不执行 step 里的 command。`measured_source` 必须是 `相对路径<空格>64位sha256`，并且等于该普通文件的字节摘要，否则记 `measured_source_not_file`、`measured_source_absent` 或 `measured_source_sha_mismatch`。文件不执行。退出码：`0` NO_REGRESSION、`1` REGRESSION、`5` INPUT_ERROR。退出 0 只表示这次没有地图覆盖或独立性 finding，不表示闭环已闭合，也不是独立全量复跑。
 
 - 地图严格为 `schema_version="loop-map/v1"`、`author`、`verifier`、`steps`。每个 step 严格为 `id`、`command`、`expected`、`measured_source`。
 - 回执严格为 `schema_version="loop-map-receipt/v1"`、`map_sha256`、`steps`（每项只有 `id`）。回执 `map_sha256` 与调用方传入的 `expected_map_sha256` 都必须等于地图原始字节的 SHA256，否则 finding `stale_map_sha`。
-- steps 为空 → `empty_steps`。地图 id 集合与回执 id 集合必须相等，缺的记 `coverage_missing`，多的记 `coverage_extra`。`measured_source` 规范化后为空 → `missing_measured_source`。
+- steps 为空 → `empty_steps`。地图 id 集合与回执 id 集合必须相等，缺的记 `coverage_missing`，多的记 `coverage_extra`。`measured_source` 规范化后为空 → `missing_measured_source`。一段「stdout sha256 …」文字不是文件。
 - 作者与验收者先去 Cf、再 NFKC、再 casefold。`aliases` 由调用方传入（规范身份 → 别名列表），不从被审地图里读。规范化后为同一身份 → `author_alias_self_check`。纯 Cf 或纯空白的 verifier → `verifier_not_independent`。JSON null 或字段类型不对 → 退出 5，不是 0。
 
 这是 S2-02 / LS-3/4 的结构检查。它不生成复跑回执，也不把现有 `feature-map.json` 改写成 loop-map/v1。

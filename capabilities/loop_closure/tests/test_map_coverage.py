@@ -6,6 +6,9 @@ from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+REPO = ROOT.parents[1]
+EVIDENCE = "docs/reviews/2026-11-02-worker-stage2-pilot.md"
+FILE_SHA = "39f5e141d9651653cbf418682f678fae08406760f68f722fcc1bdd2960a857cf"
 spec = importlib.util.spec_from_file_location("map_coverage", ROOT / "map_coverage.py")
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
@@ -17,7 +20,7 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True).encode()
 
 
-def step(sid="s1", source="stdout sha256 " + "ab" * 32):
+def step(sid="s1", source=EVIDENCE + " " + FILE_SHA):
     return {"id": sid, "command": ["python3", "-m", "unittest"],
             "expected": "exit 0", "measured_source": source}
 
@@ -33,13 +36,13 @@ def receipt_for(map_bytes, ids=("s1",)):
             "steps": [{"id": sid} for sid in ids]}
 
 
-def run(doc=None, ids=None, expected=None, aliases=ALIASES, receipt=None):
+def run(doc=None, ids=None, expected=None, aliases=ALIASES, receipt=None, root=REPO):
     raw = encode(document() if doc is None else doc)
     rec = encode(receipt_for(raw, ids if ids is not None else tuple(
         step["id"] for step in (document() if doc is None else doc)["steps"]
     )) if receipt is None else receipt)
     pin = hashlib.sha256(raw).hexdigest() if expected is None else expected
-    return m.assess_map(raw, rec, pin, aliases)
+    return m.assess_map(raw, rec, pin, aliases, root=root)
 
 
 def body(result):
@@ -59,6 +62,7 @@ class MapCoverageTests(unittest.TestCase):
         self.assertNotIn("CLOSED", parsed["result"])
         self.assertIn("not loop closure", parsed["scope"])
         self.assertEqual(parsed["findings"], [])
+        self.assertEqual(parsed["measured"], [{"id": "s1", "sha256": FILE_SHA}])
 
     def test_empty_steps_rejected(self):
         code, raw = run(document([]), ids=())
@@ -81,10 +85,10 @@ class MapCoverageTests(unittest.TestCase):
         other = "b" * 64
         receipt = receipt_for(raw_doc)
         receipt["map_sha256"] = other
-        code, raw = m.assess_map(raw_doc, encode(receipt), pin, ALIASES)
+        code, raw = m.assess_map(raw_doc, encode(receipt), pin, ALIASES, root=REPO)
         self.assertEqual(code, 1)
         self.assertIn("stale_map_sha", names((code, raw)))
-        code, raw = m.assess_map(raw_doc, encode(receipt_for(raw_doc)), other, ALIASES)
+        code, raw = m.assess_map(raw_doc, encode(receipt_for(raw_doc)), other, ALIASES, root=REPO)
         self.assertEqual(code, 1)
         self.assertIn("stale_map_sha", names((code, raw)))
 
@@ -141,6 +145,18 @@ class MapCoverageTests(unittest.TestCase):
         doc = document([step()])
         doc["status"] = "closed"
         self.assertEqual(run(doc)[0], 5)
+
+    def test_a_prose_measured_source_is_not_the_file(self):
+        code, raw = run(document([step("s1", source="stdout sha256 " + "ab" * 32)]))
+        self.assertEqual(code, 1)
+        self.assertIn("measured_source_not_file", names((code, raw)))
+        self.assertEqual(body((code, raw))["measured"], [])
+        self.assertNotIn("evidence_stage", body((code, raw)))
+
+    def test_a_wrong_file_sha_is_not_the_measurement(self):
+        code, raw = run(document([step("s1", source=EVIDENCE + " " + "ab" * 32)]))
+        self.assertEqual(code, 1)
+        self.assertIn("measured_source_sha_mismatch", names((code, raw)))
 
     def test_missing_measured_source_is_a_finding(self):
         code, raw = run(document([step("s1", source="\u200b")]))

@@ -56,9 +56,11 @@
     {
       "id": "map-coverage",
       "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
-      "expected": "loop-map/v1: empty steps, missing or extra step ids, stale map sha256, and author/alias self-check are exit 1 REGRESSION; null verifier is exit 5; a matching map is exit 0 NO_REGRESSION and not loop closure",
+      "expected": "loop-map/v1: a measured source must be a file whose bytes match; prose or a wrong sha is exit 1; a matching map is exit 0 NO_REGRESSION and not loop closure",
       "tests": [
         "test_matching_map_is_no_regression_and_not_closed",
+        "test_a_prose_measured_source_is_not_the_file",
+        "test_a_wrong_file_sha_is_not_the_measurement",
         "test_empty_steps_rejected",
         "test_missing_and_extra_coverage",
         "test_stale_map_sha",

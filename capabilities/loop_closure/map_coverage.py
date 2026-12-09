@@ -1,23 +1,29 @@
 """Map coverage and author/verifier independence (loop-map/v1).
 
-Pure function: no clock, no network, no filesystem, stdlib only. Exit 0 means
-this call found no map-coverage or independence finding. It does not mean a
-loop is closed, and it does not call the history ratchet.
+No clock and no network. A measured source is a relative path plus the
+SHA256 of that regular file. The file is read and not executed. Step
+commands are not run. Exit 0 means this call found no map-coverage or
+independence finding. It does not mean a loop is closed, and it does not
+call the history ratchet.
 """
 import hashlib
 import importlib.util
 import json
+import os
 import re
+import stat
 import unicodedata
 from pathlib import Path
 
 MAX_BYTES = 1024 * 1024
 HEX = re.compile(r"[0-9a-f]{64}")
+SOURCE = re.compile(r"^(\S+) ([0-9a-f]{64})$")
 STEP_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 SCHEMA = "loop-map-check/v1"
 SCOPE = (
-    "map coverage and independence only; exit 0 is not loop closure, "
-    "not a history ratchet result, and not a stage change"
+    "map coverage and independence; each measured source is a file that was "
+    "read and not executed; exit 0 is not loop closure, not a history ratchet "
+    "result, and not a stage change"
 )
 
 
@@ -103,6 +109,43 @@ def identity(value, table, label):
     return table[key]
 
 
+def observe_file(root, relative):
+    """Return (kind, sha256 or None). Symlinks are not followed. The file is not executed."""
+    if relative.startswith(("/", "\\")) or "\\" in relative:
+        return "not_relative", None
+    parts = relative.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return "not_relative", None
+    current = Path(root)
+    for part in parts[:-1]:
+        current = current / part
+        try:
+            info = current.lstat()
+        except OSError:
+            return "absent", None
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+            return "not_regular", None
+    try:
+        fd = os.open(current / parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return "absent", None
+    except OSError:
+        return "not_regular", None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            return "not_regular", None
+        digest = hashlib.sha256()
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            digest.update(chunk)
+        return "file", digest.hexdigest()
+    finally:
+        os.close(fd)
+
+
 def evidence_text(value):
     """Measured-source text is not an identity. Spaces inside it are allowed.
 
@@ -175,7 +218,7 @@ def parse_receipt(raw):
     return document
 
 
-def assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None):
+def assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None, root=None):
     """Return (exit_code, canonical_json_bytes).
 
     0 NO_REGRESSION, 1 REGRESSION (findings), 5 INPUT_ERROR.
@@ -187,6 +230,7 @@ def assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None):
         if not isinstance(expected_map_sha256, str) or not HEX.fullmatch(expected_map_sha256):
             raise InputError("trusted map sha256 required")
         table = alias_table(aliases)
+        base = Path.cwd() if root is None else Path(root)
         author = identity(document["author"], table, "author")
         verifier = identity(document["verifier"], table, "verifier")
         digest = hashlib.sha256(map_raw).hexdigest()
@@ -205,9 +249,25 @@ def assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None):
                 "finding": "empty_steps",
                 "detail": "map has no steps; a summary status is not evidence",
             })
+        measured = []
         for step in document["steps"]:
-            if not evidence_text(step["measured_source"]):
+            source = step["measured_source"]
+            if not evidence_text(source):
                 findings.append({"finding": "missing_measured_source", "detail": step["id"]})
+                continue
+            match = SOURCE.fullmatch(source)
+            if match is None:
+                findings.append({"finding": "measured_source_not_file", "detail": step["id"]})
+                continue
+            kind, file_digest = observe_file(base, match.group(1))
+            if kind == "file" and file_digest == match.group(2):
+                measured.append({"id": step["id"], "sha256": file_digest})
+            elif kind == "file":
+                findings.append({"finding": "measured_source_sha_mismatch", "detail": step["id"]})
+            elif kind == "absent":
+                findings.append({"finding": "measured_source_absent", "detail": step["id"]})
+            else:
+                findings.append({"finding": "measured_source_not_file", "detail": step["id"]})
         if digest != expected_map_sha256 or receipt["map_sha256"] != digest:
             findings.append({
                 "finding": "stale_map_sha",
@@ -224,6 +284,7 @@ def assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None):
         body = {
             "schema_version": SCHEMA,
             "map_sha256": digest,
+            "measured": measured,
             "findings": findings,
             "result": "NO_REGRESSION" if code == 0 else "REGRESSION",
             "scope": SCOPE,
