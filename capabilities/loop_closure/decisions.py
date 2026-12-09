@@ -7,8 +7,9 @@ is read and not executed. A matching hash is not a
 business PASS. A later pass that cites the same file bytes is the same
 evidence. A pass whose decision or reason says the stage already took
 effect, including an HTML, percent-encoded, base64, or hex spelling, is
-not a new success. The decoded text is not executed and is not written
-into the result. This log is not a credit ledger. Exit 0 is not a stage change.
+not a new success. The same words inside the evidence file are the same
+claim. ``effective_stage=null`` in that file is not. The decoded text is
+not executed and is not written into the result. This log is not a credit ledger. Exit 0 is not a stage change.
 """
 import hashlib
 import importlib.util
@@ -23,8 +24,9 @@ SCOPE = (
     "decision log append shape; each evidence path is read and hashed; "
     "an empty or whitespace-only file is not evidence; "
     "a matching hash is not a business PASS; a later pass on the same file "
-    "bytes is same_evidence; a pass that says the stage already applied is "
-    "decision_claims_applied; credit_ledger stays false; "
+    "bytes is same_evidence; a pass that says the stage already applied, "
+    "in the row or in the evidence file, is decision_claims_applied; "
+    "credit_ledger stays false; "
     "exit 0 is not a stage change"
 )
 
@@ -90,41 +92,48 @@ def rows(raw, label):
 
 
 def observe_file(root, relative):
-    """Return (kind, sha256 or None). Symlinks are not followed. The file is not executed."""
+    """Return (kind, sha256 or None, text or None). The file is not executed."""
     if not isinstance(relative, str) or not relative or relative.startswith(("/", "\\")) or "\\" in relative:
-        return "not_relative", None
+        return "not_relative", None, None
     parts = relative.split("/")
     if any(part in ("", ".", "..") for part in parts):
-        return "not_relative", None
+        return "not_relative", None, None
     current = Path(root)
     for part in parts[:-1]:
         current = current / part
         try:
             info = current.lstat()
         except OSError:
-            return "absent", None
+            return "absent", None, None
         if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
-            return "not_regular", None
+            return "not_regular", None, None
     try:
         fd = os.open(current / parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
-        return "absent", None
+        return "absent", None, None
     except OSError:
-        return "not_regular", None
+        return "not_regular", None, None
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
-            return "not_regular", None
+            return "not_regular", None, None
         digest = hashlib.sha256()
+        chunks = []
         blank = True
         while True:
             chunk = os.read(fd, 65536)
             if not chunk:
                 break
+            chunks.append(chunk)
             if blank and chunk.strip():
                 blank = False
             digest.update(chunk)
-        return ("blank" if blank else "file"), digest.hexdigest()
+        raw = b"".join(chunks)
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            text = None
+        return ("blank" if blank else "file"), digest.hexdigest(), text
     finally:
         os.close(fd)
 
@@ -154,7 +163,7 @@ def assess_decisions(previous_raw, current_raw, root=None):
         seen_pass = {}
         for index, item in enumerate(parsed, 1):
             path, _, digest = item["evidence"].rpartition(" ")
-            kind, actual = observe_file(base, path)
+            kind, actual, text = observe_file(base, path)
             if kind == "blank":
                 finding = "evidence_blank" if actual == digest else "evidence_sha_mismatch"
                 findings.append({"finding": finding, "detail": str(index)})
@@ -174,7 +183,9 @@ def assess_decisions(previous_raw, current_raw, root=None):
             else:
                 findings.append({"finding": "evidence_not_regular", "detail": str(index)})
             if item["result"] == "pass" and (
-                _SOUL.claims_applied(item["decision"]) or _SOUL.claims_applied(item["reason"])
+                _SOUL.claims_applied(item["decision"])
+                or _SOUL.claims_applied(item["reason"])
+                or (text is not None and _SOUL.claims_in_record(text))
             ):
                 findings.append({"finding": "decision_claims_applied", "detail": str(index)})
         code = 0 if not findings else 1

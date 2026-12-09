@@ -95,11 +95,8 @@ def _utf8(raw):
     return text
 
 
-def claims_applied(text):
-    """True when the readback says a stage change already happened.
-
-    Encoded forms are read as text. They are not executed and not returned.
-    """
+def _surfaces(text):
+    """Plain and decoded spellings. Decoded text is not executed or returned."""
     surfaces = []
 
     def add(value):
@@ -119,7 +116,58 @@ def claims_applied(text):
             add(_utf8(bytes.fromhex(match.group(0))))
         except ValueError:
             continue
-    return any(phrase in surface for surface in surfaces for phrase in CLAIMS)
+    return surfaces
+
+
+def claims_applied(text):
+    """True when the readback says a stage change already happened."""
+    return any(phrase in surface for surface in _surfaces(text) for phrase in CLAIMS)
+
+
+_NULL_STAGE = {"null", "none", "false", "not_tested"}
+
+
+def _effective_stage_claimed(surface):
+    token = "effective_stage"
+    start = 0
+    while True:
+        index = surface.find(token, start)
+        if index < 0:
+            return False
+        rest = surface[index + len(token):].lstrip(" \t")
+        if rest[:1] in {":", "：", "="}:
+            rest = rest[1:].lstrip(" \t")
+            value = rest.split("\n", 1)[0]
+            for mark in ("、", "，", ",", "。", ";", "；", "*"):
+                value = value.split(mark, 1)[0]
+            folded = value.strip(" `\"'").casefold()
+            if folded and folded not in _NULL_STAGE and not folded.startswith("未"):
+                return True
+        start = index + len(token)
+
+
+def claims_in_record(text):
+    """True when a cited record's own line says a stage change already happened.
+
+    A sentence that only names the phrase is not that claim.
+    ``effective_stage=null`` is not that claim. Decoded text is not returned.
+    """
+    if not isinstance(text, str):
+        return False
+    phrases = tuple(phrase for phrase in CLAIMS if phrase != "effective_stage")
+    for surface in _surfaces(text):
+        for line in surface.splitlines():
+            stripped = line.strip().strip("`*")
+            if stripped in phrases:
+                return True
+            if "：" in stripped or ":" in stripped:
+                label, _, value = stripped.partition("：" if "：" in stripped else ":")
+                value = value.strip().strip("`*")
+                if value in phrases and not label.endswith(("未", "没有", "不")):
+                    return True
+        if _effective_stage_claimed(surface):
+            return True
+    return False
 
 
 def field_present(text, label):

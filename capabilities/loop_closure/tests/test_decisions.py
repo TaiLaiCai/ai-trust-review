@@ -111,6 +111,46 @@ class DecisionLogTest(unittest.TestCase):
         self.assertEqual(loaded["findings"], [])
         self.assertFalse(loaded["credit_ledger"])
 
+    def test_a_pass_whose_evidence_says_applied_is_not_a_new_success(self):
+        import base64
+        blob = base64.b64encode("已生效".encode()).decode("ascii")
+        samples = {
+            "claim.txt": ("结果：已生效\n", True),
+            "encoded.txt": (blob + "\n", True),
+            "null.txt": ("evidence_stage=null、effective_stage=null。\n", False),
+            "pending.txt": ("建议先核对。配置尚未生效。\n", False),
+        }
+        for name, (body, applied) in samples.items():
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                path = root / name
+                path.write_text(body, encoding="utf-8")
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                code, loaded = parsed(
+                    b"", row("pass", evidence=f"{name} {digest}").encode(), root=root,
+                )
+                dumped = json.dumps(loaded, ensure_ascii=False)
+                if applied:
+                    self.assertEqual(code, 1, name)
+                    self.assertIn({"finding": "decision_claims_applied", "detail": "1"}, loaded["findings"])
+                else:
+                    self.assertEqual(code, 0, name)
+                    self.assertEqual(loaded["findings"], [])
+                self.assertNotIn("已生效", dumped)
+                self.assertNotIn(blob, dumped)
+                self.assertFalse(loaded["credit_ledger"])
+                self.assertNotIn("evidence_stage", loaded)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "fail.txt"
+            path.write_text("已生效\n", encoding="utf-8")
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            code, loaded = parsed(
+                b"", row("fail", evidence=f"fail.txt {digest}").encode(), root=root,
+            )
+        self.assertEqual(code, 0)
+        self.assertEqual(loaded["findings"], [])
+
     def test_pass_result_is_not_a_stage(self):
         code, loaded = parsed(b"", row("pass").encode())
         self.assertEqual(code, 0)
