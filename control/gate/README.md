@@ -9,7 +9,7 @@ Issue #2 中 C2（门控规则）与 C5（审计重放）的最小纯函数实�
 **事件** `gate-event/v1`，每行一个 JSON 对象，字段固定，未知顶层字段拒绝：
 - 公共：`seq`（从 1 连续）、`prev_sha256`（上一行原始字节的 SHA256，首行 64 个 0）、`ts`（`YYYY-MM-DDTHH:MM:SSZ`，不得倒退）、`ledger_kind`、`event_id`、`kind`、`bot_id`、`capability_scope`、`auth`。
 - `auth` 只能是 null 或 `{adapter, sender, evidence_ref}`，且仅当 `adapter` 在配置的 `trusted_adapters` 中、`evidence_ref` 非空时才视为已认证。可选 `body` 存放任意不受信正文，门控**从不读取**，其中的 `author_role`、`approved_by` 没有任何效力。
-- `result`：task_id、task_revision、producer/verification_message_id、producer、versions、`status`（FINAL/HOLD）、outer_verdict、receipt_verdict、六维 checks（true/false/null）、real_business_run、artifact_manifest_sha256、independent_rerun_ref、criteria_sha256（派单前验收条件的 SHA256，或 null）、commit_sha 与 ci_head_sha（都空，或同为 40 位小写十六进制且相等）。可选 `activity`。拒绝题、技能安装、身份自报、单测全绿、总参谋“全部通过”、哈希命令、格式 lint、配置核对、工具自测（`refusal`、`skill_install`、`identity_self_report`、`unit_tests_green`、`chief_all_pass`、`hash_command`、`format_lint`、`config_check`、`tool_self_test`）不计入。`real_business_run` 为 true 时必须带有不在这份名单里的 `activity`。
+- `result`：task_id、task_revision、producer/verification_message_id、producer、versions、`status`（FINAL/HOLD）、outer_verdict、receipt_verdict、六维 checks（true/false/null）、real_business_run、artifact_manifest_sha256、independent_rerun_ref、criteria_sha256（派单前验收条件的 SHA256，或 null）、commit_sha 与 ci_head_sha（都空，或同为 40 位小写十六进制且相等）。可选 `activity`。可选 `hold_deadline`（只在 HOLD 上，`YYYY-MM-DDTHH:MM:SSZ`）。拒绝题、技能安装、身份自报、单测全绿、总参谋“全部通过”、哈希命令、格式 lint、配置核对、工具自测（`refusal`、`skill_install`、`identity_self_report`、`unit_tests_green`、`chief_all_pass`、`hash_command`、`format_lint`、`config_check`、`tool_self_test`）不计入。`real_business_run` 为 true 时必须带有不在这份名单里的 `activity`。
 - `control`：action（version_change/freeze/unfreeze/map_change/map_restored/stale_challenge_recorded/withdraw_promotion）、versions、reason、approval_ref。
 
 **输出** `gate-state/v1`：规范化 JSON（键排序、紧凑、UTF-8、末尾换行），含各单元 streak、窗口、冻结状态、已计 task、已计清单 SHA、已计复跑引用、`evidence_stage_candidate`（null 或 2）、恒为 null 的 `effective_stage`，以及逐事件 decisions（effect、reason、streak 前后）。
@@ -22,6 +22,7 @@ Issue #2 中 C2（门控规则）与 C5（审计重放）的最小纯函数实�
 | 单元未登记 | REJECTED | 不变 |
 | HOLD，且该 Bot 已有在途单，或全团队已有两单 | INFLIGHT_EXCEEDED | 不变 |
 | HOLD | NOOP_HOLD（不消费消息 ID） | 不变 |
+| HOLD 带了 `hold_deadline`，而本事件或之后任一事件的 `ts` 到达该时刻 | HOLD_EXPIRED | 清零。该单最终化为 BLOCKED，退出在途；不追加事件，HOLD 不是第六种 verdict。之后同一 task 的 PASS 记 REJECTED，不再计入。未给 deadline 的 HOLD 不自动过期 |
 | producer/verification 消息已消费 | NOOP_REPLAY | 不变 |
 | 版本与单元当前版本不符 | REJECTED | 不变 |
 | CONFLICT、内外 verdict 不一致、PASS 但有检查为 false | CONFLICT_FROZEN | 保留，冻结 |

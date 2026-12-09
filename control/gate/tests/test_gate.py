@@ -331,6 +331,62 @@ class StreakRules(unittest.TestCase):
         self.assertEqual(state["units"]["bot.third::status-summary"]["inflight_task_ids"], [])
         self.assertIsNone(state["units"]["bot.worker::status-summary"]["effective_stage"])
 
+    def test_hold_before_its_deadline_stays_open(self):
+        log = Log()
+        log.result("t1")
+        self._hold(log, "t2", hold_deadline="2026-11-02T00:00:05Z")
+        log.result("t3")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "NOOP_HOLD", "COUNTED"])
+        self.assertEqual(u["inflight_task_ids"], ["t2"])
+        self.assertEqual(u["streak"], 2)
+        self.assertIsNone(u["effective_stage"])
+
+    def test_predeclared_deadline_finalizes_hold_as_blocked(self):
+        log = Log()
+        log.result("t1")
+        self._hold(log, "t2", hold_deadline="2026-11-02T00:00:03Z")
+        log.result("t3")
+        u, effects, state = unit(log)
+        self.assertEqual(effects, ["COUNTED", "NOOP_HOLD", "HOLD_EXPIRED", "COUNTED"])
+        expired = state["decisions"][2]
+        self.assertEqual(expired["streak_before"], 1)
+        self.assertEqual(expired["streak_after"], 0)
+        self.assertIn("finalized BLOCKED", expired["reason"])
+        self.assertEqual(u["inflight_task_ids"], [])
+        self.assertEqual(u["streak"], 1)
+        self.assertEqual(u["window"], [{"task_id": "t3", "real_business_run": False}])
+        self.assertIsNone(u["effective_stage"])
+        self.assertNotIn("evidence_stage", u)
+        self.assertNotIn("HOLD", gate.VERDICTS)
+
+    def test_pass_after_the_deadline_does_not_replace_blocked(self):
+        log = Log()
+        log.result("t1")
+        self._hold(log, "t2", hold_deadline="2026-11-02T00:00:03Z")
+        log.result("t2")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "NOOP_HOLD", "HOLD_EXPIRED", "REJECTED"])
+        self.assertEqual(u["streak"], 0)
+        self.assertEqual(u["inflight_task_ids"], [])
+        self.assertIsNone(u["evidence_stage_candidate"])
+
+    def test_hold_already_past_its_deadline_does_not_occupy_a_slot(self):
+        log = Log()
+        log.result("t1")
+        self._hold(log, "t2", hold_deadline="2026-11-02T00:00:02Z")
+        self._hold(log, "t3", hold_deadline="2026-11-02T00:01:00Z")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "HOLD_EXPIRED", "NOOP_HOLD"])
+        self.assertEqual(u["inflight_task_ids"], ["t3"])
+        self.assertEqual(u["streak"], 0)
+
+    def test_deadline_on_a_final_result_is_rejected(self):
+        log = Log()
+        log.result("t1", hold_deadline="2026-11-02T00:01:00Z")
+        with self.assertRaises(gate.InputError):
+            unit(log)
+
     def test_hold_neither_adds_nor_subtracts_and_keeps_message_available(self):
         log = Log()
         log.result("t1")

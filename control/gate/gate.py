@@ -33,7 +33,7 @@ RESULT_FIELDS = {"task_id", "task_revision", "producer_message_id",
                  "artifact_manifest_sha256", "independent_rerun_ref", "criteria_sha256",
                  "commit_sha", "ci_head_sha"}
 CONTROL_FIELDS = {"action", "versions", "reason", "approval_ref"}
-OPTIONAL = {"body", "activity", "disposition", "correction_ref"}
+OPTIONAL = {"body", "activity", "disposition", "correction_ref", "hold_deadline"}
 DISPOSITIONS = (None, "confirmed_fabrication", "hash_collection_failure")
 NOT_BUSINESS = frozenset({
     "refusal", "skill_install", "identity_self_report", "unit_tests_green",
@@ -194,6 +194,16 @@ def _check_event(ev, cfg):
             raise InputError("activity must be absent or a non-empty string")
         if ev.get("disposition", None) not in DISPOSITIONS:
             raise InputError("disposition must be null, confirmed_fabrication, or hash_collection_failure")
+        deadline = ev.get("hold_deadline", None)
+        if deadline is not None:
+            if ev["status"] != "HOLD":
+                raise InputError("hold_deadline is only valid on HOLD")
+            if not isinstance(deadline, str) or not TS.fullmatch(deadline):
+                raise InputError("hold_deadline must be YYYY-MM-DDTHH:MM:SSZ")
+            try:
+                datetime.strptime(deadline, "%Y-%m-%dT%H:%M:%SZ")
+            except ValueError:
+                raise InputError("hold_deadline is not a calendar time") from None
         correction = ev.get("correction_ref", None)
         if correction is not None:
             _str(correction, "correction_ref")
@@ -263,11 +273,13 @@ def fold(cfg, events):
                  "criteria_by_task": {}, "inflight_task_ids": [],
                  "g2_floor": None, "correction_required": False, "correction_ref": None,
                  "revalidation_required": False, "version_downgrade": None,
-                 "challenge_downgrade": None}
+                 "challenge_downgrade": None, "hold_deadline_by_task": {},
+                 "expired_task_ids": []}
              for k, u in cfg["units"].items()}
     consumed_events, consumed_messages, decisions = set(), set(), []
     for ev in events:
         _check_event(ev, cfg)
+        _expire_holds(units, ev, decisions)
         key = unit_key(ev["bot_id"], ev["capability_scope"])
         st = units.get(key)
         before = st["streak"] if st else None
@@ -296,11 +308,16 @@ def fold(cfg, events):
         inflight = st["inflight_task_ids"]
         if ev["task_id"] in inflight:
             inflight.remove(ev["task_id"])
+        st["hold_deadline_by_task"].pop(ev["task_id"], None)
         messages = {ev["producer_message_id"], ev["verification_message_id"]}
         if messages & consumed_messages:
             record("NOOP_REPLAY", "message already consumed")
             continue
         consumed_messages |= messages
+        if ev["task_id"] in st["expired_task_ids"]:
+            record("REJECTED", "task already finalized BLOCKED at its predeclared deadline")
+            _settle_revalidation(st, ev, decisions)
+            continue
         _apply_result(cfg, cfg["units"][key], st, ev, record)
         _settle_revalidation(st, ev, decisions)
     return units, consumed_events, consumed_messages, decisions
@@ -326,9 +343,42 @@ def _settle_revalidation(st, ev, decisions):
         st["version_downgrade"] = 1
 
 
+def _expire_holds(units, ev, decisions):
+    """A predeclared deadline finalizes the open task as BLOCKED.
+
+    The log is the clock. No wall clock is read and no event is appended.
+    HOLD stays a workflow state, not a sixth verdict.
+    """
+    for key, st in units.items():
+        due = [task for task, deadline in st["hold_deadline_by_task"].items() if deadline <= ev["ts"]]
+        for task in due:
+            del st["hold_deadline_by_task"][task]
+            if task in st["inflight_task_ids"]:
+                st["inflight_task_ids"].remove(task)
+            if task not in st["expired_task_ids"]:
+                st["expired_task_ids"].append(task)
+            before = st["streak"]
+            st["streak"], st["window"] = 0, []
+            decisions.append({
+                "seq": ev["seq"], "event_id": ev["event_id"], "unit": key,
+                "effect": "HOLD_EXPIRED",
+                "reason": f"task {task} reached its predeclared deadline and is finalized BLOCKED; no event appended",
+                "streak_before": before, "streak_after": 0,
+            })
+
+
 def _hold(units, st, ev, record):
     """One open task per bot, two across the team. Stage 1 work shape."""
     task = ev["task_id"]
+    if task in st["expired_task_ids"]:
+        record("REJECTED", "task already finalized BLOCKED at its predeclared deadline")
+        return
+    deadline = ev.get("hold_deadline")
+    if deadline is not None and deadline <= ev["ts"]:
+        st["expired_task_ids"].append(task)
+        _reset(st, record, "HOLD_EXPIRED",
+               f"task {task} reached its predeclared deadline and is finalized BLOCKED; no event appended")
+        return
     open_ids = st["inflight_task_ids"]
     if task in open_ids:
         record("NOOP_HOLD", "task already in flight; no add, no subtract")
@@ -341,6 +391,8 @@ def _hold(units, st, ev, record):
         record("INFLIGHT_EXCEEDED", "the team already has two in-flight tasks")
         return
     open_ids.append(task)
+    if deadline is not None:
+        st["hold_deadline_by_task"][task] = deadline
     record("NOOP_HOLD", "pending workflow state; no add, no subtract")
 
 
