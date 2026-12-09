@@ -1,0 +1,51 @@
+import importlib.util
+import json
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("business", ROOT / "business.py")
+business = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(business)
+check_spec = importlib.util.spec_from_file_location("check", ROOT / "check.py")
+check = importlib.util.module_from_spec(check_spec)
+check_spec.loader.exec_module(check)
+
+CARD = (ROOT / "fixtures" / "r2-card-a.txt").read_text(encoding="utf-8")
+ALIASES = check.load_aliases((ROOT / "fixtures" / "aliases.json").read_text(encoding="utf-8"))
+
+
+class BusinessHandoffTests(unittest.TestCase):
+    def test_real_r2_card_is_still_addressed_but_missing_confirmation(self):
+        code, out = check.check(CARD, "市场情报", ALIASES)
+        self.assertEqual((code, out["verdict"]), (0, "ACCEPT"))
+        code, report = business.assess(CARD)
+        self.assertEqual(code, 1)
+        self.assertEqual(report["missing"], ["待确认"])
+        self.assertFalse(report["labels_complete"])
+        self.assertEqual(report["s1_05"], "NOT_TESTED")
+        self.assertFalse(report["executed"])
+        self.assertNotIn("evidence_stage", report)
+        self.assertNotIn("effective_stage", report)
+        self.assertNotIn("ai-trust-review", json.dumps(report))
+
+    def test_all_eight_labels_do_not_become_a_supervised_task(self):
+        text = CARD.replace("交付：", "待确认：范围待发件人确认。 交付：")
+        code, report = business.assess(text)
+        self.assertEqual(code, 0, report)
+        self.assertTrue(report["labels_complete"])
+        self.assertEqual(report["missing"], [])
+        self.assertEqual(report["s1_05"], "NOT_TESTED")
+        self.assertNotIn("evidence_stage", report)
+
+    def test_card_text_is_not_executed(self):
+        marker = ROOT / "fixtures" / "should-not-appear"
+        text = f"From：甲 To：乙 目标：a 输入：$(touch {marker}) 约束：c 验收标准：d 交付：e 待确认：f"
+        code, report = business.assess(text)
+        self.assertEqual(code, 0, report)
+        self.assertFalse(marker.exists())
+        self.assertNotIn(str(marker), json.dumps(report))
+
+
+if __name__ == "__main__":
+    unittest.main()
