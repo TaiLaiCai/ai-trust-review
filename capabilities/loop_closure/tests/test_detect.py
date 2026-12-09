@@ -56,9 +56,12 @@ def findings(res):
 class DetectTests(unittest.TestCase):
     def test_closed_verified(self):
         code, raw = run(report([step()]))
-        self.assertEqual((code, json.loads(raw)["result"]), (0, "CLOSED_VERIFIED"))
-        self.assertEqual(json.loads(raw)["status_ignored"], "closed")
-        self.assertIs(json.loads(raw)["command_executed"], False)
+        parsed = json.loads(raw)
+        self.assertEqual(code, 1)
+        self.assertEqual(parsed["result"], "NOT_CLOSED")
+        self.assertEqual(parsed["status_ignored"], "closed")
+        self.assertIs(parsed["command_executed"], False)
+        self.assertIn("output_not_observed", findings((code, raw)))
 
     def test_empty_steps_rejected_even_when_status_closed(self):
         code, raw = run(report([]))
@@ -153,7 +156,10 @@ class DetectTests(unittest.TestCase):
         self.assertEqual(d.normalize_name("ad\u3000min"), d.normalize_name("ad min"))
         rep = report([step()], verifier="ad\u3000min")
         rep["producer"] = "admin"
-        self.assertEqual(run(rep)[0], 0)
+        code, raw = run(rep)
+        self.assertEqual(code, 1)
+        self.assertIn("output_not_observed", findings((code, raw)))
+        self.assertNotIn("verifier_not_independent", findings((code, raw)))
         rep["producer"] = "ad min"
         code, raw = run(rep)
         self.assertEqual(code, 1)
@@ -176,8 +182,10 @@ class DetectTests(unittest.TestCase):
     def test_distinct_names_still_pass_after_normalization(self):
         rep = report([step()], verifier="验收方\u200b")
         rep["producer"] = "生产方"
-        code, _ = run(rep)
-        self.assertEqual(code, 0)
+        code, raw = run(rep)
+        self.assertEqual(code, 1)
+        self.assertIn("output_not_observed", findings((code, raw)))
+        self.assertNotIn("verifier_not_independent", findings((code, raw)))
 
     def test_stale_head_sha(self):
         code, raw = run(report([step()]), expected=OTHER_HEAD)
@@ -195,8 +203,10 @@ class DetectTests(unittest.TestCase):
         self.assertIn("history_deleted", got)
 
     def test_history_kept_when_loop_present(self):
-        code, _ = run(report([step()], loops=("L1",)), previous=("L1",))
-        self.assertEqual(code, 0)
+        code, raw = run(report([step()], loops=("L1",)), previous=("L1",))
+        self.assertEqual(code, 1)
+        self.assertNotIn("history_deleted", findings((code, raw)))
+        self.assertIn("output_not_observed", findings((code, raw)))
 
     def test_line_misquote(self):
         code, raw = run(report([step(excerpt="hello world")]))

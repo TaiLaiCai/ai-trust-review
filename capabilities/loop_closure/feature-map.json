@@ -6,7 +6,7 @@
     {
       "id": "closure-happy-path",
       "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
-      "expected": "complete step evidence with matching head, digest, citation and independent verifier yields exit 0 CLOSED_VERIFIED; status field echoed as status_ignored only",
+      "expected": "caller output bytes do not yield CLOSED_VERIFIED; a matching citation still leaves output_not_observed and exit 1; status is echoed as status_ignored only",
       "tests": [
         "test_closed_verified",
         "test_caller_file_bytes_are_not_the_cited_file",

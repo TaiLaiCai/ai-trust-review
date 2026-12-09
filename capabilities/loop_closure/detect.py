@@ -226,6 +226,10 @@ def assess(report_raw, root, outputs, expected_head_sha, previous_loop_ids):
                 findings.append({"finding": "missing_output", "detail": f"no output bytes for {sid}"})
             elif hashlib.sha256(raw).hexdigest() != step["output_sha256"]:
                 findings.append({"finding": "output_digest_mismatch", "detail": sid})
+            findings.append({
+                "finding": "output_not_observed",
+                "detail": f"{sid} output bytes were not produced by running the command",
+            })
             for cite in step["citations"]:
                 path, line, excerpt = cite["path"], cite["line"], cite["excerpt"]
                 blob = read_cited(root, path)

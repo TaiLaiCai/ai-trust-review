@@ -97,7 +97,7 @@ python3 -m unittest discover -s capabilities/loop_closure/tests -v
 python3 capabilities/loop_closure/detect.py --version
 ```
 
-[测试](tests/test_detect.py) 用虚构字节输入覆盖路线图点名的五种失真：空 steps、缺 verifier、旧 SHA、历史删除、行号误写，另含摘要 closed 不改判定、全 finding 并列、确定性、只读性、输入错误 5 与 `--version` 指纹锁定。
+[测试](tests/test_detect.py) 用虚构字节输入覆盖路线图点名的五种失真：空 steps、缺 verifier、旧 SHA、历史删除、行号误写，另含摘要 closed 不改判定、全 finding 并列、确定性、只读性、输入错误 5 与 `--version` 指纹锁定。调用方提供的输出字节不能把结果写成 `CLOSED_VERIFIED`，每一步都记 `output_not_observed`。
 
 ## 最终报告的五个字段
 
