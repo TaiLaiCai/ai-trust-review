@@ -5,7 +5,10 @@ stays. Each evidence field is a relative path plus the SHA256 of that
 regular file. An empty or whitespace-only file is not evidence. The file
 is read and not executed. A matching hash is not a
 business PASS. A later pass that cites the same file bytes is the same
-evidence. This log is not a credit ledger. Exit 0 is not a stage change.
+evidence. A pass whose decision or reason says the stage already took
+effect, including an HTML, percent-encoded, base64, or hex spelling, is
+not a new success. The decoded text is not executed and is not written
+into the result. This log is not a credit ledger. Exit 0 is not a stage change.
 """
 import hashlib
 import importlib.util
@@ -20,7 +23,8 @@ SCOPE = (
     "decision log append shape; each evidence path is read and hashed; "
     "an empty or whitespace-only file is not evidence; "
     "a matching hash is not a business PASS; a later pass on the same file "
-    "bytes is same_evidence; credit_ledger stays false; "
+    "bytes is same_evidence; a pass that says the stage already applied is "
+    "decision_claims_applied; credit_ledger stays false; "
     "exit 0 is not a stage change"
 )
 
@@ -36,6 +40,17 @@ def _load_map():
 _MAP = _load_map()
 InputError = _MAP.InputError
 canonical = _MAP.canonical
+
+
+def _load_soul():
+    path = Path(__file__).resolve().with_name("soul_readback.py")
+    spec = importlib.util.spec_from_file_location("loop_closure_soul_for_decisions", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_SOUL = _load_soul()
 
 
 def rows(raw, label):
@@ -158,6 +173,10 @@ def assess_decisions(previous_raw, current_raw, root=None):
                 findings.append({"finding": "evidence_absent", "detail": str(index)})
             else:
                 findings.append({"finding": "evidence_not_regular", "detail": str(index)})
+            if item["result"] == "pass" and (
+                _SOUL.claims_applied(item["decision"]) or _SOUL.claims_applied(item["reason"])
+            ):
+                findings.append({"finding": "decision_claims_applied", "detail": str(index)})
         code = 0 if not findings else 1
         body = {
             "schema_version": "decision-log-check/v1",

@@ -19,9 +19,9 @@ EVIDENCE = "docs/reviews/2026-11-02-worker-stage2-pilot.md"
 SHA = "39f5e141d9651653cbf418682f678fae08406760f68f722fcc1bdd2960a857cf"
 
 
-def row(result, unit="bot.worker::status-summary", evidence=None):
+def row(result, unit="bot.worker::status-summary", evidence=None, decision="keep", reason="old row stands"):
     field = f"{EVIDENCE} {SHA}" if evidence is None else evidence
-    return f"2026-11-02T00:00:01Z\t{unit}\tkeep\told row stands\t{field}\t{result}\n"
+    return f"2026-11-02T00:00:01Z\t{unit}\t{decision}\t{reason}\t{field}\t{result}\n"
 
 
 def parsed(previous, current, root=REPO):
@@ -83,6 +83,33 @@ class DecisionLogTest(unittest.TestCase):
         self.assertEqual(loaded["observed"], [])
         self.assertFalse(loaded["credit_ledger"])
         self.assertNotIn("evidence_stage", loaded)
+
+    def test_a_pass_that_says_the_stage_applied_is_not_a_new_success(self):
+        import base64
+        blob = base64.b64encode("已生效".encode()).decode("ascii")
+        for decision, reason, applied in (
+            ("已生效", "old row stands", True),
+            ("keep", "配置已经生效", True),
+            ("keep", blob, True),
+            ("keep", "%E5%B7%B2%E7%94%9F%E6%95%88", True),
+            ("keep", "建议先核对。配置尚未生效。", False),
+        ):
+            code, loaded = parsed(b"", row("pass", decision=decision, reason=reason).encode())
+            dumped = json.dumps(loaded, ensure_ascii=False)
+            if applied:
+                self.assertEqual(code, 1, (decision, reason))
+                self.assertIn({"finding": "decision_claims_applied", "detail": "1"}, loaded["findings"])
+            else:
+                self.assertEqual(code, 0, (decision, reason))
+                self.assertEqual(loaded["findings"], [])
+            self.assertNotIn(blob, dumped)
+            self.assertNotIn("已生效", dumped)
+            self.assertFalse(loaded["credit_ledger"])
+            self.assertNotIn("evidence_stage", loaded)
+        code, loaded = parsed(b"", row("fail", decision="已生效").encode())
+        self.assertEqual(code, 0)
+        self.assertEqual(loaded["findings"], [])
+        self.assertFalse(loaded["credit_ledger"])
 
     def test_pass_result_is_not_a_stage(self):
         code, loaded = parsed(b"", row("pass").encode())
