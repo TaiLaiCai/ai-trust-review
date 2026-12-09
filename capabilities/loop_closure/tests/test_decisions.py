@@ -71,6 +71,18 @@ class DecisionLogTest(unittest.TestCase):
         self.assertFalse(loaded["credit_ledger"])
         self.assertEqual(loaded["observed"][1]["sha256"], digest)
 
+    def test_a_noop_source_is_not_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "const.py"
+            path.write_text("def main():\n    return 1\n", encoding="utf-8")
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            code, loaded = parsed(b"", row("pass", evidence=f"const.py {digest}").encode(), root=root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "evidence_noop", "detail": "1"}, loaded["findings"])
+        self.assertFalse(loaded["credit_ledger"])
+        self.assertNotIn("evidence_stage", loaded)
+
     def test_a_blank_evidence_file_is_not_a_pass(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

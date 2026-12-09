@@ -55,6 +55,18 @@ def _load_status():
 
 
 _STATUS = _load_status()
+_DIM = None
+
+
+def _dimensions():
+    global _DIM
+    if _DIM is None:
+        path = Path(__file__).resolve().parents[1] / "loop_closure" / "business_dimensions.py"
+        spec = importlib.util.spec_from_file_location("dimensions_for_handoff", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _DIM = module
+    return _DIM
 
 
 def observe(root, relative):
@@ -140,6 +152,11 @@ def assess(text, root=None):
                 artifact = None
                 break
             if kind == "file" and digest == match.group(2):
+                again, raw = _STATUS.read_regular(base, match.group(1))
+                if again == "file" and _dimensions().file_is_noop(match.group(1), raw):
+                    finding = "delivery_noop"
+                    artifact = None
+                    break
                 artifact = digest
                 continue
             finding = "delivery_sha_mismatch" if kind == "file" else (

@@ -77,6 +77,24 @@ class BusinessHandoffTests(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertEqual(report["finding"], "delivery_not_file")
 
+    def test_a_noop_source_is_not_a_delivery(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            artifact = root / "const.py"
+            artifact.write_text("def main():\n    return 1\n", encoding="utf-8")
+            digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+            text = (
+                "From：甲 To：乙 目标：a 输入：b 约束：c 验收标准：d "
+                f"交付：const.py {digest} 待确认：f"
+            )
+            code, report = business.assess(text, root=root)
+            self.assertEqual(code, 1)
+            self.assertEqual(report["finding"], "delivery_noop")
+            self.assertIsNone(report["artifact_sha256"])
+            self.assertEqual(report["s1_05"], "NOT_TESTED")
+            self.assertFalse(report["executed"])
+            self.assertNotIn("evidence_stage", report)
+
     def test_a_blank_delivery_file_is_not_a_product(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

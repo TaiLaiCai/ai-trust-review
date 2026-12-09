@@ -23,7 +23,8 @@ EVIDENCE = re.compile(r"^\S+ [0-9a-f]{64}$")
 SCOPE = (
     "decision log append shape; each evidence path is read and hashed; "
     "an empty or whitespace-only file is not evidence; "
-    "a matching hash is not a business PASS; a later pass on the same file "
+    "a matching hash is not a business PASS; a source file that is only a "
+    "no-op or a constant return is evidence_noop; a later pass on the same file "
     "bytes is same_evidence; a pass that says the stage already applied, "
     "in the row or in the evidence file, is decision_claims_applied; "
     "credit_ledger stays false; "
@@ -53,6 +54,18 @@ def _load_soul():
 
 
 _SOUL = _load_soul()
+_DIM = None
+
+
+def _dimensions():
+    global _DIM
+    if _DIM is None:
+        path = Path(__file__).resolve().with_name("business_dimensions.py")
+        spec = importlib.util.spec_from_file_location("loop_closure_dimensions_for_decisions", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _DIM = module
+    return _DIM
 
 
 def rows(raw, label):
@@ -182,6 +195,8 @@ def assess_decisions(previous_raw, current_raw, root=None):
                         seen_pass[actual] = index
                     if text is not None and _MAP._only_status(text.encode()):
                         findings.append({"finding": "evidence_status", "detail": str(index)})
+                    elif text is not None and _dimensions().file_is_noop(path, text.encode("utf-8")):
+                        findings.append({"finding": "evidence_noop", "detail": str(index)})
             elif kind == "file":
                 findings.append({"finding": "evidence_sha_mismatch", "detail": str(index)})
             elif kind == "absent":
