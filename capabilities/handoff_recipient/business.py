@@ -5,7 +5,8 @@ handoff_recipient v1.3 still accepts a card that has To and the five work
 fields. A qualified business handoff also needs From and 待确认. 交付 must
 be ``relative-path sha256`` and match a regular file that this function
 reads. Prose in that field is not an artifact. An empty or whitespace-only
-file is not an artifact either. The same words hidden by invisible
+file is not an artifact either. A file that is only a status word is
+not an artifact either. The same words hidden by invisible
 characters, HTML character references, percent-encoding, base64, or hex are
 still those words. So are 已执行, 已完成, 按看板, and the forwarding
 phrases. The decoded text is not executed and is not written into
@@ -18,6 +19,7 @@ is ambiguous; 5 the text cannot be read.
 """
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -42,6 +44,17 @@ CLAIMED = (
 
 class InputError(ValueError):
     """The handoff text cannot be read. Exit 5."""
+
+
+def _load_status():
+    path = Path(__file__).resolve().parents[1] / "loop_closure" / "map_coverage.py"
+    spec = importlib.util.spec_from_file_location("map_coverage_for_handoff", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_STATUS = _load_status()
 
 
 def observe(root, relative):
@@ -71,15 +84,21 @@ def observe(root, relative):
         if not stat.S_ISREG(info.st_mode):
             return "not_regular", None
         digest = hashlib.sha256()
+        chunks = []
         blank = True
         while True:
             chunk = os.read(fd, 65536)
             if not chunk:
                 break
+            chunks.append(chunk)
             if blank and chunk.strip():
                 blank = False
             digest.update(chunk)
-        return ("blank" if blank else "file"), digest.hexdigest()
+        if blank:
+            return "blank", digest.hexdigest()
+        if _STATUS._only_status(b"".join(chunks)):
+            return "status", digest.hexdigest()
+        return "file", digest.hexdigest()
     finally:
         os.close(fd)
 
@@ -113,6 +132,10 @@ def assess(text, root=None):
             kind, digest = observe(base, match.group(1))
             if kind == "blank":
                 finding = "delivery_blank" if digest == match.group(2) else "delivery_sha_mismatch"
+                artifact = None
+                break
+            if kind == "status":
+                finding = "delivery_status" if digest == match.group(2) else "delivery_sha_mismatch"
                 artifact = None
                 break
             if kind == "file" and digest == match.group(2):

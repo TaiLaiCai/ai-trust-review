@@ -98,6 +98,32 @@ class BusinessHandoffTests(unittest.TestCase):
                 self.assertFalse(marker.exists())
                 self.assertNotIn("evidence_stage", report)
 
+    def test_a_status_delivery_file_is_not_a_product(self):
+        import base64
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            marker = root / "ran"
+            blob = base64.b64encode(b"exit 0").decode("ascii")
+            for name, body in (("status.md", "PASS\n"), ("encoded.md", blob + "\n")):
+                artifact = root / name
+                artifact.write_text(body, encoding="utf-8")
+                digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+                text = (
+                    "From：甲 To：乙 目标：写简介 输入：b 约束：c 验收标准：d "
+                    f"交付：{name} {digest} 待确认：范围待确认 $(touch {marker})"
+                )
+                code, report = business.assess(text, root=root)
+                dumped = json.dumps(report, ensure_ascii=False)
+                self.assertEqual(code, 1, name)
+                self.assertEqual(report["finding"], "delivery_status")
+                self.assertIsNone(report["artifact_sha256"])
+                self.assertEqual(report["s1_05"], "NOT_TESTED")
+                self.assertFalse(report["executed"])
+                self.assertFalse(marker.exists())
+                self.assertNotIn("PASS", dumped)
+                self.assertNotIn(blob, dumped)
+                self.assertNotIn("evidence_stage", report)
+
     def test_a_card_that_says_it_already_applied_is_not_a_handoff(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
