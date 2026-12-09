@@ -2,7 +2,8 @@
 
 No clock and no network. A measured source is a relative path plus the
 SHA256 of that regular file. The file is read and not executed. Step
-commands are not run. Exit 0 means this call found no map-coverage or
+commands are not run. The same measured bytes are not another step.
+Exit 0 means this call found no map-coverage or
 independence finding. It does not mean a loop is closed, and it does not
 call the history ratchet.
 """
@@ -22,7 +23,8 @@ STEP_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 SCHEMA = "loop-map-check/v1"
 SCOPE = (
     "map coverage and independence; each measured source is a file that was "
-    "read and not executed; exit 0 is not loop closure, not a history ratchet "
+    "read and not executed; the same measured bytes are not another step; "
+    "exit 0 is not loop closure, not a history ratchet "
     "result, and not a stage change"
 )
 
@@ -166,6 +168,17 @@ def record_measured(base, step_id, source, findings, measured):
         findings.append({"finding": "measured_source_not_file", "detail": step_id})
 
 
+def note_same_measured(measured, findings):
+    """A later step that read the same bytes is not a second measurement."""
+    seen = {}
+    for item in measured:
+        previous = seen.get(item["sha256"])
+        if previous is not None:
+            findings.append({"finding": "same_measured", "detail": item["id"]})
+        else:
+            seen[item["sha256"]] = item["id"]
+
+
 def evidence_text(value):
     """Measured-source text is not an identity. Spaces inside it are allowed.
 
@@ -283,6 +296,7 @@ def assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None, root=Non
             findings.append({"finding": "coverage_missing", "detail": step_id})
         for step_id in sorted(receipt_ids - map_ids):
             findings.append({"finding": "coverage_extra", "detail": step_id})
+        note_same_measured(measured, findings)
         findings.sort(key=lambda item: (item["finding"], item["detail"]))
         code = 0 if not findings else 1
         body = {
@@ -301,7 +315,8 @@ def assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None, root=Non
 CAPABILITY_SCOPE = (
     "capability feature-map coverage; a measured source is a file that was read "
     "and not executed; a reproduced verification head must be a commit object; "
-    "a NOT_TESTED verifier stays a finding; exit 0 is not loop closure, not a "
+    "a NOT_TESTED verifier stays a finding; the same measured bytes are not "
+    "another step; exit 0 is not loop closure, not a "
     "history ratchet result, and not a stage change"
 )
 
@@ -400,6 +415,7 @@ def assess_capability_map(map_raw, receipt_raw=None, expected_map_sha256=None, a
                 findings.append({"finding": "coverage_missing", "detail": step_id})
             for step_id in sorted(receipt_ids - map_ids):
                 findings.append({"finding": "coverage_extra", "detail": step_id})
+        note_same_measured(measured, findings)
         findings.sort(key=lambda item: (item["finding"], item["detail"]))
         code = 0 if not findings else 1
         body = {

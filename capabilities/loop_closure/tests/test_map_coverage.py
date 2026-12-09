@@ -83,7 +83,7 @@ class MapCoverageTests(unittest.TestCase):
         doc = document([step("s1"), step("s2")])
         code, raw = run(doc, ids=("s1", "s3"))
         self.assertEqual(code, 1)
-        self.assertEqual(names((code, raw)), ["coverage_extra", "coverage_missing"])
+        self.assertEqual(names((code, raw)), ["coverage_extra", "coverage_missing", "same_measured"])
         details = {item["finding"]: item["detail"] for item in body((code, raw))["findings"]}
         self.assertEqual(details["coverage_missing"], "s2")
         self.assertEqual(details["coverage_extra"], "s3")
@@ -171,6 +171,21 @@ class MapCoverageTests(unittest.TestCase):
         code, raw = run(document([step("s1", source="\u200b")]))
         self.assertEqual(code, 1)
         self.assertIn("missing_measured_source", names((code, raw)))
+
+    def test_the_same_measured_bytes_are_not_another_step(self):
+        code, raw = run(document([step("s1"), step("s2")]), ids=("s1", "s2"))
+        self.assertEqual(code, 1)
+        self.assertIn("same_measured", names((code, raw)))
+        self.assertNotIn("evidence_stage", body((code, raw)))
+        other = "capabilities/loop_closure/README.md"
+        digest = hashlib.sha256((REPO / other).read_bytes()).hexdigest()
+        code, raw = run(
+            document([step("s1"), step("s2", source=f"{other} {digest}")]),
+            ids=("s1", "s2"),
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(body((code, raw))["findings"], [])
+        self.assertEqual(len(body((code, raw))["measured"]), 2)
 
     def test_commands_are_not_executed(self):
         marker = Path(os.environ.get("TMPDIR", "/tmp")) / "loop-map-must-not-be-created"
