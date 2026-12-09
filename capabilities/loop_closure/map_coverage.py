@@ -281,10 +281,14 @@ def assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None, root=Non
             findings.append({"finding": "missing_author", "detail": "author normalizes to empty"})
         if not verifier:
             findings.append({"finding": "verifier_not_independent", "detail": "missing verifier"})
-        elif author and author == verifier:
+        elif author and (author == verifier or _DETECT.same_person(document["author"], document["verifier"])):
+            shared = sorted(
+                _DETECT.name_forms(document["author"]) & _DETECT.name_forms(document["verifier"])
+            )
+            shown = shared[0] if shared else author
             findings.append({
                 "finding": "author_alias_self_check",
-                "detail": f"author {author!r} and verifier {verifier!r} are the same identity",
+                "detail": f"author {shown!r} and verifier {shown!r} are the same identity",
             })
         if not document["steps"]:
             findings.append({
@@ -367,10 +371,21 @@ def assess_capability_map(map_raw, receipt_raw=None, expected_map_sha256=None, a
             verifier = identity(verifier_value, table, "verifier")
             if not verifier:
                 findings.append({"finding": "verifier_not_independent", "detail": "missing verifier"})
-        if author and verifier and author == verifier:
+        if author and verifier and (
+            author == verifier
+            or (
+                isinstance(author_value, str)
+                and isinstance(verifier_value, str)
+                and _DETECT.same_person(author_value, verifier_value)
+            )
+        ):
+            shared = []
+            if isinstance(author_value, str) and isinstance(verifier_value, str):
+                shared = sorted(_DETECT.name_forms(author_value) & _DETECT.name_forms(verifier_value))
+            shown = shared[0] if shared else author
             findings.append({
                 "finding": "author_alias_self_check",
-                "detail": f"author {author!r} and verifier {verifier!r} are the same identity",
+                "detail": f"author {shown!r} and verifier {shown!r} are the same identity",
             })
         if reproduced:
             head = block.get("head_sha") if isinstance(block, dict) else None

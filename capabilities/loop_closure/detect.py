@@ -6,7 +6,9 @@ The expected head must be a commit object in the citation root. No network
 and no clock. A report status of "closed" is recorded but never trusted
 (it is echoed as status_ignored). Every failure mode found is listed once.
 """
+import base64
 import hashlib
+import html
 import json
 import os
 import re
@@ -14,6 +16,7 @@ import stat
 import subprocess
 import sys
 import unicodedata
+import urllib.parse
 from pathlib import Path
 
 VERSION = "v1"
@@ -83,6 +86,74 @@ def normalize_name(value):
     if any(unicodedata.category(ch) == "Cc" for ch in folded):
         raise InputError("name contains a control character")
     return folded
+
+
+def _utf8_name(raw):
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return None
+    if not text.strip():
+        return None
+    if any(not (ch.isprintable() or ch in "\n\t\r") for ch in text):
+        return None
+    return text
+
+
+def _decoded_names(value):
+    """Encodings of a whole name. The text is not stored by this function."""
+    found = []
+
+    def add(text):
+        if isinstance(text, str) and text and text != value and text not in found:
+            found.append(text)
+
+    add(html.unescape(value))
+    add(urllib.parse.unquote(urllib.parse.unquote(value)))
+    stripped = value.strip()
+    compact = "".join(stripped.split())
+    if (
+        re.fullmatch(r"[A-Za-z0-9+/=\s]+", stripped)
+        and re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", compact)
+        and len(compact) >= 8
+        and len(compact) % 4 == 0
+    ):
+        try:
+            add(_utf8_name(base64.b64decode(compact, validate=True)))
+        except (ValueError, TypeError):
+            pass
+    if re.fullmatch(r"[0-9a-fA-F\s]+", stripped) and len(compact) >= 8 and len(compact) % 2 == 0:
+        try:
+            add(_utf8_name(bytes.fromhex(compact)))
+        except ValueError:
+            pass
+    return found
+
+
+def name_forms(value):
+    """Normalized spellings of a name, including an encoding of the whole name."""
+    forms = set()
+
+    def add(text):
+        if not isinstance(text, str):
+            return
+        try:
+            key = normalize_name(text)
+        except InputError:
+            return
+        if key:
+            forms.add(key)
+
+    add(value)
+    if isinstance(value, str):
+        for decoded in _decoded_names(value):
+            add(decoded)
+    return forms
+
+
+def same_person(left, right):
+    """True when two names are the same identity, including an encoded spelling."""
+    return bool(name_forms(left) & name_forms(right))
 
 
 def parse_report(raw):
@@ -221,9 +292,10 @@ def assess(report_raw, root, outputs, expected_head_sha, previous_loop_ids):
         if not verifier:
             findings.append({"finding": "verifier_not_independent",
                              "detail": "missing verifier"})
-        elif verifier == producer:
+        elif same_person(report["verifier"], report["producer"]):
+            shared = sorted(name_forms(report["verifier"]) & name_forms(report["producer"]))
             findings.append({"finding": "verifier_not_independent",
-                             "detail": f"verifier {verifier!r} equals producer {producer!r}"})
+                             "detail": f"verifier {shared[0]!r} equals producer {shared[0]!r}"})
         if report["head_sha"] != expected_head_sha:
             findings.append({"finding": "stale_head_sha",
                              "detail": f"report head {report['head_sha']} != expected {expected_head_sha}"})

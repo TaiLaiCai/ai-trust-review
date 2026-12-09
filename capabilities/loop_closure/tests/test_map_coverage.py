@@ -129,6 +129,25 @@ class MapCoverageTests(unittest.TestCase):
         code, _ = run(document([step()], author="生产方", verifier="reviewer"))
         self.assertEqual(code, 0)
 
+    def test_an_encoded_spelling_is_the_same_person(self):
+        import base64
+        import urllib.parse
+        spellings = (
+            base64.b64encode("生产方".encode()).decode("ascii"),
+            "生产方".encode().hex(),
+            urllib.parse.quote("生产方"),
+            "&#29983;&#20135;&#26041;",
+        )
+        for verifier in spellings:
+            code, raw = run(document([step()], author="生产方", verifier=verifier), aliases=None)
+            self.assertEqual(code, 1, verifier)
+            self.assertIn("author_alias_self_check", names((code, raw)))
+            self.assertNotIn(verifier, raw.decode())
+        other = base64.b64encode("验收方".encode()).decode("ascii")
+        code, raw = run(document([step()], author="生产方", verifier=other), aliases=None)
+        self.assertEqual(code, 0)
+        self.assertNotIn(other, raw.decode())
+
     def test_author_whitespace_collapses_without_input_error(self):
         code, raw = run(document([step()], author="ad\u3000min", verifier="ad min"), aliases=None)
         self.assertEqual(code, 1)

@@ -200,7 +200,10 @@ def assess_rounds(record_raw, root=None):
                 or not SHA40.fullmatch(head)
             ):
                 findings.append({"finding": "acceptance_not_reproduced", "detail": expected})
-            elif producer and verifier_id == producer:
+            elif producer and (
+                verifier_id == producer
+                or _MAP._DETECT.same_person(document["producer"], verifier)
+            ):
                 findings.append({"finding": "verifier_not_independent", "detail": expected})
             elif head not in seen_heads:
                 seen_heads[head] = commit_object(base, head)

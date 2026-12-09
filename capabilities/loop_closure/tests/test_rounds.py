@@ -85,6 +85,14 @@ class RoundRecordTest(unittest.TestCase):
         code, loaded = parsed(document)
         self.assertEqual(code, 1)
         self.assertIn({"finding": "verifier_not_independent", "detail": "R1"}, loaded["findings"])
+        import base64
+        blob = base64.b64encode("生产方".encode()).decode("ascii")
+        document["rounds"][0]["independent_acceptance"] = acceptance(blob)
+        code, loaded = parsed(document)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "verifier_not_independent", "detail": "R1"}, loaded["findings"])
+        self.assertNotIn(blob, json.dumps(loaded, ensure_ascii=False))
+        self.assertEqual(loaded["challenges_executed"], "NOT_TESTED")
 
     def test_the_same_delivery_bytes_are_not_three_rounds(self):
         code, loaded = parsed(record())

@@ -179,6 +179,18 @@ class DetectTests(unittest.TestCase):
         self.assertEqual((code, json.loads(raw)["result"]), (5, "INPUT_ERROR"))
         self.assertIn("control character", json.loads(raw)["reason"])
 
+    def test_an_encoded_producer_spelling_is_not_independent(self):
+        import base64
+        blob = base64.b64encode("生产方".encode()).decode("ascii")
+        code, raw = run(report([step()], verifier=blob))
+        self.assertEqual(code, 1)
+        self.assertIn("verifier_not_independent", findings((code, raw)))
+        self.assertNotIn(blob, raw.decode())
+        other = base64.b64encode("验收方".encode()).decode("ascii")
+        code, raw = run(report([step()], verifier=other))
+        self.assertNotIn("verifier_not_independent", findings((code, raw)))
+        self.assertNotIn(other, raw.decode())
+
     def test_distinct_names_still_pass_after_normalization(self):
         rep = report([step()], verifier="验收方\u200b")
         rep["producer"] = "生产方"
