@@ -1,16 +1,21 @@
 # 审查独立性门禁 · v1
 
-把 AGENTS.md 的「非作者审查 / 回执绑定当前 head」落成可红可绿的检查。本工具只读、不认证身份、不批准、不写 GitHub ruleset。PASS 只表示读到的回执作者不是 PR 作者/生产者、且 head 与当前 PR head 一致。
+把 AGENTS.md 的「非作者审查 / 回执绑定当前 head」落成可红可绿的检查。本工具只读、不认证身份、不批准、不写 GitHub ruleset。本地回执文件和本地审查 JSON 都不是平台读回。
 
-## 平台认证路径（`reviews` 子命令，回应 Superagent P2 与 Codex P1）
+## 平台路径（`reviews-live`）
 
-回执 `runner.account` 是声明字段，作者可自写；树内回执提交后自身 `head_sha` 过期。因此 pull_request 上的主门禁改用平台认证来源：CI 用工作流 token 实拉 `GET /repos/{repo}/pulls/{n}/reviews`，本子命令对该 JSON 列表判定：
+回执 `runner.account` 是声明字段，作者可自写。`reviews` 只读本地 JSON，形状合格也是 `REVIEWS_NOT_FETCHED`，退出 1。`reviews-live` 由本进程用 `GH_TOKEN` 请求 `GET /repos/{owner}/{name}/pulls/{n}/reviews`，再对这次响应判定：
 
-- 合格 review = 某非作者/非生产者用户在该 PR 上**最新一次** review 为 `APPROVED` 且其 `commit_id` == 当前 PR head；存在即退出 0。
-- 空列表 / 无 APPROVED / 最新一次被后续 CHANGES_REQUESTED 等覆盖 / `commit_id` 过期 / 作者自己 APPROVED / payload 损坏非列表 → 退出 1，fail-closed，绝不写成 PASS。
+- 合格 review = 某非作者/非生产者用户在该 PR 上**最新一次** review 为 `APPROVED` 且其 `commit_id` == 当前 PR head。只有这次拉取得到的列表可以退出 0，结论 `INDEPENDENT_AND_HEAD_BOUND`。
+- 空列表 / 无 APPROVED / 最新一次被后续 CHANGES_REQUESTED 等覆盖 / `commit_id` 过期 / 作者自己 APPROVED / payload 损坏非列表 / 拉取失败 → 退出 1，fail-closed。
 - 空白 `--pr-author`、非法 head → 退出 2（用法错）。
 
-`check.py reviews --pr-author <login> --pr-head-sha <40位小写hex> --producer <login>… --reviews-file <github reviews api 响应 JSON>`。平台 review 不落在被审树内（P1 解决），身份来自 GitHub 认证账号而非自写声明（P2 解决）。
+```bash
+GH_TOKEN=... python3 capabilities/review_independence/check.py reviews-live \
+  --pr-author TaiLaiCai \
+  --pr-head-sha 1526ea1bc733612dba4f814ecb220ea2330e0646 \
+  --repo TaiLaiCai/ai-trust-review --pull 100
+```
 
 ## 冻结契约
 
@@ -23,7 +28,7 @@
 - 任一回执 `head_sha` ≠ 当前 PR head → 退出 1（过期回执）。
 - 回执缺失/损坏 `runner.account` 或 `head_sha`，或不是 `rerun-receipt/v1`、JSON 不可读、重复键 → 退出 1（不足，非 PASS）。
 - `--pr-head-sha` 不是 40 位小写十六进制、`--pr-author` 为空或纯空白 → 退出 2（用法错误）。
-- 全部回执独立且绑定当前 head → 退出 0。
+- 回执账号与 head 都对上 → 退出 1，结论 `RECEIPT_NOT_OBSERVED`。账号字符串不是平台读回。
 - `--version` 打印 `review-independence/v1`。
 
 ```bash
@@ -37,7 +42,7 @@ python3 -m unittest discover -s capabilities/review_independence/tests -v
 
 ## CI 作业
 
-`.github/workflows/ci.yml` 的 `review-independence` 作业：先跑本套件并断言真实夹具的红绿退出码（回执三件：自审→1、过期 head→1、合法→0；平台 review 五件：空→1、作者自审→1、stale commit→1、被覆盖→1、合法→0）；再在 `pull_request` 事件下：①用 `github.token` 实拉 PR Review API 并跑 `reviews` 子命令——无可信非作者 APPROVED（绑定当前 head）即红（fail-closed，回应 Superagent P2）；②对 `docs/reviews/independence/` 里的回执跑 `check` 子命令作补充证据，该目录为空或不存在时打明提示，主门禁是①；不要把回执提交进被审树（其 `head_sha` 会因提交而过期变红，这是刻意的 fail-closed，回应 Codex P1）。
+`.github/workflows/ci.yml` 的 `review-independence` 作业：先跑本套件并断言夹具退出码（回执三件都是 1；本地 review 五件都是 1，其中形状合格的是 `REVIEWS_NOT_FETCHED`）。`pull_request` 上由 `reviews-live` 用 `github.token` 自己拉取审查；没有非作者且绑定当前 head 的 APPROVED 即红。`docs/reviews/independence/` 里的回执只作补充，对上也是 `RECEIPT_NOT_OBSERVED`。目录为空时打明提示。不要把回执提交进被审树。
 
 ## 边界与 NOT_TESTED
 
