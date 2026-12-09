@@ -43,6 +43,14 @@ python3 capabilities/evidence_package/encoded_transfer.py --original FILE --tran
 python3 capabilities/evidence_package/command_exit.py --record record.json
 ```
 
+## CI 健康窗口
+
+[ci_window.py](ci_window.py) 读取 `ci-window/v1`。日期按 `Asia/Shanghai` 的日历日计算，不读墙上时钟。某一天至少有一次 `success`，并且没有失败、取消、超时、`action_required`、`stale` 或尚未结束的运行，这一天才算健康。缺一天，或最近一天不健康，当前连续天数就在那里断开。红色运行的 id 留在 `red_run_ids`，后来的成功不删掉它。同一测试在 14 天内通过/失败来回变了至少两次，记 `flaky`。同一提交先失败再通过，记 `rerun_does_not_erase`，失败仍留在序列里。连续 7 天健康且没有这两项时退出 0。`m2_granted` 与 `stage_granted` 恒为 false，`s2_judgment` 恒为 `NOT_TESTED`。日志正文不执行。
+
+```bash
+python3 capabilities/evidence_package/ci_window.py log.json
+```
+
 ## 地图与回滚
 
 功能地图见 [feature-map.json](feature-map.json)，覆盖契约解析、描述符边界、真实摘要核验、资源预算、只读与CLI。

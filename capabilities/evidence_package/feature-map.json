@@ -72,6 +72,18 @@
       ]
     },
     {
+      "id": "ci-window",
+      "command": "python3 -m unittest capabilities/evidence_package/tests/test_ci_window.py -q",
+      "expected": "seven healthy Asia/Shanghai days exit 0 with m2_granted false; a red day, a gap, two flips, or a green rerun of the same commit exits 1 and keeps the red id; the payload is not executed",
+      "tests": [
+        "test_seven_shanghai_days_do_not_grant_m2",
+        "test_a_red_day_ends_the_streak_and_stays_listed",
+        "test_a_missing_day_and_an_unfinished_run_are_not_healthy",
+        "test_two_flips_in_fourteen_days_and_a_green_rerun_stay_red",
+        "test_a_short_log_exits_one"
+      ]
+    },
+    {
       "id": "command-exit",
       "command": "python3 -m unittest capabilities/evidence_package/tests/test_command_exit.py -q",
       "expected": "a pipeline into tee without pipefail is tee_exit_substituted exit 1; the command is not executed; business_pass stays NOT_TESTED",
