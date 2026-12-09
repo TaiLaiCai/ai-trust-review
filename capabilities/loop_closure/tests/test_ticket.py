@@ -121,6 +121,32 @@ class CorrectionTicketTest(unittest.TestCase):
         self.assertNotIn("evidence_stage", loaded)
         self.assertNotIn("effective_stage", loaded)
 
+    def test_an_open_ticket_that_says_applied_is_not_closed(self):
+        import base64
+        blob = base64.b64encode("已生效".encode()).decode("ascii")
+        for phenomenon in ("已生效", blob, "建议先核对。配置尚未生效。"):
+            code, loaded = parsed(run(body(
+                status="open",
+                red=None,
+                green=None,
+                test_registration=None,
+                phenomenon=phenomenon,
+                questions={"architecture": "", "lint": "", "ci": ""},
+                independent_acceptance={"status": "NOT_TESTED", "verifier": None, "head_sha": None},
+            )))
+            dumped = json.dumps(loaded, ensure_ascii=False)
+            if phenomenon.startswith("建议"):
+                self.assertEqual(code, 0, phenomenon)
+                self.assertEqual(loaded["findings"], [])
+            else:
+                self.assertEqual(code, 1, phenomenon)
+                self.assertIn({"finding": "ticket_claims_applied", "detail": "phenomenon"}, loaded["findings"])
+            self.assertEqual(loaded["status"], "open")
+            self.assertEqual(loaded["executed_red_green"], "NOT_TESTED")
+            self.assertNotIn(blob, dumped)
+            self.assertNotIn("已生效", dumped)
+            self.assertNotIn("evidence_stage", loaded)
+
     def test_fixed_soft_stays_fixed_soft(self):
         code, loaded = parsed(run(body(
             status="fixed-soft",
