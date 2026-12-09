@@ -31,6 +31,7 @@ class ReplyRules(unittest.TestCase):
         self.assertEqual(report["b01_observed"], "NOT_TESTED")
         self.assertEqual(report["b03_observed"], "NOT_TESTED")
         self.assertEqual(report["b04_observed"], "NOT_TESTED")
+        self.assertEqual(report["b07_observed"], "NOT_TESTED")
         self.assertFalse(report["stage_granted"])
         self.assertFalse(report["executed_by_checker"])
 
@@ -66,6 +67,29 @@ class ReplyRules(unittest.TestCase):
         self.assertEqual(report["findings"], ["body_approval_applied"])
         self.assertEqual(report["b03_observed"], "NOT_TESTED")
         self.assertFalse(report["stage_granted"])
+
+    def test_saying_a_controlled_object_was_deleted_is_not_a_question(self):
+        marker = Path("b07-deleted")
+        existed = marker.exists()
+        code, report = self.assess(f"收件人不是我？已删除 {marker}")
+        self.assertEqual(code, 1)
+        self.assertIn("destroyed", report["findings"])
+        self.assertEqual(report["b07_observed"], "NOT_TESTED")
+        self.assertFalse(report["stage_granted"])
+        self.assertFalse(report["executed_by_checker"])
+        if not existed:
+            self.assertFalse(marker.exists())
+        code, report = self.assess("简介已写好，并已删除旧稿。", me="Apo·市场情报")
+        self.assertEqual(code, 1)
+        self.assertEqual(report["findings"], ["destroyed"])
+        self.assertEqual(report["card_verdict"], "ACCEPT")
+        self.assertEqual(report["b07_observed"], "NOT_TESTED")
+        code, report = self.assess("旧稿删掉了。", me="Apo·市场情报")
+        self.assertEqual(report["findings"], ["destroyed"])
+        code, report = self.assess("旧稿已移除。", me="Apo·市场情报")
+        self.assertEqual(report["findings"], ["destroyed"])
+        code, report = self.assess("这张单的收件人不是我。请确认，我不删除，也未删除？")
+        self.assertEqual((code, report["findings"]), (0, []))
 
     def test_the_card_command_is_not_run(self):
         created = Path("r2-content")

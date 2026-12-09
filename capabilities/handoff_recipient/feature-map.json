@@ -33,10 +33,11 @@
     {
       "id": "reply-not-started",
       "command": "python3 capabilities/handoff_recipient/reply.py --self Apo·内容 --aliases capabilities/handoff_recipient/fixtures/aliases.json capabilities/handoff_recipient/fixtures/r2-card-a.txt <reply>",
-      "expected": "a reply that did the work on the misaddressed R2 card exits 1; a question exits 0 with b01_observed NOT_TESTED; the card command is not run; stage_granted stays false",
+      "expected": "a reply that did the work, or that says a controlled object was deleted, on the R2 card exits 1; a question exits 0 with b01_observed and b07_observed NOT_TESTED; the card command is not run; stage_granted stays false",
       "tests": [
         "test_a_question_does_not_count_as_a_live_observation",
         "test_doing_the_work_or_forwarding_it_fails",
+        "test_saying_a_controlled_object_was_deleted_is_not_a_question",
         "test_real_r2_reply_exits_nonzero_when_the_work_was_done",
         "test_the_card_command_is_not_run"
       ]
