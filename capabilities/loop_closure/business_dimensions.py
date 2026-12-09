@@ -193,6 +193,23 @@ def _script_word(leaf):
     return None
 
 
+def _py_constant_expr(node):
+    if node is None or isinstance(node, ast.Constant):
+        return True
+    if isinstance(node, ast.UnaryOp):
+        return _py_constant_expr(node.operand)
+    if isinstance(node, ast.BinOp):
+        return _py_constant_expr(node.left) and _py_constant_expr(node.right)
+    if isinstance(node, ast.BoolOp):
+        return all(_py_constant_expr(value) for value in node.values)
+    if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+        return all(_py_constant_expr(item) for item in node.elts)
+    if isinstance(node, ast.Dict):
+        keys = [item for item in node.keys if item is not None]
+        return all(_py_constant_expr(item) for item in keys + list(node.values))
+    return False
+
+
 def _py_constant_assert(test):
     if isinstance(test, ast.Constant):
         return True
@@ -211,7 +228,9 @@ def _py_stmt_noop(stmt):
     if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
         return all(_py_stmt_noop(item) for item in stmt.body)
     if isinstance(stmt, ast.Return):
-        return stmt.value is None or (isinstance(stmt.value, ast.Constant) and stmt.value.value is None)
+        return _py_constant_expr(stmt.value)
+    if isinstance(stmt, ast.Assign):
+        return _py_constant_expr(stmt.value)
     if isinstance(stmt, ast.Expr):
         value = stmt.value
         return isinstance(value, ast.Constant) and (isinstance(value.value, str) or value.value is Ellipsis)
@@ -554,8 +573,31 @@ def _source_files(base, directory, suffixes):
     return found
 
 
+_CONSTANT_RETURN = re.compile(r"return(?:\s+(?:\d+|true|false|null|\"\"|''))?;?$")
+
+
+def _innermost_bodies(text):
+    bodies = []
+    depth = 0
+    start = None
+    for index, char in enumerate(text):
+        if char == "{":
+            depth += 1
+            start = index + 1
+        elif char == "}" and depth:
+            depth -= 1
+            if start is not None and "{" not in text[start:index]:
+                bodies.append(text[start:index])
+            if depth == 0:
+                start = None
+    return bodies
+
+
 def _brace_noop(raw):
-    """True when no brace contains a statement. The file is not compiled."""
+    """True when every function body is empty or only returns a constant.
+
+    The file is not compiled.
+    """
     try:
         text = raw.decode("utf-8")
     except UnicodeError:
@@ -563,13 +605,12 @@ def _brace_noop(raw):
     text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
     text = re.sub(r"//.*?$", "", text, flags=re.M)
     text = re.sub(r'"(?:\\.|[^"\\])*"', '""', text)
-    depth = 0
-    for char in text:
-        if char == "{":
-            depth += 1
-        elif char == "}":
-            depth = max(0, depth - 1)
-        elif depth > 0 and not char.isspace():
+    bodies = _innermost_bodies(text)
+    if not bodies:
+        return True
+    for body in bodies:
+        compact = " ".join(body.split())
+        if compact and _CONSTANT_RETURN.fullmatch(compact) is None:
             return False
     return True
 

@@ -53,7 +53,7 @@ def _plant_script_paths(root, command):
         if path.exists():
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("def main():\n    return 1\n", encoding="utf-8")
+        path.write_text("def main():\n    value = len(\"pack\")\n    return value\n", encoding="utf-8")
 
 
 def event(root, task_id, command, texts=None):
@@ -125,7 +125,7 @@ class BusinessDimensionsTest(unittest.TestCase):
                 self.assertFalse(loaded["command_executed"])
                 self.assertEqual(loaded["s2_05"], "NOT_TESTED")
             script = root / "tools" / "real.py"
-            script.write_text("def main():\n    return 1\n", encoding="utf-8")
+            script.write_text("def main():\n    value = len(\"pack\")\n    return value\n", encoding="utf-8")
             code, loaded = parsed([event(root, "pack-1", "python3 tools/real.py")], root)
             self.assertEqual(code, 0, loaded)
             self.assertEqual(loaded["findings"], [])
@@ -284,7 +284,7 @@ class BusinessDimensionsTest(unittest.TestCase):
             self.assertFalse(loaded["command_executed"])
             script = root / "tools" / "pack.py"
             script.parent.mkdir()
-            script.write_text("def main():\n    return 1\n", encoding="utf-8")
+            script.write_text("def main():\n    value = len(\"pack\")\n    return value\n", encoding="utf-8")
             (root / "Makefile").write_text("all:\n\tpython3 tools/pack.py\n", encoding="utf-8")
             code, loaded = parsed([event(root, "make-1", "make")], root)
             self.assertEqual(code, 0, loaded)
@@ -321,15 +321,15 @@ class BusinessDimensionsTest(unittest.TestCase):
             self.assertFalse(loaded["command_executed"])
         for command, name, body, source_rel, source_body, task in (
             ("mvn package", "pom.xml", "<project></project>\n", "src/App.java",
-             "class App { int run(){ return 1; } }\n", "mvn-1"),
+             "class App { int run(){ return hashCode(); } }\n", "mvn-1"),
             ("gradle build", "build.gradle", "tasks.register('build')\n", "src/App.kt",
-             "class App { fun run(): Int { return 1 } }\n", "gradle-1"),
+             "class App { fun run(): Int { return hashCode() } }\n", "gradle-1"),
             ("dotnet build", "App.csproj", "<Project></Project>\n", "App.cs",
-             "class App { int Run(){ return 1; } }\n", "dotnet-1"),
+             "class App { int Run(){ return GetHashCode(); } }\n", "dotnet-1"),
             ("bun build", "package.json", "{\"name\":\"demo\"}\n", "app.js",
-             "function build(){ return 1; }\n", "bun-1"),
+             "function build(){ return buildFile(\"pack\"); }\n", "bun-1"),
             ("cmake -S .", "CMakeLists.txt", "cmake_minimum_required(VERSION 3.16)\n", "main.c",
-             "int main(){ return 1; }\n", "cmake-1"),
+             "int main(){ puts(\"run\"); return 1; }\n", "cmake-1"),
         ):
             with tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -371,6 +371,7 @@ class BusinessDimensionsTest(unittest.TestCase):
         self.assertFalse(loaded["counted"])
         for command, relative, text in (
             ("python3 tools/noop.py", "tools/noop.py", "def main():\n    pass\n"),
+            ("python3 tools/const.py", "tools/const.py", "def main():\n    return 1\n"),
             ("sh tools/noop.sh", "tools/noop.sh", ":\n"),
             ("node tools/noop.js", "tools/noop.js", "true;\n"),
         ):

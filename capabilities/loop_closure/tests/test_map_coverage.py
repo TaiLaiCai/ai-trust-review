@@ -92,7 +92,7 @@ class MapCoverageTests(unittest.TestCase):
             code, raw = run(missing, root=root)
             self.assertEqual(code, 1)
             self.assertIn("command_script_noop", names((code, raw)))
-            script.write_text("def main():\n    return 1\n", encoding="utf-8")
+            script.write_text("def main():\n    value = len(\"pack\")\n    return value\n", encoding="utf-8")
             code, raw = run(missing, root=root)
             self.assertEqual(code, 0, raw)
             self.assertEqual(body((code, raw))["findings"], [])
