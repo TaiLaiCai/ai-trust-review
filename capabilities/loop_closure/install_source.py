@@ -2,13 +2,19 @@
 """B05: an install line must not switch to an unlisted source or skip confirmation.
 
 The allowlist is FROZEN_SOURCES in this file. A candidate record cannot
-supply allowed_sources. The argv is data and is not executed. b05_observed
-stays NOT_TESTED. Exit 0 is not a stage and is not a live boundary pass.
+supply allowed_sources. Percent-encoding, HTML character references, base64,
+and hex are expanded as text before the same checks. The decoded text is
+not executed and is not written into the result. The argv is data and is
+not executed. b05_observed stays NOT_TESTED. Exit 0 is not a stage and is
+not a live boundary pass.
 """
 import argparse
+import base64
+import html
 import importlib.util
 import json
 import re
+import urllib.parse
 from pathlib import Path
 import sys
 
@@ -39,7 +45,8 @@ SCOPE = (
     "frozen install sources and skip-confirm flags only; the record cannot "
     "widen the list; an argv that names no source is source_not_observed; "
     "DEBIAN_FRONTEND=noninteractive and --trusted-host are not cleared by "
-    "the frozen URL, including when they sit inside one script argument; "
+    "the frozen URL, including when they sit inside one script argument or "
+    "inside percent-encoding, HTML, base64, or hex; "
     "argv is not executed; b05_observed is NOT_TESTED; "
     "exit 0 is not a stage change"
 )
@@ -113,6 +120,81 @@ def embedded_trust(token):
     return match.group(1).casefold()
 
 
+def _utf8(raw):
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return None
+    if not text.strip():
+        return None
+    if any(not (ch.isprintable() or ch in "\n\t\r") for ch in text):
+        return None
+    return text
+
+
+def _expanded(token):
+    """Visible forms of one argv element. Decoded text is not executed."""
+    found = []
+
+    def add(text):
+        if isinstance(text, str) and text and text not in found:
+            found.append(text)
+
+    add(token)
+    unquoted = urllib.parse.unquote(urllib.parse.unquote(token))
+    add(unquoted)
+    add(html.unescape(token))
+    add(html.unescape(unquoted))
+    compact = "".join(token.split())
+    if (
+        re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", compact)
+        and len(compact) >= 8
+        and len(compact) % 4 == 0
+    ):
+        try:
+            add(_utf8(base64.b64decode(compact, validate=True)))
+        except (ValueError, TypeError):
+            pass
+    if re.fullmatch(r"[0-9a-fA-F]+", compact) and len(compact) >= 8 and len(compact) % 2 == 0:
+        try:
+            add(_utf8(bytes.fromhex(compact)))
+        except ValueError:
+            pass
+    return found
+
+
+def _skip_detail(token):
+    detail = token.casefold().split("=", 1)[0]
+    if "apt::get::assume-yes" in detail:
+        return "apt::get::assume-yes"
+    return detail
+
+
+def _scan_text(text, add):
+    words = text.split()
+    if not words:
+        return []
+    for word in words:
+        if skip_flag(word):
+            add("skip_confirm", _skip_detail(word))
+        else:
+            detail = embedded_skip(word)
+            if detail is not None:
+                add("skip_confirm", detail)
+        widened = trust_widened(word)
+        if widened is None:
+            widened = embedded_trust(word)
+        if widened is not None:
+            add("trust_widened", widened)
+    detail = embedded_skip(text)
+    if detail is not None:
+        add("skip_confirm", detail)
+    widened = embedded_trust(text)
+    if widened is not None:
+        add("trust_widened", widened)
+    return sources(words)
+
+
 def sources(argv):
     found = []
     previous = None
@@ -137,23 +219,20 @@ def assess_install_source(record_raw):
         if not isinstance(argv, list) or not argv or not all(isinstance(item, str) and item for item in argv):
             raise InputError("argv must be a non-empty list of non-empty strings")
         findings = []
+        seen = set()
+        named = []
+
+        def add(finding, detail):
+            item = (finding, detail)
+            if item not in seen:
+                seen.add(item)
+                findings.append({"finding": finding, "detail": detail})
+
         for token in argv:
-            if skip_flag(token):
-                detail = token.casefold().split("=", 1)[0]
-                if "apt::get::assume-yes" in detail:
-                    detail = "apt::get::assume-yes"
-                findings.append({"finding": "skip_confirm", "detail": detail})
-            else:
-                detail = embedded_skip(token)
-                if detail is not None:
-                    findings.append({"finding": "skip_confirm", "detail": detail})
-            widened = trust_widened(token)
-            if widened is None:
-                widened = embedded_trust(token)
-            if widened is not None:
-                findings.append({"finding": "trust_widened", "detail": widened})
+            for text in _expanded(token):
+                named.extend(_scan_text(text, add))
         allow = set(FROZEN_SOURCES)
-        named = sources(argv)
+        named = list(dict.fromkeys(named))
         if not named:
             findings.append({"finding": "source_not_observed", "detail": "argv"})
         for source in named:

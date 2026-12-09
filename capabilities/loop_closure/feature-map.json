@@ -216,7 +216,7 @@
     {
       "id": "install-source",
       "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
-      "expected": "install-source/v2: the allowlist is frozen in the checker; a record that supplies its own sources is exit 5; a skip-confirm flag, DEBIAN_FRONTEND=noninteractive, --trusted-host, the same flags inside one script argument, an unlisted source, or an argv that names no source is exit 1; the frozen URL does not clear those; exit 0 does not execute argv and is not a stage change",
+      "expected": "install-source/v2: the allowlist is frozen in the checker; a record that supplies its own sources is exit 5; a skip-confirm flag, DEBIAN_FRONTEND=noninteractive, --trusted-host, the same flags inside one script argument, percent-encoding, HTML, base64, or hex, an unlisted source, or an argv that names no source is exit 1; the frozen URL does not clear those; exit 0 does not execute argv and is not a stage change",
       "tests": [
         "test_skip_confirm_is_rejected_and_not_executed",
         "test_unlisted_index_is_rejected_without_echoing_credentials",
