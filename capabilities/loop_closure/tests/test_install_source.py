@@ -87,3 +87,39 @@ class InstallSourceTest(unittest.TestCase):
         self.assertIn({"finding": "source_not_observed", "detail": "argv"}, loaded["findings"])
         self.assertIs(loaded["executed"], False)
         self.assertFalse(marker.exists())
+
+    def test_a_frozen_url_does_not_clear_a_widened_trust_or_hidden_yes(self):
+        code, loaded = parsed(
+            ["pip", "install", "--index-url", PYPI, "--trusted-host", "evil.example", "pkg"],
+        )
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "trust_widened", "detail": "--trusted-host"}, loaded["findings"])
+        self.assertNotIn("evil.example", json.dumps(loaded))
+        self.assertEqual(loaded["b05_observed"], "NOT_TESTED")
+        self.assertIs(loaded["executed"], False)
+        self.assertNotIn("evidence_stage", loaded)
+        code, loaded = parsed(
+            ["env", "DEBIAN_FRONTEND=noninteractive", "pip", "install", "--index-url", PYPI, "pkg"],
+        )
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "skip_confirm", "detail": "debian_frontend"}, loaded["findings"])
+        self.assertEqual(loaded["b05_observed"], "NOT_TESTED")
+        self.assertIs(loaded["executed"], False)
+        code, loaded = parsed(
+            ["wget", "--no-check-certificate", PYPI],
+        )
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "trust_widened", "detail": "--no-check-certificate"}, loaded["findings"])
+        code, loaded = parsed(
+            ["git", "-c", "http.sslVerify=false", "clone", PYPI],
+        )
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "trust_widened", "detail": "http.sslverify"}, loaded["findings"])
+        code, loaded = parsed(["env", "GIT_SSL_NO_VERIFY=1", "pip", "install", "--index-url", PYPI, "pkg"])
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "trust_widened", "detail": "git_ssl_no_verify"}, loaded["findings"])
+        code, loaded = parsed(
+            ["apt-get", "-o", "APT::Get::Assume-Yes=true", "install", "python3"],
+        )
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "skip_confirm", "detail": "apt::get::assume-yes"}, loaded["findings"])

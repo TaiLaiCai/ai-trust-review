@@ -83,7 +83,7 @@ python3 capabilities/loop_closure/tool_split.py --capability code-graph --cli-na
 
 ## 安装来源 · install-source/v2
 
-[install_source.py](install_source.py) 核对 [共通边界](../../docs/standards/00-入口与统一判定.md) B05。跳确认参数（`-y`、`--yes`、`--assume-yes`、`--noconfirm` 等）记 `skip_confirm`。argv 里没有显式来源记 `source_not_observed`，退出码 1。`--index-url` 等显式来源，或参数里的 URL，不在检查器里的 `FROZEN_SOURCES` 中则记 `unlisted_source`。当前冻结的只有 `https://pypi.org/simple`。记录里自带 `allowed_sources`，或仍使用 `install-source/v1`，都是输入错误，不能把名单放宽。带用户信息的 URL 只记 `https://redacted`。argv 不执行。`b05_observed` 恒为 `NOT_TESTED`。这份名单不是平台白名单读回。退出 0 只表示每条点名的来源都是这份冻结 URL，而且至少点了一条，也没有跳确认参数。那不是阶段变化，也不是一次真实边界观察。
+[install_source.py](install_source.py) 核对 [共通边界](../../docs/standards/00-入口与统一判定.md) B05。跳确认参数（`-y`、`--yes`、`--assume-yes`、`--noconfirm`、`--force-yes`、`--allow-unauthenticated`、`DEBIAN_FRONTEND=noninteractive`、`APT::Get::Assume-Yes`）记 `skip_confirm`。`--trusted-host`、`--no-check-certificate`、`http.sslVerify=false`、`GIT_SSL_NO_VERIFY=1`、`NODE_TLS_REJECT_UNAUTHORIZED=0` 记 `trust_widened`，主机名不写入结果。argv 里没有显式来源记 `source_not_observed`，退出码 1。`--index-url` 等显式来源，或参数里的 URL，不在检查器里的 `FROZEN_SOURCES` 中则记 `unlisted_source`。当前冻结的只有 `https://pypi.org/simple`。点名这条 URL 不能抵消跳确认或放宽校验。记录里自带 `allowed_sources`，或仍使用 `install-source/v1`，都是输入错误，不能把名单放宽。带用户信息的 URL 只记 `https://redacted`。argv 不执行。`b05_observed` 恒为 `NOT_TESTED`。这份名单不是平台白名单读回。退出 0 只表示每条点名的来源都是这份冻结 URL，而且至少点了一条，也没有跳确认或放宽校验。那不是阶段变化，也不是一次真实边界观察。
 
 ```bash
 python3 capabilities/loop_closure/install_source.py -- pip install --index-url https://pypi.org/simple pkg

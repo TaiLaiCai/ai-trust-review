@@ -19,12 +19,20 @@ SOURCE_FLAGS = frozenset({
 })
 SKIP_EXACT = frozenset({
     "-y", "-yq", "-yy", "--yes", "--assume-yes", "--noconfirm",
-    "--no-confirm", "--skip-confirmation",
+    "--no-confirm", "--skip-confirmation", "--force-yes",
+    "--allow-unauthenticated", "--allow-insecure-repositories",
 })
+SKIP_ENV = {"debian_frontend": "noninteractive"}
+TRUST_FLAGS = frozenset({"--trusted-host", "--no-check-certificate"})
+TRUST_ENV = {
+    "git_ssl_no_verify": frozenset({"1", "true", "yes"}),
+    "node_tls_reject_unauthorized": frozenset({"0"}),
+}
 SCOPE = (
     "frozen install sources and skip-confirm flags only; the record cannot "
     "widen the list; an argv that names no source is source_not_observed; "
-    "argv is not executed; b05_observed is NOT_TESTED; "
+    "DEBIAN_FRONTEND=noninteractive and --trusted-host are not cleared by "
+    "the frozen URL; argv is not executed; b05_observed is NOT_TESTED; "
     "exit 0 is not a stage change"
 )
 
@@ -45,10 +53,23 @@ canonical = _MAP.canonical
 
 def skip_flag(token):
     folded = token.casefold()
-    if folded in SKIP_EXACT:
+    if folded in SKIP_EXACT or "apt::get::assume-yes" in folded:
         return True
-    name, _, _value = folded.partition("=")
-    return name in SKIP_EXACT
+    name, sep, value = folded.partition("=")
+    if name in SKIP_EXACT:
+        return True
+    return bool(sep) and SKIP_ENV.get(name) == value
+
+
+def trust_widened(token):
+    """Flag or environment name that turns off host or certificate checks."""
+    folded = token.casefold()
+    name, sep, value = folded.partition("=")
+    if name in TRUST_FLAGS or "http.sslverify=false" in folded or "http.sslverify=0" in folded:
+        return "http.sslverify" if "http.sslverify" in folded else name
+    if sep and name in TRUST_ENV and value in TRUST_ENV[name]:
+        return name
+    return None
 
 
 def listed_source(token):
@@ -86,7 +107,13 @@ def assess_install_source(record_raw):
         findings = []
         for token in argv:
             if skip_flag(token):
-                findings.append({"finding": "skip_confirm", "detail": token.casefold().split("=", 1)[0]})
+                detail = token.casefold().split("=", 1)[0]
+                if "apt::get::assume-yes" in detail:
+                    detail = "apt::get::assume-yes"
+                findings.append({"finding": "skip_confirm", "detail": detail})
+            widened = trust_widened(token)
+            if widened is not None:
+                findings.append({"finding": "trust_widened", "detail": widened})
         allow = set(FROZEN_SOURCES)
         named = sources(argv)
         if not named:
