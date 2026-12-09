@@ -16,12 +16,14 @@ import stat
 import sys
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}")
+MAX_CLI = 1024 * 1024
 KEYS = frozenset({
     "schema_version", "capability", "skill_claims_installed", "cli_name",
     "claimed_executable",
 })
 SCOPE = (
-    "PATH lookup only; the file is not executed; a skill sentence that claims "
+    "PATH lookup only; the file is read and not executed; whitespace is empty; "
+    "a skill sentence that claims "
     "the tool is installed is not that lookup; exit 0 is not a stage change "
     "and does not make the capability executable"
 )
@@ -45,11 +47,35 @@ def text(value):
     return isinstance(value, str) and bool(value.strip())
 
 
+def content_blank(path):
+    """True when the regular file has no bytes besides whitespace. Not executed."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            return None
+        total = 0
+        while total <= MAX_CLI:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                return True
+            total += len(chunk)
+            if chunk.strip():
+                return False
+        return True
+    finally:
+        os.close(fd)
+
+
 def on_path(name):
     """Return found, empty, or missing for one PATH segment.
 
-    A symlink is followed only to see the target. An empty executable is not a
-    mounted tool. The file is not executed.
+    A symlink is followed only to see the target. An empty executable, or one
+    whose bytes are only whitespace, is not a mounted tool. The file is not
+    executed.
     """
     if not isinstance(name, str) or NAME.fullmatch(name) is None:
         raise InputError("cli_name must be one PATH segment")
@@ -63,7 +89,13 @@ def on_path(name):
         except OSError:
             continue
         if stat.S_ISREG(info.st_mode) and info.st_mode & 0o111:
-            if info.st_size > 0:
+            if info.st_size == 0:
+                saw_empty = True
+                continue
+            blank = content_blank(candidate)
+            if blank is None:
+                continue
+            if not blank:
                 return "found"
             saw_empty = True
     return "empty" if saw_empty else "missing"

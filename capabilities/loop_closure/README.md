@@ -75,7 +75,7 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 
 ## 工具与 CLI 分开 · tool-split/v2
 
-[tool_split.py](tool_split.py) 核对 [阶段 1](../../docs/standards/01-阶段1-深度介入.md) T0-C。`cli_name` 只能是一个 PATH 段。程序在 PATH 上能 stat 到非空普通可执行文件时，`observed_on_path` 为 true。找不到则记 `cli_missing`。只有空文件且带执行位时记 `cli_empty`。技能说明写成已安装（`skill_claims_installed`）记 `skill_claim_is_not_path`。技能说明写成可执行（`claimed_executable`）记 `skill_text_is_not_executable`。这两条在 PATH 上已经有非空文件时也同样记。调用方自填的 `cli_probe: present` 属于 `tool-split/v1`，现在是输入错误，不能代替这次查找。文件不会被执行。`side_effect_probe` 恒为 `NOT_TESTED`。找到非空文件时 `capability_executable` 仍是 `NOT_TESTED`。退出 0 不是阶段变化。
+[tool_split.py](tool_split.py) 核对 [阶段 1](../../docs/standards/01-阶段1-深度介入.md) T0-C。`cli_name` 只能是一个 PATH 段。程序在 PATH 上能 stat 到非空普通可执行文件时，`observed_on_path` 为 true。找不到则记 `cli_missing`。只有空文件，或字节去掉空白后为空，且带执行位时记 `cli_empty`。技能说明写成已安装（`skill_claims_installed`）记 `skill_claim_is_not_path`。技能说明写成可执行（`claimed_executable`）记 `skill_text_is_not_executable`。这两条在 PATH 上已经有非空文件时也同样记。调用方自填的 `cli_probe: present` 属于 `tool-split/v1`，现在是输入错误，不能代替这次查找。文件不会被执行。`side_effect_probe` 恒为 `NOT_TESTED`。找到非空文件时 `capability_executable` 仍是 `NOT_TESTED`。退出 0 不是阶段变化。
 
 ```bash
 python3 capabilities/loop_closure/tool_split.py --capability code-graph --cli-name codegraph --skill-claims-installed

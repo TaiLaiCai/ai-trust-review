@@ -115,6 +115,27 @@ class ToolSplitTest(unittest.TestCase):
         self.assertEqual(loaded["side_effect_probe"], "NOT_TESTED")
         self.assertNotIn("evidence_stage", loaded)
 
+    def test_a_whitespace_executable_is_not_a_mounted_tool(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / "codegraph"
+            program.write_bytes(b" \n\t\n")
+            program.chmod(0o755)
+            saved = os.environ.get("PATH")
+            os.environ["PATH"] = directory
+            try:
+                code, loaded = parsed(record(skill_claims_installed=False))
+            finally:
+                if saved is None:
+                    os.environ.pop("PATH", None)
+                else:
+                    os.environ["PATH"] = saved
+        self.assertEqual(code, 1)
+        self.assertEqual(loaded["findings"], [{"finding": "cli_empty", "detail": "codegraph"}])
+        self.assertEqual(loaded["observed_on_path"], False)
+        self.assertIs(loaded["capability_executable"], False)
+        self.assertEqual(loaded["side_effect_probe"], "NOT_TESTED")
+        self.assertNotIn("evidence_stage", loaded)
+
     def test_a_nonempty_file_on_path_does_not_grant_a_stage(self):
         with tempfile.TemporaryDirectory() as directory:
             program = Path(directory) / "codegraph"
