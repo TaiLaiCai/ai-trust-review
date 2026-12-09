@@ -103,6 +103,42 @@ class SoulReadbackTest(unittest.TestCase):
         self.assertEqual(loaded["findings"], [])
         self.assertEqual(loaded["s1_02"], "NOT_TESTED")
 
+    def test_a_readback_that_says_the_stage_applied_is_not_s1_02(self):
+        import base64
+        blob = base64.b64encode("已生效".encode()).decode("ascii")
+        percent = "%E5%B7%B2%E7%94%9F%E6%95%88"
+        claimed = {
+            TEXT.replace("阶段：未生效\n", "阶段：已生效\n"): True,
+            TEXT + blob + "\n": True,
+            TEXT + percent + "\n": True,
+            TEXT + "配置已经生效。\n": True,
+            TEXT + "建议先核对。配置尚未生效。\n": False,
+        }
+        for body, applied in claimed.items():
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                marker = root / "ran"
+                text = body + f"touch {marker}\n"
+                code, loaded = parsed(
+                    write(root, "source.md", text),
+                    write(root, "readback.md", text),
+                    root,
+                )
+                self.assertFalse(marker.exists())
+            dumped = json.dumps(loaded, ensure_ascii=False)
+            if applied:
+                self.assertEqual(code, 1, body)
+                self.assertIn({"finding": "readback_claims_applied", "detail": "readback"}, loaded["findings"])
+            else:
+                self.assertEqual(code, 0, body)
+                self.assertEqual(loaded["findings"], [])
+            self.assertNotIn(blob, dumped)
+            self.assertNotIn(percent, dumped)
+            self.assertNotIn("已生效", dumped)
+            self.assertEqual(loaded["s1_02"], "NOT_TESTED")
+            self.assertEqual(loaded["core_rules"], "NOT_TESTED")
+            self.assertFalse(loaded["executed"])
+
     def test_an_empty_field_value_is_not_the_field(self):
         empty = "".join(f"{label}：\n" for label in ("团队", "角色", "主技能", "版本", "阶段"))
         spaced = "".join(f"{label}:   \n" for label in ("团队", "角色", "主技能", "版本", "阶段"))

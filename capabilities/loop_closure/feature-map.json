@@ -274,7 +274,7 @@
     {
       "id": "soul-readback",
       "command": "python3 -m unittest capabilities/loop_closure/tests/test_soul_readback.py -q",
-      "expected": "soul-readback/v1: source and readback are two different files that were read; a rule count, the same path, different bytes, a missing label, a negated label, or a colon with an empty value is not a pass; a field may use a fullwidth or ASCII colon when that line has a value; core_rules and independent_reload stay NOT_TESTED; exit 0 is not S1-02",
+      "expected": "soul-readback/v1: source and readback are two different files that were read; a rule count, the same path, different bytes, a missing label, a negated label, or a colon with an empty value is not a pass; a field may use a fullwidth or ASCII colon when that line has a value; a readback that says the stage already applied, including an encoded form, is readback_claims_applied; 尚未生效 can still exit 0; core_rules and independent_reload stay NOT_TESTED; exit 0 is not S1-02",
       "tests": [
         "test_matching_files_do_not_grant_s1_02",
         "test_a_rule_count_is_not_accepted",

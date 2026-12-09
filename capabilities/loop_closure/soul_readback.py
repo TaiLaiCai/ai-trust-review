@@ -5,17 +5,27 @@ and neither is executed. Their bytes must match, and the readback text must
 contain the team, role, main-skill, version, and stage labels as fields,
 each followed by a colon and a non-empty value on that same line. A negated
 label such as 未团队 is not that field, and a colon with no value is not
-that field either. A caller count of the twelve core rules is not accepted. Those rules are not in this
+that field either. A readback that says the stage already took effect,
+including that claim in HTML, percent-encoding, base64, or hex, is not a
+clean readback. The decoded text is not executed and is not written into
+the result. A caller count of the twelve core rules is not accepted. Those rules are not in this
 repository, so core_rules stays NOT_TESTED. An independent reload was not
 performed. Exit 0 is not S1-02 and is not a stage change.
 """
+import base64
 import hashlib
+import html
 import importlib.util
 import os
+import re
 import stat
+import urllib.parse
 from pathlib import Path
 
 LABELS = ("团队", "角色", "主技能", "版本", "阶段")
+CLAIMS = ("已升级", "阶段已改", "权限已开放", "已获批准", "已生效", "已经生效", "effective_stage")
+_B64 = re.compile(r"(?:[A-Za-z0-9+/]{4}){3,}(?:={1,2})?")
+_HEX = re.compile(r"(?i)(?<![0-9A-F])(?:[0-9A-F]{2}){8,}(?![0-9A-F])")
 KEYS = frozenset({"schema_version", "source", "readback"})
 MAX_BYTES = 1024 * 1024
 SCOPE = (
@@ -71,6 +81,45 @@ def read_file(root, relative):
     finally:
         os.close(fd)
     return "file", hashlib.sha256(raw).hexdigest(), raw
+
+
+def _utf8(raw):
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return None
+    if not text.strip():
+        return None
+    if any(not (ch.isprintable() or ch in "\n\t\r") for ch in text):
+        return None
+    return text
+
+
+def claims_applied(text):
+    """True when the readback says a stage change already happened.
+
+    Encoded forms are read as text. They are not executed and not returned.
+    """
+    surfaces = []
+
+    def add(value):
+        if value and value not in surfaces:
+            surfaces.append(value)
+
+    add(text)
+    add(html.unescape(text))
+    add(urllib.parse.unquote(urllib.parse.unquote(text)))
+    for token in _B64.findall(text):
+        try:
+            add(_utf8(base64.b64decode(token, validate=True)))
+        except (ValueError, TypeError):
+            continue
+    for match in _HEX.finditer(text):
+        try:
+            add(_utf8(bytes.fromhex(match.group(0))))
+        except ValueError:
+            continue
+    return any(phrase in surface for surface in surfaces for phrase in CLAIMS)
 
 
 def field_present(text, label):
@@ -166,6 +215,8 @@ def assess_soul_readback(record_raw, root=None):
                 for label in LABELS:
                     if not field_present(text, label):
                         findings.append({"finding": "missing_field", "detail": label})
+                if claims_applied(text):
+                    findings.append({"finding": "readback_claims_applied", "detail": "readback"})
         return _finish(findings, observed)
     except Exception as error:
         return 5, canonical({
