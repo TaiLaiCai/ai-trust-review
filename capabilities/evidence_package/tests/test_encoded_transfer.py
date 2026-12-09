@@ -70,6 +70,28 @@ class EncodedTransferTests(unittest.TestCase):
             self.assertFalse(report["files_modified"])
             self.assertNotIn("evidence_stage", report)
 
+    def test_a_status_word_is_not_a_log(self):
+        import base64
+        note = "简介。\n".encode()
+        self.source.write_bytes(note)
+        code, report = transfer.assess(self.source, self.write_transfer(document(note)))
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+        self.assertEqual(report["s2_06"], "NOT_TESTED")
+        blob = base64.b64encode(b"reproduced").decode("ascii")
+        for raw in (b"PASS\n", "已生效\n".encode(), "ＰＡＳＳ".encode(), blob.encode()):
+            self.source.write_bytes(raw)
+            code, report = transfer.assess(self.source, self.write_transfer(document(raw)))
+            dumped = json.dumps(report, ensure_ascii=False)
+            self.assertEqual(code, 1, raw)
+            self.assertEqual(report["finding"], "status_transfer")
+            self.assertTrue(report["same_bytes"])
+            self.assertTrue(report["declared_matches_recomputed"])
+            self.assertEqual(report["s2_06"], "NOT_TESTED")
+            self.assertNotIn("PASS", dumped)
+            self.assertNotIn(blob, dumped)
+            self.assertNotIn("evidence_stage", report)
+
     def test_a_printed_sha_is_not_accepted_when_it_disagrees(self):
         raw = self.source.read_bytes()
         lied = document(raw, digest="0" * 64)

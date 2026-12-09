@@ -9,12 +9,14 @@ invalid transfer. The payload is data: it is not executed, and neither file
 is modified. This process is not an independent reader.
 
 Exit codes: 0 decoded bytes and the declared count and digest match a
-non-empty original; 1 they do not, or both sides are empty or whitespace;
+non-empty original that is not only a status word; 1 they do not, both
+sides are empty or whitespace, or the payload is only a status word;
 5 a path or the transfer shape cannot be read.
 """
 import argparse
 import base64
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -82,6 +84,15 @@ def load_transfer(path):
     return document
 
 
+def _status_only(raw):
+    """True when the whole payload is a status word. A longer note is not."""
+    path = Path(__file__).resolve().parents[1] / "loop_closure" / "map_coverage.py"
+    spec = importlib.util.spec_from_file_location("map_coverage_for_encoded_transfer", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module._only_status(raw)
+
+
 def _invisible_only(raw):
     """True when UTF-8 text is empty after Cf removal, NFKC and strip."""
     try:
@@ -135,6 +146,8 @@ def assess(original_path, transfer_path):
         finding = "declared_digest_mismatch"
     elif not decoded.strip() or _invisible_only(decoded):
         finding = "blank_transfer"
+    elif _status_only(decoded):
+        finding = "status_transfer"
     else:
         finding = None
     return (0 if finding is None else 1), _report(same, len(decoded), recomputed, declared_ok, finding)

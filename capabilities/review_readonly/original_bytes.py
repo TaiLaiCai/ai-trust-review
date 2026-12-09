@@ -7,11 +7,13 @@ leading line number is line_numbers_written_back. Any other difference is
 bytes_differ. Neither file is modified. This process is not an independent
 reader, so independent_readback stays NOT_TESTED.
 
-Exit codes: 0 non-empty bytes match; 1 they do not, or both files are
-empty or whitespace; 5 a path cannot be read.
+Exit codes: 0 non-empty prose matches; 1 they do not, both files are
+empty or whitespace, or the whole file is only a status word; 5 a path
+cannot be read.
 """
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -62,6 +64,15 @@ def line_numbers_added(original, delivered):
     return True
 
 
+def _status_only(raw):
+    """True when the whole file is a status word. A longer note is not."""
+    path = Path(__file__).resolve().parents[1] / "loop_closure" / "map_coverage.py"
+    spec = importlib.util.spec_from_file_location("map_coverage_for_original_bytes", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module._only_status(raw)
+
+
 def _invisible_only(raw):
     """True when UTF-8 text is empty after Cf removal, NFKC and strip."""
     try:
@@ -79,6 +90,8 @@ def assess(original_path, delivered_path):
     same = original == delivered
     if same and (not original.strip() or _invisible_only(original)):
         finding = "blank_bytes"
+    elif same and _status_only(original):
+        finding = "status_bytes"
     elif same:
         finding = None
     elif numbered:

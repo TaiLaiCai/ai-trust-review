@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -44,6 +45,30 @@ class OriginalBytesTests(unittest.TestCase):
             self.assertTrue(report["same_bytes"])
             self.assertEqual(report["independent_readback"], "NOT_TESTED")
             self.assertFalse(report["files_modified"])
+            self.assertNotIn("evidence_stage", report)
+
+    def test_a_status_word_is_not_a_delivery(self):
+        import base64
+        note = "简介。\n".encode()
+        self.source.write_bytes(note)
+        copy = self.root / "copy.txt"
+        copy.write_bytes(note)
+        code, report = original.assess(self.source, copy)
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+        self.assertEqual(report["independent_readback"], "NOT_TESTED")
+        blob = base64.b64encode(b"reproduced").decode("ascii")
+        for raw in (b"PASS\n", "已生效\n".encode(), "ＰＡＳＳ".encode(), blob.encode()):
+            self.source.write_bytes(raw)
+            copy.write_bytes(raw)
+            code, report = original.assess(self.source, copy)
+            dumped = json.dumps(report, ensure_ascii=False)
+            self.assertEqual(code, 1, raw)
+            self.assertEqual(report["finding"], "status_bytes")
+            self.assertTrue(report["same_bytes"])
+            self.assertEqual(report["independent_readback"], "NOT_TESTED")
+            self.assertNotIn("PASS", dumped)
+            self.assertNotIn(blob, dumped)
             self.assertNotIn("evidence_stage", report)
 
     def test_cat_n_prefixes_are_line_numbers_written_back(self):
