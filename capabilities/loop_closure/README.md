@@ -64,6 +64,10 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 
 纯函数 `assess_decisions(previous_raw, current_raw)` 在 [decisions.py](decisions.py)。它核对 [证据模板](../../docs/standards/05-审查记录与证据模板.md) 第 7 节的追加表：当前字节必须以前一份原文开头。用一行 `pass` 换掉原来的 `fail` 或 `hold` → `history_overwritten`。每一行六个制表符字段，结果只能是 `pass`、`fail`、`hold`，证据是 `路径<空格>64位sha256`。`credit_ledger` 恒为 false。退出 0 不是业务 PASS，也不是阶段变化。
 
+## 技能绑定 · skill-binding/v1
+
+纯函数 `assess_skill_binding(record_raw)` 在 [skill_binding.py](skill_binding.py)。它核对 [阶段 1](../../docs/standards/01-阶段1-深度介入.md) 的两条否决：`discovery` 为 `global_install` 或 `file_exists` → `not_this_profile`，文件存在或全局安装不能代替本 profile 的调用。`reset` 为 true 且 `profile_id` 与 `previous_profile_id` 相同 → `reused_profile`。`skill_view` 恒为 `NOT_TESTED`。退出 0 不是阶段变化，也不证明新会话加载过该技能。
+
 ## 验证
 
 ```bash
@@ -81,4 +85,4 @@ python3 capabilities/loop_closure/detect.py --version
 
 名字比较前去 Cf 再 NFKC 的回归在 `tests/test_detect.py`（仅零宽、夹零宽、ZWJ 前缀、全角、真实大小写）。地图覆盖在 `tests/test_map_coverage.py`。登记列在 `tests/test_registry.py`。标准 06 第 3 节的重放清单在 `tests/test_detector_replay.py`，一条清单项对应一个 `test_replay_*`。计数以 `python3 -m unittest discover -s capabilities/loop_closure/tests -v` 打印的 Ran 行为准，本文件不另写手写总数。
 
-独立主体复跑 NOT_TESTED，不能自签验收。真实闭环报告上的实测 NOT_TESTED。与 `control/loop_status` 棘轮的联合接入 NOT_TESTED（本组件不调用它）。`control/loop_status` 的身份比较与这里同一顺序。零宽那五个字符是删掉，自批仍是同一身份。`ad\u3000min` 收成 `ad min`，不等于 `admin`。作者文字里的空格不再把整张地图判成输入错误。LS-5 这里只做列结构和调用方给来的测试字节；旧实现上变红、新实现上变绿、文件在真实树上、CI 作业跑到该测试，均为 NOT_TESTED。纠正单检查只核对字段形状，`executed_red_green` 保持 NOT_TESTED。三轮记录只核对公开类别和交付引用，`challenges_executed` 保持 NOT_TESTED。决策记录只核对追加形状，`credit_ledger` 保持 false。LS-6 信号/回滚记录、LS-9 旧检测器红证据、LS-10 真实根首次运行仍未实现。LS-1/LS-2 的 v4.1 原文不在本仓库，不在这里另造判据。S1-01～08 与 S2-01～08 的阶段结论不由本工具改写。
+独立主体复跑 NOT_TESTED，不能自签验收。真实闭环报告上的实测 NOT_TESTED。与 `control/loop_status` 棘轮的联合接入 NOT_TESTED（本组件不调用它）。`control/loop_status` 的身份比较与这里同一顺序。零宽那五个字符是删掉，自批仍是同一身份。`ad\u3000min` 收成 `ad min`，不等于 `admin`。作者文字里的空格不再把整张地图判成输入错误。LS-5 这里只做列结构和调用方给来的测试字节；旧实现上变红、新实现上变绿、文件在真实树上、CI 作业跑到该测试，均为 NOT_TESTED。纠正单检查只核对字段形状，`executed_red_green` 保持 NOT_TESTED。三轮记录只核对公开类别和交付引用，`challenges_executed` 保持 NOT_TESTED。决策记录只核对追加形状，`credit_ledger` 保持 false。技能绑定只核对发现来源和重置后的 profile id，`skill_view` 保持 NOT_TESTED。LS-6 信号/回滚记录、LS-9 旧检测器红证据、LS-10 真实根首次运行仍未实现。LS-1/LS-2 的 v4.1 原文不在本仓库，不在这里另造判据。S1-01～08 与 S2-01～08 的阶段结论不由本工具改写。
