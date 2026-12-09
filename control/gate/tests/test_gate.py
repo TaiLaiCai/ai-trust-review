@@ -391,6 +391,42 @@ class VersionAndFreeze(unittest.TestCase):
         self.assertTrue(u["map_count_paused"])
         self.assertIsNone(u["effective_stage"])
 
+    def test_thirty_days_without_a_counted_pass_pauses_and_hides_the_challenge(self):
+        recent = Log()
+        recent.result("t1", real_business_run=True, ts="2026-11-02T00:00:01Z")
+        recent.result("t2", real_business_run=True, ts="2026-12-02T00:00:00Z")
+        self.assertFalse(unit(recent)[0]["stale"])
+        self.assertEqual(unit(recent)[0]["streak"], 2)
+        log = Log()
+        log.result("t1", real_business_run=True, ts="2026-11-02T00:00:01Z")
+        log.result("t2", real_business_run=True, ts="2026-12-02T00:00:01Z")
+        log.control("stale_challenge_recorded", ts="2026-12-02T00:00:02Z")
+        log.control("stale_challenge_recorded", approval_ref="approval://owner/challenge",
+                    ts="2026-12-02T00:00:03Z", reason="hidden text stays in the log only")
+        log.result("t3", real_business_run=True, ts="2026-12-02T00:00:04Z")
+        u, effects, state = unit(log)
+        self.assertEqual(effects, [
+            "COUNTED", "PAUSED_STALE", "REJECTED", "CONTROL_APPLIED", "COUNTED",
+        ])
+        self.assertFalse(u["stale"])
+        self.assertEqual(u["streak"], 2)
+        self.assertEqual(u["last_counted_ts"], "2026-12-02T00:00:04Z")
+        self.assertIsNone(u["effective_stage"])
+        self.assertNotIn("hidden text stays in the log only", state["decisions"][3]["reason"])
+
+    def test_version_change_does_not_clear_stale(self):
+        log = Log()
+        log.result("t1", ts="2026-11-02T00:00:01Z")
+        log.result("t2", ts="2026-12-02T00:00:01Z")
+        log.control("version_change", versions=dict(V1, skill="s2"), ts="2026-12-02T00:00:02Z")
+        log.result("t3", versions=dict(V1, skill="s2"), ts="2026-12-02T00:00:03Z")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "PAUSED_STALE", "CONTROL_APPLIED", "PAUSED_STALE"])
+        self.assertTrue(u["stale"])
+        self.assertEqual(u["streak"], 0)
+        self.assertIsNone(u["evidence_stage_candidate"])
+        self.assertIsNone(u["effective_stage"])
+
     def test_map_restored_without_a_pause_is_rejected(self):
         log = Log()
         log.control("map_restored", approval_ref="approval://owner/map-rerun")

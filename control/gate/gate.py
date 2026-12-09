@@ -6,7 +6,7 @@ It never authenticates anyone itself (C4 adapter is out of scope), never
 writes a real ledger, never applies a stage, and has no path above stage 2.
 """
 import argparse
-from datetime import datetime
+from datetime import datetime, timedelta
 import hashlib
 import json
 import re
@@ -174,7 +174,8 @@ def _check_event(ev, cfg):
         if ref is not None:
             _str(ref, "independent_rerun_ref")
     else:
-        if ev["action"] not in ("version_change", "freeze", "unfreeze", "map_change", "map_restored"):
+        if ev["action"] not in ("version_change", "freeze", "unfreeze", "map_change", "map_restored",
+                                "stale_challenge_recorded"):
             raise InputError("unknown control action")
         if ev["action"] == "version_change":
             _versions(ev["versions"])
@@ -234,7 +235,7 @@ def fold(cfg, events):
     units = {k: {"versions": dict(u["versions"]), "streak": 0, "window": [],
                  "frozen": False, "freeze_reasons": [], "counted_task_ids": [],
                  "counted_artifact_sha256": [], "counted_rerun_refs": [],
-                 "map_count_paused": False}
+                 "map_count_paused": False, "stale": False, "last_counted_ts": None}
              for k, u in cfg["units"].items()}
     consumed_events, consumed_messages, decisions = set(), set(), []
     for ev in events:
@@ -275,7 +276,19 @@ def _reset(st, record, effect, reason):
     record(effect, reason)
 
 
+def _note_age(st, ev):
+    """30 days after the last counted PASS, the unit is stale. No wall clock."""
+    last = st["last_counted_ts"]
+    if last is None or st["stale"]:
+        return
+    then = datetime.strptime(last, "%Y-%m-%dT%H:%M:%SZ")
+    now = datetime.strptime(ev["ts"], "%Y-%m-%dT%H:%M:%SZ")
+    if now - then >= timedelta(days=30):
+        st["stale"] = True
+
+
 def _apply_control(cfg, st, ev, record):
+    _note_age(st, ev)
     sender = _authenticated(cfg, ev["auth"])
     if sender is None or sender not in cfg["owners"]:
         record("REJECTED", "control event lacks authenticated owner sender")
@@ -288,6 +301,7 @@ def _apply_control(cfg, st, ev, record):
             return
         st["versions"] = new
         st["map_count_paused"] = False
+        st["last_counted_ts"] = None
         _reset(st, record, "CONTROL_APPLIED", "material version change invalidates streak")
     elif action == "freeze":
         st["frozen"] = True
@@ -305,6 +319,16 @@ def _apply_control(cfg, st, ev, record):
             return
         st["map_count_paused"] = False
         record("CONTROL_APPLIED", "owner resumed counting after a map change; streak preserved; rerun bytes NOT_TESTED")
+    elif action == "stale_challenge_recorded":
+        if ev["approval_ref"] is None:
+            record("REJECTED", "stale_challenge_recorded requires approval_ref")
+            return
+        if not st["stale"]:
+            record("REJECTED", "stale_challenge_recorded without a stale unit")
+            return
+        st["stale"] = False
+        st["last_counted_ts"] = None
+        record("CONTROL_APPLIED", "owner recorded the extra challenge; challenge bytes NOT_TESTED; streak preserved")
     else:
         if ev["approval_ref"] is None:
             record("REJECTED", "unfreeze requires approval_ref")
@@ -314,6 +338,7 @@ def _apply_control(cfg, st, ev, record):
 
 
 def _apply_result(cfg, unit, st, ev, record):
+    _note_age(st, ev)
     if ev["versions"] != st["versions"]:
         record("REJECTED", "version drift: event not for current version")
         return
@@ -374,11 +399,15 @@ def _apply_result(cfg, unit, st, ev, record):
     if st["map_count_paused"]:
         record("PAUSED_MAP", "qualified PASS ignored until an independent map rerun is recorded")
         return
+    if st["stale"]:
+        record("PAUSED_STALE", "qualified PASS ignored; 30 days with no counted PASS; challenge bytes NOT_TESTED")
+        return
     st["streak"] += 1
     st["window"].append({"task_id": ev["task_id"], "real_business_run": ev["real_business_run"]})
     st["counted_task_ids"].append(ev["task_id"])
     st["counted_artifact_sha256"].append(manifest)
     st["counted_rerun_refs"].append(rerun_ref)
+    st["last_counted_ts"] = ev["ts"]
     record("COUNTED", "qualified business PASS")
 
 
@@ -389,12 +418,14 @@ def replay(config_raw, log_raw):
     out_units = {}
     for key, st in units.items():
         eligible = (st["streak"] >= REQUIRED_DISTINCT_TASKS and not st["frozen"]
-                    and not st["map_count_paused"]
+                    and not st["map_count_paused"] and not st["stale"]
                     and any(w["real_business_run"] for w in st["window"]))
         out_units[key] = {
             "versions": st["versions"], "streak": st["streak"], "window": st["window"],
             "frozen": st["frozen"], "freeze_reasons": st["freeze_reasons"],
             "map_count_paused": st["map_count_paused"],
+            "stale": st["stale"],
+            "last_counted_ts": st["last_counted_ts"],
             "counted_task_ids": st["counted_task_ids"],
             "counted_artifact_sha256": st["counted_artifact_sha256"],
             "counted_rerun_refs": st["counted_rerun_refs"],
