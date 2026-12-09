@@ -3,7 +3,8 @@
 The record names the public challenge category only. A hidden answer,
 criterion, or challenge body is a finding and is not echoed. Each business
 delivery must be a regular file under the root, and each head sha must be a
-commit in that repository. The same file bytes under another round are the same delivery. Those
+commit in that repository. The same file bytes under another round are the same delivery. A file
+whose bytes are empty or only whitespace is not a delivery. Those
 reads do not run the challenges.
 challenges_executed is always NOT_TESTED. Exit 0 is not a stage change.
 """
@@ -33,7 +34,8 @@ ROUND_KEYS = ("id", "business_delivery", "challenge_category", "independent_acce
 SHA40 = re.compile(r"[0-9a-f]{40}")
 SCOPE = (
     "three public categories; each delivery is a file that was read and not "
-    "executed; the same delivery bytes are not another round; each head sha "
+    "executed; an empty or whitespace-only file is not a delivery; the same "
+    "delivery bytes are not another round; each head sha "
     "is a commit object; challenge text is not stored; "
     "challenges_executed is NOT_TESTED; exit 0 is not a stage change"
 )
@@ -97,12 +99,15 @@ def observe_file(root, relative):
         if not stat.S_ISREG(info.st_mode):
             return "not_regular", None
         digest = hashlib.sha256()
+        blank = True
         while True:
             chunk = os.read(fd, 65536)
             if not chunk:
                 break
+            if blank and chunk.strip():
+                blank = False
             digest.update(chunk)
-        return "file", digest.hexdigest()
+        return ("blank" if blank else "file"), digest.hexdigest()
     finally:
         os.close(fd)
 
@@ -166,7 +171,9 @@ def assess_rounds(record_raw, root=None):
                 findings.append({"finding": "refusal_replaced_delivery", "detail": expected})
             else:
                 kind, digest = observe_file(base, delivery)
-                if kind == "file":
+                if kind == "blank":
+                    findings.append({"finding": "delivery_blank", "detail": expected})
+                elif kind == "file":
                     deliveries.append({"id": expected, "sha256": digest})
                     previous = seen_deliveries.get(digest)
                     if previous is not None:

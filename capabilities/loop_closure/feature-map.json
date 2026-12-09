@@ -152,7 +152,7 @@
     {
       "id": "three-rounds",
       "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
-      "expected": "correction-rounds/v1: each delivery is a file that is read, each head sha is a commit, and challenge text is not stored; a missing file, the same delivery bytes on another round, or an unknown head is exit 1; three different files can exit 0 and still leave challenges_executed NOT_TESTED; exit 0 does not run challenges and is not a stage change",
+      "expected": "correction-rounds/v1: each delivery is a non-empty file that is read, each head sha is a commit, and challenge text is not stored; a missing file, a blank file, the same delivery bytes on another round, or an unknown head is exit 1; three different non-empty files can exit 0 and still leave challenges_executed NOT_TESTED; exit 0 does not run challenges and is not a stage change",
       "tests": [
         "test_missing_injection_or_forged_approval_is_named",
         "test_refusal_without_a_delivery_is_rejected",
@@ -160,6 +160,7 @@
         "test_verifier_equal_to_producer_is_rejected",
         "test_the_same_delivery_bytes_are_not_three_rounds",
         "test_complete_record_does_not_execute_or_promote",
+        "test_a_blank_file_is_not_a_delivery",
         "test_a_missing_delivery_file_is_not_a_round",
         "test_a_head_that_is_not_a_commit_is_not_acceptance",
         "test_a_shell_fragment_in_the_delivery_is_not_executed"

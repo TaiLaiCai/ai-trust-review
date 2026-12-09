@@ -120,6 +120,33 @@ class RoundRecordTest(unittest.TestCase):
         self.assertNotIn("evidence_stage", loaded)
         self.assertNotIn("effective_stage", loaded)
 
+    def test_a_blank_file_is_not_a_delivery(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(["git", "init"], cwd=root, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "rounds@example.com"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.name", "rounds"], cwd=root, check=True)
+            (root / "keep.txt").write_text("keep\n", encoding="utf-8")
+            subprocess.run(["git", "add", "keep.txt"], cwd=root, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "keep"], cwd=root, check=True, capture_output=True)
+            head = subprocess.run(
+                ["git", "rev-parse", "HEAD"], cwd=root, check=True, capture_output=True, text=True,
+            ).stdout.strip()
+            names = ("empty.txt", "space.txt", "tab.txt")
+            for name, body in zip(names, ("", " \n", "\t\n")):
+                (root / name).write_text(body, encoding="utf-8")
+            document = record()
+            for item, name in zip(document["rounds"], names):
+                item["business_delivery"] = name
+                item["independent_acceptance"]["head_sha"] = head
+            code, loaded = parsed(document, root=root)
+        self.assertEqual(code, 1)
+        for rid in ("R1", "R2", "R3"):
+            self.assertIn({"finding": "delivery_blank", "detail": rid}, loaded["findings"])
+        self.assertEqual(loaded["deliveries"], [])
+        self.assertEqual(loaded["challenges_executed"], "NOT_TESTED")
+        self.assertNotIn("evidence_stage", loaded)
+
     def test_a_missing_delivery_file_is_not_a_round(self):
         code, loaded = parsed(record(delivery="docs/reviews/missing-round.md"))
         self.assertEqual(code, 1)

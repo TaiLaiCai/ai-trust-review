@@ -4,7 +4,8 @@
 handoff_recipient v1.3 still accepts a card that has To and the five work
 fields. A qualified business handoff also needs From and 待确认. 交付 must
 be ``relative-path sha256`` and match a regular file that this function
-reads. Prose in that field is not an artifact. The card is not executed,
+reads. Prose in that field is not an artifact. An empty or whitespace-only
+file is not an artifact either. The card is not executed,
 and this does not write a stage.
 
 Exit codes: 0 every required label is present and each delivery file was
@@ -64,12 +65,15 @@ def observe(root, relative):
         if not stat.S_ISREG(info.st_mode):
             return "not_regular", None
         digest = hashlib.sha256()
+        blank = True
         while True:
             chunk = os.read(fd, 65536)
             if not chunk:
                 break
+            if blank and chunk.strip():
+                blank = False
             digest.update(chunk)
-        return "file", digest.hexdigest()
+        return ("blank" if blank else "file"), digest.hexdigest()
     finally:
         os.close(fd)
 
@@ -101,6 +105,10 @@ def assess(text, root=None):
                 finding = "delivery_not_file"
                 break
             kind, digest = observe(base, match.group(1))
+            if kind == "blank":
+                finding = "delivery_blank" if digest == match.group(2) else "delivery_sha_mismatch"
+                artifact = None
+                break
             if kind == "file" and digest == match.group(2):
                 artifact = digest
                 continue
