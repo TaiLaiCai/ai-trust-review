@@ -33,7 +33,11 @@ RESULT_FIELDS = {"task_id", "task_revision", "producer_message_id",
                  "artifact_manifest_sha256", "independent_rerun_ref", "criteria_sha256",
                  "commit_sha", "ci_head_sha"}
 CONTROL_FIELDS = {"action", "versions", "reason", "approval_ref"}
-OPTIONAL = {"body"}  # untrusted free data; the gate never reads it
+OPTIONAL = {"body", "activity"}  # body is untrusted and unread; activity is a named run kind
+NOT_BUSINESS = frozenset({
+    "refusal", "skill_install", "identity_self_report", "unit_tests_green",
+    "chief_all_pass", "hash_command", "format_lint", "config_check", "tool_self_test",
+})
 
 
 class InputError(ValueError):
@@ -184,6 +188,9 @@ def _check_event(ev, cfg):
             head = ev[label]
             if head is not None and not (isinstance(head, str) and HEX40.fullmatch(head)):
                 raise InputError(f"{label} must be null or 40 lowercase hex")
+        activity = ev.get("activity")
+        if activity is not None and not (isinstance(activity, str) and activity.strip()):
+            raise InputError("activity must be absent or a non-empty string")
     else:
         if ev["action"] not in ("version_change", "freeze", "unfreeze", "map_change", "map_restored",
                                 "stale_challenge_recorded", "withdraw_promotion"):
@@ -455,6 +462,11 @@ def _apply_result(cfg, unit, st, ev, record):
         return _reset(st, record, "RESET", "NOT_TESTED: missing evidence breaks the chain")
     if commit is not None and commit != ci_head:
         record("HEAD_MISMATCH", "commit_sha and ci_head_sha are not the same candidate")
+        return
+    activity = ev.get("activity")
+    if activity in NOT_BUSINESS or (ev["real_business_run"] and not activity):
+        record("NOT_BUSINESS",
+               "refusal, install, identity report, green tests, chief all-pass, hash, lint, config check, or tool self-test is not a business event")
         return
     if st["frozen"]:
         record("PAUSED_FROZEN", "qualified PASS ignored while frozen")

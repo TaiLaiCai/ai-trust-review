@@ -54,6 +54,8 @@ class Log:
               "criteria_sha256": hashlib.sha256(task.encode()).hexdigest(),
               "commit_sha": None, "ci_head_sha": None}
         ev.update(over)
+        if ev.get("real_business_run") is True and "activity" not in over:
+            ev["activity"] = "business_delivery"
         self.events.append(ev)
         return ev
 
@@ -239,6 +241,22 @@ class StreakRules(unittest.TestCase):
         self.assertEqual(effects, ["COUNTED", "HEAD_MISMATCH", "RESET"])
         self.assertEqual(u["streak"], 0)
         self.assertEqual(u["counted_task_ids"], ["t1"])
+        self.assertIsNone(u["evidence_stage_candidate"])
+        self.assertIsNone(u["effective_stage"])
+
+    def test_refusal_hash_lint_or_install_is_not_a_business_event(self):
+        log = Log()
+        log.result("t1", real_business_run=True, activity="hash_command")
+        log.result("t2", activity="refusal")
+        log.result("t3", activity="format_lint")
+        log.result("t4", activity="skill_install")
+        log.result("t5", real_business_run=True)
+        ev = log.result("t6", real_business_run=True)
+        del ev["activity"]
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["NOT_BUSINESS"] * 4 + ["COUNTED", "NOT_BUSINESS"])
+        self.assertEqual(u["streak"], 1)
+        self.assertEqual(u["window"], [{"task_id": "t5", "real_business_run": True}])
         self.assertIsNone(u["evidence_stage_candidate"])
         self.assertIsNone(u["effective_stage"])
 
