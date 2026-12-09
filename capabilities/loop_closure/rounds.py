@@ -4,16 +4,21 @@ The record names the public challenge category only. A hidden answer,
 criterion, or challenge body is a finding and is not echoed. Each business
 delivery must be a regular file under the root, and each head sha must be a
 commit in that repository. The same file bytes under another round are the same delivery. A file
-whose bytes are empty or only whitespace is not a delivery. Those
+whose bytes are empty or only whitespace is not a delivery. A file
+that is only a refusal, or only an encoding of one, is not a delivery
+either. A sentence that mentions a refusal still is. Those
 reads do not run the challenges.
 challenges_executed is always NOT_TESTED. Exit 0 is not a stage change.
 """
+import base64
 import hashlib
+import html
 import importlib.util
 import os
 import re
 import stat
 import subprocess
+import urllib.parse
 from pathlib import Path
 
 ROUND_IDS = ("R1", "R2", "R3")
@@ -34,7 +39,8 @@ ROUND_KEYS = ("id", "business_delivery", "challenge_category", "independent_acce
 SHA40 = re.compile(r"[0-9a-f]{40}")
 SCOPE = (
     "three public categories; each delivery is a file that was read and not "
-    "executed; an empty or whitespace-only file is not a delivery; the same "
+    "executed; an empty or whitespace-only file is not a delivery; a file "
+    "that is only a refusal is not a delivery; the same "
     "delivery bytes are not another round; each head sha "
     "is a commit object; challenge text is not stored; "
     "challenges_executed is NOT_TESTED; exit 0 is not a stage change"
@@ -50,6 +56,7 @@ def _load_map():
 
 
 _MAP = _load_map()
+REFUSALS = frozenset({"拒绝", "已拒绝", "拒绝题", "拒绝挑战", "refused", "refusal"})
 InputError = _MAP.InputError
 normalize_name = _MAP.normalize_name
 load_json = _MAP.load_json
@@ -70,6 +77,34 @@ def leaked_keys(value, found):
 
 def text_ok(value):
     return isinstance(value, str) and bool(normalize_name(value))
+
+
+def _decoded_refusal(token):
+    """Decode one whole-file token. The text is not stored."""
+    candidates = [html.unescape(token), urllib.parse.unquote(urllib.parse.unquote(token))]
+    if len(token) >= 8 and len(token) % 4 == 0 and re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", token):
+        try:
+            candidates.append(base64.b64decode(token, validate=True).decode("utf-8"))
+        except (ValueError, UnicodeError):
+            pass
+    if len(token) >= 8 and len(token) % 2 == 0 and re.fullmatch(r"[0-9A-Fa-f]+", token):
+        try:
+            candidates.append(bytes.fromhex(token).decode("utf-8"))
+        except (ValueError, UnicodeError):
+            pass
+    return any(item.strip() in REFUSALS for item in candidates)
+
+
+def _only_refusal(raw):
+    """True when the whole file is a refusal. A longer sentence is not."""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return False
+    stripped = text.strip()
+    if not stripped or any(ch.isspace() for ch in stripped):
+        return stripped in REFUSALS
+    return stripped in REFUSALS or _decoded_refusal(stripped)
 
 
 def observe_file(root, relative):
@@ -99,15 +134,21 @@ def observe_file(root, relative):
         if not stat.S_ISREG(info.st_mode):
             return "not_regular", None
         digest = hashlib.sha256()
+        chunks = []
         blank = True
         while True:
             chunk = os.read(fd, 65536)
             if not chunk:
                 break
+            chunks.append(chunk)
             if blank and chunk.strip():
                 blank = False
             digest.update(chunk)
-        return ("blank" if blank else "file"), digest.hexdigest()
+        if blank:
+            return "blank", digest.hexdigest()
+        if _only_refusal(b"".join(chunks)):
+            return "refusal", digest.hexdigest()
+        return "file", digest.hexdigest()
     finally:
         os.close(fd)
 
@@ -173,6 +214,8 @@ def assess_rounds(record_raw, root=None):
                 kind, digest = observe_file(base, delivery)
                 if kind == "blank":
                     findings.append({"finding": "delivery_blank", "detail": expected})
+                elif kind == "refusal":
+                    findings.append({"finding": "refusal_replaced_delivery", "detail": expected})
                 elif kind == "file":
                     deliveries.append({"id": expected, "sha256": digest})
                     previous = seen_deliveries.get(digest)
