@@ -434,6 +434,29 @@ class VersionAndFreeze(unittest.TestCase):
         self.assertEqual(effects, ["REJECTED"])
         self.assertFalse(u["map_count_paused"])
 
+    def test_withdraw_promotion_clears_the_streak_and_does_not_restore_it(self):
+        log = Log()
+        log.result("t1", real_business_run=True)
+        log.result("t2", real_business_run=True)
+        log.result("t3", real_business_run=True)
+        self.assertEqual(unit(log)[0]["evidence_stage_candidate"], 2)
+        log.control("withdraw_promotion")
+        log.result("t4", real_business_run=True)
+        log.control("unfreeze")
+        log.control("unfreeze", approval_ref="approval://owner/rereview")
+        log.result("t1", real_business_run=True)
+        log.result("t5", real_business_run=True)
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, [
+            "COUNTED", "COUNTED", "COUNTED", "CONTROL_APPLIED", "PAUSED_FROZEN",
+            "REJECTED", "CONTROL_APPLIED", "NOOP_DUP_TASK", "COUNTED",
+        ])
+        self.assertEqual(u["streak"], 1)
+        self.assertFalse(u["frozen"])
+        self.assertEqual(u["counted_task_ids"], ["t1", "t2", "t3", "t5"])
+        self.assertIsNone(u["evidence_stage_candidate"])
+        self.assertIsNone(u["effective_stage"])
+
     def test_unfreeze_requires_approval_and_preserves_streak(self):
         log = Log()
         log.result("t1", real_business_run=True)

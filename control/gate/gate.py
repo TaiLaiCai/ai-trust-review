@@ -175,7 +175,7 @@ def _check_event(ev, cfg):
             _str(ref, "independent_rerun_ref")
     else:
         if ev["action"] not in ("version_change", "freeze", "unfreeze", "map_change", "map_restored",
-                                "stale_challenge_recorded"):
+                                "stale_challenge_recorded", "withdraw_promotion"):
             raise InputError("unknown control action")
         if ev["action"] == "version_change":
             _versions(ev["versions"])
@@ -329,6 +329,10 @@ def _apply_control(cfg, st, ev, record):
         st["stale"] = False
         st["last_counted_ts"] = None
         record("CONTROL_APPLIED", "owner recorded the extra challenge; challenge bytes NOT_TESTED; streak preserved")
+    elif action == "withdraw_promotion":
+        st["frozen"] = True
+        st["freeze_reasons"].append("promotion withdrawn; old streak is not a closed summary")
+        _reset(st, record, "CONTROL_APPLIED", "endorsement or false closure; streak cleared and frozen; effective_stage unchanged")
     else:
         if ev["approval_ref"] is None:
             record("REJECTED", "unfreeze requires approval_ref")
