@@ -81,6 +81,21 @@ def parsed(events, root):
 
 
 class BusinessDimensionsTest(unittest.TestCase):
+    def test_a_noop_source_is_not_a_dimension(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            body = event(root, "pack-1", "python3 tools/pack.py")
+            script = root / "const.py"
+            script.write_text("def main():\n    return 1\n", encoding="utf-8")
+            digest = hashlib.sha256(script.read_bytes()).hexdigest()
+            body["dimensions"]["source"] = f"const.py {digest}"
+            code, loaded = parsed([body], root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "dimension_noop", "detail": "pack-1 source"}, loaded["findings"])
+        self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+        self.assertFalse(loaded["command_executed"])
+        self.assertNotIn("evidence_stage", loaded)
+
     def test_six_files_do_not_count_a_real_task(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -99,6 +99,19 @@ class MapCoverageTests(unittest.TestCase):
             self.assertEqual(body((code, raw))["result"], "NO_REGRESSION")
             self.assertNotIn("CLOSED", body((code, raw))["result"])
 
+    def test_a_noop_source_is_not_a_measurement(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            script = root / "const.py"
+            script.write_text("def main():\n    return 1\n", encoding="utf-8")
+            digest = hashlib.sha256(script.read_bytes()).hexdigest()
+            code, raw = run(document([step("s1", "const.py " + digest)]), root=root)
+        self.assertEqual(code, 1)
+        self.assertIn("measured_source_noop", names((code, raw)))
+        self.assertEqual(body((code, raw))["measured"], [])
+        self.assertIn("not loop closure", body((code, raw))["scope"])
+        self.assertNotIn("CLOSED", body((code, raw))["result"])
+
     def test_empty_steps_rejected(self):
         code, raw = run(document([]), ids=())
         self.assertEqual(code, 1)

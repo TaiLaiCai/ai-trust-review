@@ -31,6 +31,7 @@ SCOPE = (
     "map coverage and independence; each measured source is a file that was "
     "read and not executed; an empty or whitespace-only file is not a "
     "measurement; a file that is only a status word is not a measurement; "
+    "a source file that is only a no-op is not a measurement; "
     "the same measured bytes are not another step; a command that names a "
     "script, package, or manifest must have that file read, and a no-op file "
     "is not a step; a step command or "
@@ -243,6 +244,10 @@ def record_measured(base, step_id, source, findings, measured):
         findings.append({"finding": finding, "detail": step_id})
         return
     if kind == "file" and file_digest == match.group(2):
+        again, raw = read_regular(base, match.group(1))
+        if again == "file" and _dimensions().file_is_noop(match.group(1), raw):
+            findings.append({"finding": "measured_source_noop", "detail": step_id})
+            return
         measured.append({"id": step_id, "sha256": file_digest})
     elif kind == "file":
         findings.append({"finding": "measured_source_sha_mismatch", "detail": step_id})

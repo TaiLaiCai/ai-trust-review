@@ -817,6 +817,10 @@ def _cite(root, value, where, role, findings, observed, digests):
         findings.append({"finding": finding, "detail": f"{where} {role}"})
         return None
     if kind == "file" and digest == recorded:
+        again, raw = _MAP.read_regular(root, match.group(1))
+        if again == "file" and file_is_noop(match.group(1), raw):
+            findings.append({"finding": "dimension_noop", "detail": f"{where} {role}"})
+            return None
         observed.append({"task_id": where, "role": role, "sha256": digest})
         digests.append(digest)
         return digest
