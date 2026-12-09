@@ -10,6 +10,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import tempfile
 import unittest
 
 REPO = Path(__file__).resolve().parents[3]
@@ -55,7 +56,9 @@ def closure_report(steps, verifier="验收方"):
 
 
 def assess_closure(report):
-    return detect.assess(encode(report), {"a.txt": b"hello\n"}, {"s1": b"ok\n"}, HEAD, [])
+    with tempfile.TemporaryDirectory() as directory:
+        Path(directory, "a.txt").write_bytes(b"hello\n")
+        return detect.assess(encode(report), directory, {"s1": b"ok\n"}, HEAD, [])
 
 
 def map_pair(ids, receipt_ids, author="生产方", verifier="验收方", pin=None, aliases=None):

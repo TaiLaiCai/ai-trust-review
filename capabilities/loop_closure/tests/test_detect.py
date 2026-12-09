@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unicodedata
 import unittest
 
@@ -35,8 +36,17 @@ def report(steps=None, loops=("L1",), head=HEAD, verifier="验收方", status="c
 
 
 def run(rep, files=None, outputs=None, expected=HEAD, previous=()):
-    return d.assess(encode(rep), files if files is not None else {"a.txt": b"hello\n"},
-                    outputs if outputs is not None else {"s1": b"ok\n"}, expected, list(previous))
+    payload = {"a.txt": b"hello\n"} if files is None else files
+    outputs = {"s1": b"ok\n"} if outputs is None else outputs
+    if not isinstance(payload, dict) or any(
+            not isinstance(key, str) or not isinstance(blob, bytes) for key, blob in payload.items()):
+        return d.assess(encode(rep), payload, outputs, expected, list(previous))
+    with tempfile.TemporaryDirectory() as directory:
+        for path, blob in payload.items():
+            dest = Path(directory) / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(blob)
+        return d.assess(encode(rep), directory, outputs, expected, list(previous))
 
 
 def findings(res):
@@ -48,6 +58,7 @@ class DetectTests(unittest.TestCase):
         code, raw = run(report([step()]))
         self.assertEqual((code, json.loads(raw)["result"]), (0, "CLOSED_VERIFIED"))
         self.assertEqual(json.loads(raw)["status_ignored"], "closed")
+        self.assertIs(json.loads(raw)["command_executed"], False)
 
     def test_empty_steps_rejected_even_when_status_closed(self):
         code, raw = run(report([]))
@@ -247,6 +258,13 @@ class DetectTests(unittest.TestCase):
         before = sorted(p.name for p in ROOT.rglob("*"))
         run(report([step()]))
         self.assertEqual(sorted(p.name for p in ROOT.rglob("*")), before)
+
+    def test_caller_file_bytes_are_not_the_cited_file(self):
+        code, raw = d.assess(
+            encode(report([step()])), {"a.txt": b"hello\n"}, {"s1": b"ok\n"}, HEAD, [],
+        )
+        self.assertEqual(code, 5)
+        self.assertEqual(json.loads(raw)["result"], "INPUT_ERROR")
 
     def test_version_fingerprint(self):
         proc = subprocess.run([sys.executable, str(ROOT / "detect.py"), "--version"],

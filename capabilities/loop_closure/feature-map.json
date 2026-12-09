@@ -9,6 +9,7 @@
       "expected": "complete step evidence with matching head, digest, citation and independent verifier yields exit 0 CLOSED_VERIFIED; status field echoed as status_ignored only",
       "tests": [
         "test_closed_verified",
+        "test_caller_file_bytes_are_not_the_cited_file",
         "test_history_kept_when_loop_present"
       ]
     },

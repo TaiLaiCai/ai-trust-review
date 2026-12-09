@@ -17,7 +17,7 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 | `stale_head_sha` | 报告 head 与受控期望不符（旧 SHA） |
 | `history_deleted` | 既往闭环键从当前报告 loops 中消失 |
 | `step_failed` / `missing_output` / `output_digest_mismatch` | 步骤失败 / 无输出字节 / 输出 sha256 不符 |
-| `missing_cited_file` / `line_out_of_range` / `misquoted_line` | 引用文件缺失 / 行号越界 / 行内容与 excerpt 不一致（逐字节精确比较，UTF-8，1 起始行号） |
+| `missing_cited_file` / `line_out_of_range` / `misquoted_line` | 从目录读取引用文件。调用方交来的文件字节映射是输入错误。文件不执行。缺失 / 行号越界 / 行内容与 excerpt 不一致（逐字节精确比较，UTF-8，1 起始行号） |
 
 退出码：`0` CLOSED_VERIFIED（全部证据核对通过）、`1` NOT_CLOSED（一次列出全部 findings）、`5` INPUT_ERROR（schema/输入错误，绝不与 1 混淆）。输出为键排序 canonical JSON、固定 LF，相同输入逐字节一致。
 

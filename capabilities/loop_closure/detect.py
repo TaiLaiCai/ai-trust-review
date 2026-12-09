@@ -1,15 +1,19 @@
 """C6 loop-closure detector v1: verify closure evidence, never the summary.
 
-Pure function: reads bytes, no network, no clock, no filesystem writes, stdlib
-only. Closure (exit 0) can only come from complete step evidence; a report
-status of "closed" is recorded but never trusted (it is echoed as
-status_ignored). Every failure mode found is listed once, deterministically.
+Cited files are read from a directory. A caller map of file bytes is refused.
+Commands are not run, and the supplied output bytes are not a live run.
+No network and no clock. Closure (exit 0) can only come from complete step
+evidence; a report status of "closed" is recorded but never trusted (it is
+echoed as status_ignored). Every failure mode found is listed once.
 """
 import hashlib
 import json
+import os
 import re
+import stat
 import sys
 import unicodedata
+from pathlib import Path
 
 VERSION = "v1"
 SCHEMA = "loop-closure/v1"
@@ -144,13 +148,49 @@ def file_lines(raw, path):
     return lines
 
 
-def assess(report_raw, files, outputs, expected_head_sha, previous_loop_ids):
+def read_cited(root, relative):
+    """Return file bytes, or None. Symlinks are not followed. The file is not executed."""
+    if isinstance(root, dict) or isinstance(root, (bytes, bytearray)):
+        raise InputError("caller file bytes are not the cited file")
+    if not isinstance(relative, str) or not relative or relative.startswith(("/", "\\")) or "\\" in relative:
+        return None
+    parts = relative.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return None
+    try:
+        info = os.lstat(root)
+    except (OSError, TypeError, ValueError):
+        raise InputError("citation root is not a directory") from None
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+        raise InputError("citation root is not a directory")
+    current = Path(root)
+    for part in parts[:-1]:
+        current = current / part
+        try:
+            info = current.lstat()
+        except OSError:
+            return None
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+            return None
+    try:
+        fd = os.open(current / parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES:
+            return None
+        return os.read(fd, info.st_size)
+    finally:
+        os.close(fd)
+
+
+def assess(report_raw, root, outputs, expected_head_sha, previous_loop_ids):
     """Return (exit_code, canonical_json_bytes). 0 verified, 1 findings, 5 input error."""
     try:
         report = parse_report(report_raw)
-        if not isinstance(files, dict) or any(not isinstance(k, str) or not isinstance(v, bytes)
-                                              for k, v in files.items()):
-            raise InputError("files must map path to bytes")
+        if isinstance(root, dict) or isinstance(root, (bytes, bytearray)):
+            raise InputError("caller file bytes are not the cited file")
         if not isinstance(outputs, dict) or any(not isinstance(k, str) or not isinstance(v, bytes)
                                                 for k, v in outputs.items()):
             raise InputError("outputs must map step id to bytes")
@@ -188,10 +228,11 @@ def assess(report_raw, files, outputs, expected_head_sha, previous_loop_ids):
                 findings.append({"finding": "output_digest_mismatch", "detail": sid})
             for cite in step["citations"]:
                 path, line, excerpt = cite["path"], cite["line"], cite["excerpt"]
-                if path not in files:
+                blob = read_cited(root, path)
+                if blob is None:
                     findings.append({"finding": "missing_cited_file", "detail": f"{sid} cites absent file {path}"})
                     continue
-                lines = file_lines(files[path], path)
+                lines = file_lines(blob, path)
                 if not 1 <= line <= len(lines):
                     findings.append({"finding": "line_out_of_range",
                                      "detail": f"{sid} cites {path}:{line}, file has {len(lines)} lines"})
@@ -204,7 +245,8 @@ def assess(report_raw, files, outputs, expected_head_sha, previous_loop_ids):
                   "status_ignored": report["status"],
                   "findings": findings,
                   "result": "CLOSED_VERIFIED" if code == 0 else "NOT_CLOSED",
-                  "scope": "report evidence only; no identity authentication or stage changes"}
+                  "command_executed": False,
+                  "scope": "report evidence only; cited files are read and commands are not run; no identity authentication or stage changes"}
         return code, canonical(result)
     except Exception as error:
         return 5, canonical({"result": "INPUT_ERROR", "reason": str(error)})
