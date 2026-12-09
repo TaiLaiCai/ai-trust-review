@@ -262,6 +262,67 @@ def _note_go_target(base, task_id, leaf, findings):
         findings.append({"finding": "command_target_absent", "detail": task_id})
 
 
+def _record_named_file(base, task_id, relative, findings):
+    """Read one manifest the command names. The file is not executed."""
+    parts = relative.split("/")
+    if relative.startswith(("/", "\\")) or "\\" in relative or any(part in ("", ".", "..") for part in parts):
+        findings.append({"finding": "command_target_not_file", "detail": task_id})
+        return
+    kind, _digest = _MAP.observe_file(base, relative)
+    if kind == "file":
+        return
+    if kind == "blank":
+        finding = "command_target_blank"
+    elif kind == "status":
+        finding = "command_target_status"
+    elif kind == "absent":
+        finding = "command_target_absent"
+    else:
+        finding = "command_target_not_file"
+    findings.append({"finding": finding, "detail": task_id})
+
+
+def _note_make(base, task_id, leaf, findings):
+    if not leaf or _EXIT._basename(leaf[0]) != "make":
+        return
+    directory = None
+    makefile = None
+    index = 1
+    args = leaf
+    while index < len(args):
+        word = args[index]
+        if word in ("-C", "-f", "--file", "--makefile") and index + 1 < len(args):
+            if word == "-C":
+                directory = args[index + 1]
+            else:
+                makefile = args[index + 1]
+            index += 2
+            continue
+        if word.startswith("--file=") or word.startswith("--makefile="):
+            makefile = word.split("=", 1)[1]
+        index += 1
+    name = makefile or "Makefile"
+    relative = name if not directory else directory.rstrip("/") + "/" + name
+    _record_named_file(base, task_id, relative, findings)
+
+
+def _note_cargo(base, task_id, leaf, findings):
+    if not leaf or _EXIT._basename(leaf[0]) != "cargo" or len(leaf) < 2 or leaf[1] != "build":
+        return
+    manifest = None
+    index = 2
+    while index < len(leaf):
+        word = leaf[index]
+        if word == "--manifest-path" and index + 1 < len(leaf):
+            manifest = leaf[index + 1]
+            index += 2
+            continue
+        if word.startswith("--manifest-path="):
+            manifest = word.split("=", 1)[1]
+        index += 1
+    _record_named_file(base, task_id, manifest or "Cargo.toml", findings)
+
+
 def _leaf_commands(command):
     """Simple commands after shell ``-c`` scripts and wrappers are peeled off."""
     leaves = []
@@ -413,6 +474,8 @@ def assess_business_dimensions(record_raw, root=None):
             for leaf in leaves:
                 _note_script(base, task_id, leaf, findings)
                 _note_go_target(base, task_id, leaf, findings)
+                _note_make(base, task_id, leaf, findings)
+                _note_cargo(base, task_id, leaf, findings)
             command_key = leaves
             previous_command = seen_commands.get(command_key)
             if previous_command is not None and previous_command != task_id:
