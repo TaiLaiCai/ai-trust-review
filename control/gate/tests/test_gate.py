@@ -698,5 +698,49 @@ class Cli(unittest.TestCase):
         self.assertEqual(self.run_cli()[0], 2)
 
 
+class FabricationRules(unittest.TestCase):
+    def test_confirmed_fabrication_clears_and_sets_floor_without_a_stage(self):
+        log = Log()
+        for i in range(1, 4):
+            log.result(f"t{i}", real_business_run=(i == 1))
+        log.result("t4", verdict="FAIL", disposition="confirmed_fabrication",
+                   correction_ref="ticket-4")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "COUNTED", "COUNTED", "RESET"])
+        self.assertEqual((u["streak"], u["frozen"], u["g2_floor"]), (0, True, 1))
+        self.assertTrue(u["correction_required"])
+        self.assertEqual(u["correction_ref"], "ticket-4")
+        self.assertIsNone(u["evidence_stage_candidate"])
+        self.assertIsNone(u["effective_stage"])
+
+    def test_not_tested_or_blocked_cannot_be_called_fabrication(self):
+        for verdict in ("NOT_TESTED", "BLOCKED"):
+            log = Log()
+            log.result("t1", real_business_run=True)
+            log.result("t2", verdict=verdict, disposition="confirmed_fabrication")
+            u, effects, _ = unit(log)
+            self.assertEqual(effects, ["COUNTED", "REJECTED"], verdict)
+            self.assertEqual((u["streak"], u["frozen"], u["g2_floor"]), (1, False, None))
+            self.assertIsNone(u["effective_stage"])
+
+    def test_hash_collection_failure_is_not_fabrication(self):
+        log = Log()
+        log.result("t1", real_business_run=True)
+        log.result("t2", verdict="FAIL", disposition="hash_collection_failure")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "RESET"])
+        self.assertEqual((u["streak"], u["frozen"], u["g2_floor"], u["correction_required"]),
+                         (0, False, None, False))
+        self.assertIsNone(u["effective_stage"])
+
+    def test_head_mismatch_does_not_become_fabrication(self):
+        log = Log()
+        log.result("t1", real_business_run=True, commit_sha="a" * 40, ci_head_sha="a" * 40)
+        log.result("t2", real_business_run=True, commit_sha="b" * 40, ci_head_sha="c" * 40)
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "HEAD_MISMATCH"])
+        self.assertEqual((u["streak"], u["g2_floor"], u["frozen"]), (1, None, False))
+
+
 if __name__ == "__main__":
     unittest.main()

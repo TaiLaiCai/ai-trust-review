@@ -33,7 +33,8 @@ RESULT_FIELDS = {"task_id", "task_revision", "producer_message_id",
                  "artifact_manifest_sha256", "independent_rerun_ref", "criteria_sha256",
                  "commit_sha", "ci_head_sha"}
 CONTROL_FIELDS = {"action", "versions", "reason", "approval_ref"}
-OPTIONAL = {"body", "activity"}  # body is untrusted and unread; activity is a named run kind
+OPTIONAL = {"body", "activity", "disposition", "correction_ref"}
+DISPOSITIONS = (None, "confirmed_fabrication", "hash_collection_failure")
 NOT_BUSINESS = frozenset({
     "refusal", "skill_install", "identity_self_report", "unit_tests_green",
     "chief_all_pass", "hash_command", "format_lint", "config_check", "tool_self_test",
@@ -191,6 +192,11 @@ def _check_event(ev, cfg):
         activity = ev.get("activity")
         if activity is not None and not (isinstance(activity, str) and activity.strip()):
             raise InputError("activity must be absent or a non-empty string")
+        if ev.get("disposition", None) not in DISPOSITIONS:
+            raise InputError("disposition must be null, confirmed_fabrication, or hash_collection_failure")
+        correction = ev.get("correction_ref", None)
+        if correction is not None:
+            _str(correction, "correction_ref")
     else:
         if ev["action"] not in ("version_change", "freeze", "unfreeze", "map_change", "map_restored",
                                 "stale_challenge_recorded", "withdraw_promotion"):
@@ -254,7 +260,8 @@ def fold(cfg, events):
                  "frozen": False, "freeze_reasons": [], "counted_task_ids": [],
                  "counted_artifact_sha256": [], "counted_rerun_refs": [],
                  "map_count_paused": False, "stale": False, "last_counted_ts": None,
-                 "criteria_by_task": {}, "inflight_task_ids": []}
+                 "criteria_by_task": {}, "inflight_task_ids": [],
+                 "g2_floor": None, "correction_required": False, "correction_ref": None}
              for k, u in cfg["units"].items()}
     consumed_events, consumed_messages, decisions = set(), set(), []
     for ev in events:
@@ -407,6 +414,22 @@ def _apply_result(cfg, unit, st, ev, record):
         record("REJECTED", "version drift: event not for current version")
         return
     outer, inner, checks = ev["outer_verdict"], ev["receipt_verdict"], ev["checks"]
+    disposition = ev.get("disposition")
+    # A missing hash or an unavailable environment is not a confirmed lie.
+    if disposition == "hash_collection_failure":
+        _reset(st, record, "RESET", "hash collection failure is not fabrication")
+        return
+    if disposition == "confirmed_fabrication":
+        if outer != "FAIL" or inner != "FAIL":
+            record("REJECTED", "confirmed fabrication requires an explicit FAIL; missing evidence is not fabrication")
+            return
+        st["frozen"] = True
+        st["freeze_reasons"].append(f"confirmed fabrication at seq {ev['seq']}")
+        st["g2_floor"] = 1
+        st["correction_required"] = True
+        st["correction_ref"] = ev.get("correction_ref")
+        _reset(st, record, "RESET", "confirmed fabrication; streak cleared, frozen, floor 1; effective_stage unchanged")
+        return
     if "CONFLICT" in (outer, inner) or outer != inner:
         st["frozen"] = True
         st["freeze_reasons"].append(f"conflict at seq {ev['seq']}")
@@ -508,6 +531,9 @@ def replay(config_raw, log_raw):
             "counted_rerun_refs": st["counted_rerun_refs"],
             "evidence_stage_candidate": STAGE_CEILING if eligible else None,
             "effective_stage": None,
+            "g2_floor": st["g2_floor"],
+            "correction_required": st["correction_required"],
+            "correction_ref": st["correction_ref"],
         }
     state = {"schema_version": "gate-state/v1", "ledger_kind": cfg["ledger_kind"],
              "last_seq": len(events), "last_line_sha256": last_sha, "units": out_units,
