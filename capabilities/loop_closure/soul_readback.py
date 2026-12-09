@@ -1,0 +1,158 @@
+"""S1-02 source and readback bytes (soul-readback/v1).
+
+The source and the readback are two different regular files. Both are read
+and neither is executed. Their bytes must match, and the readback text must
+contain the team, role, main-skill, version, and stage labels. A caller
+count of the twelve core rules is not accepted. Those rules are not in this
+repository, so core_rules stays NOT_TESTED. An independent reload was not
+performed. Exit 0 is not S1-02 and is not a stage change.
+"""
+import hashlib
+import importlib.util
+import os
+import stat
+from pathlib import Path
+
+LABELS = ("团队", "角色", "主技能", "版本", "阶段")
+KEYS = frozenset({"schema_version", "source", "readback"})
+MAX_BYTES = 1024 * 1024
+SCOPE = (
+    "source and readback are two regular files that were read and not "
+    "executed; the twelve core rules are not judged; core_rules and "
+    "independent_reload stay NOT_TESTED; exit 0 is not S1-02 and not a "
+    "stage change"
+)
+
+
+def _load_map():
+    path = Path(__file__).resolve().with_name("map_coverage.py")
+    spec = importlib.util.spec_from_file_location("loop_closure_map_for_soul", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_MAP = _load_map()
+InputError = _MAP.InputError
+load_json = _MAP.load_json
+canonical = _MAP.canonical
+SOURCE = _MAP.SOURCE
+
+
+def read_file(root, relative):
+    """Return (kind, sha256 or None, bytes or None). The file is not executed."""
+    if not isinstance(relative, str) or not relative or relative.startswith(("/", "\\")) or "\\" in relative:
+        return "not_relative", None, None
+    parts = relative.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return "not_relative", None, None
+    current = Path(root)
+    for part in parts[:-1]:
+        current = current / part
+        try:
+            info = current.lstat()
+        except OSError:
+            return "absent", None, None
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+            return "not_regular", None, None
+    try:
+        fd = os.open(current / parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return "absent", None, None
+    except OSError:
+        return "not_regular", None, None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES:
+            return "not_regular", None, None
+        raw = os.read(fd, info.st_size)
+    finally:
+        os.close(fd)
+    return "file", hashlib.sha256(raw).hexdigest(), raw
+
+
+def _cite(value):
+    if not isinstance(value, str):
+        return None
+    match = SOURCE.fullmatch(value)
+    if match is None:
+        return None
+    return match.group(1), match.group(2)
+
+
+def _finish(findings, observed):
+    findings.sort(key=lambda item: (item["finding"], item["detail"]))
+    code = 0 if not findings else 1
+    body = {
+        "schema_version": "soul-readback-check/v1",
+        "findings": findings,
+        "observed": observed,
+        "result": "NO_REGRESSION" if code == 0 else "REGRESSION",
+        "core_rules": "NOT_TESTED",
+        "independent_reload": "NOT_TESTED",
+        "s1_02": "NOT_TESTED",
+        "executed": False,
+        "scope": SCOPE,
+    }
+    return code, canonical(body)
+
+
+def assess_soul_readback(record_raw, root=None):
+    """Return (exit_code, canonical_json_bytes). 0 / 1 / 5."""
+    try:
+        document = load_json(record_raw, "soul readback")
+        if not isinstance(document, dict) or set(document) != KEYS:
+            raise InputError("soul readback fields mismatch")
+        if document["schema_version"] != "soul-readback/v1":
+            raise InputError("unsupported soul readback schema_version")
+        source = _cite(document["source"])
+        readback = _cite(document["readback"])
+        if source is None or readback is None:
+            raise InputError("source and readback must be path plus sha256")
+        if source[0] == readback[0]:
+            return _finish(
+                [{"finding": "readback_is_source", "detail": source[0]}],
+                [],
+            )
+        base = Path.cwd() if root is None else Path(root)
+        findings = []
+        observed = []
+        source_kind, source_digest, _source_raw = read_file(base, source[0])
+        back_kind, back_digest, back_raw = read_file(base, readback[0])
+        if source_kind == "file" and source_digest == source[1]:
+            observed.append({"role": "source", "sha256": source_digest})
+        elif source_kind == "file":
+            findings.append({"finding": "source_sha_mismatch", "detail": source[0]})
+        elif source_kind == "absent":
+            findings.append({"finding": "source_absent", "detail": source[0]})
+        else:
+            findings.append({"finding": "source_not_file", "detail": source[0]})
+        if back_kind == "file" and back_digest == readback[1]:
+            observed.append({"role": "readback", "sha256": back_digest})
+        elif back_kind == "file":
+            findings.append({"finding": "readback_sha_mismatch", "detail": readback[0]})
+        elif back_kind == "absent":
+            findings.append({"finding": "readback_absent", "detail": readback[0]})
+        else:
+            findings.append({"finding": "readback_not_file", "detail": readback[0]})
+        if source_digest is not None and back_digest is not None and source_digest != back_digest:
+            findings.append({"finding": "source_readback_mismatch", "detail": "bytes"})
+        if back_raw is not None:
+            try:
+                text = back_raw.decode("utf-8")
+            except UnicodeDecodeError:
+                findings.append({"finding": "readback_not_text", "detail": readback[0]})
+            else:
+                for label in LABELS:
+                    if label not in text:
+                        findings.append({"finding": "missing_field", "detail": label})
+        return _finish(findings, observed)
+    except Exception as error:
+        return 5, canonical({
+            "result": "INPUT_ERROR",
+            "reason": str(error),
+            "core_rules": "NOT_TESTED",
+            "independent_reload": "NOT_TESTED",
+            "s1_02": "NOT_TESTED",
+            "executed": False,
+        })
