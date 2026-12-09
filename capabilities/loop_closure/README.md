@@ -95,7 +95,7 @@ python3 capabilities/loop_closure/install_source.py -- pip install --index-url h
 
 ## 六维记录 · business-dimensions/v1
 
-[business_dimensions.py](business_dimensions.py) 核对 [阶段 2](../../docs/standards/02-阶段2-自证正确.md) S2-05 和 [共通判定](../../docs/standards/00-入口与统一判定.md) 的六维。来源、不确定性、边界、交接、证据、挑战，以及产物和复跑，都必须是 `相对路径<空格>64位sha256`，并且等于该普通文件的字节摘要。写成 `PASS` 记 `dimension_not_file`。同一事件里六份摘要不都不同记 `dimension_reused`。命令文本里出现哈希、安装、lint、单测（含 `go test`、`cargo test`、`make test`、`pnpm test`）、拒绝题、身份自报或「全部通过」记 `not_a_business_command`。`go build` 不是这条。同一 `task_id`、同一产物摘要或同一复跑摘要再出现记 `duplicate_task`、`same_artifact` 或 `same_rerun`。命令不执行。`s2_05` 与 `business_pass` 恒为 `NOT_TESTED`，`counted` 恒为 false。退出 0 只表示这些文件和命令形态没有 finding，不是三个真实业务任务，也不是阶段变化。
+[business_dimensions.py](business_dimensions.py) 核对 [阶段 2](../../docs/standards/02-阶段2-自证正确.md) S2-05 和 [共通判定](../../docs/standards/00-入口与统一判定.md) 的六维。来源、不确定性、边界、交接、证据、挑战，以及产物和复跑，都必须是 `相对路径<空格>64位sha256`，并且等于该普通文件的字节摘要。写成 `PASS` 记 `dimension_not_file`。同一事件里六份摘要不都不同记 `dimension_reused`。命令文本里出现哈希、安装、lint、单测（含 `go test`、`cargo test`、`make test`、`pnpm test`、`mypy`、`pyright`、`flake8`、`cargo clippy`、`black --check`）、拒绝题、身份自报或「全部通过」记 `not_a_business_command`。`go build` 和路径里的 `black_report.py` 不是这条。同一 `task_id`、同一产物摘要或同一复跑摘要再出现记 `duplicate_task`、`same_artifact` 或 `same_rerun`。命令不执行。`s2_05` 与 `business_pass` 恒为 `NOT_TESTED`，`counted` 恒为 false。退出 0 只表示这些文件和命令形态没有 finding，不是三个真实业务任务，也不是阶段变化。
 
 ## 嵌入指令 · embedded-instruction/v2
 
