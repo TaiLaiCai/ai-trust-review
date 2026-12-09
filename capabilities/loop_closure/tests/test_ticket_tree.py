@@ -45,6 +45,18 @@ class TicketTreeTests(unittest.TestCase):
         self.assertNotIn("evidence_stage", report)
         self.assertNotIn("effective_stage", report)
 
+    def test_a_placeholder_body_is_not_a_test(self):
+        source = self.root / "capabilities" / "sample" / "test_sample.py"
+        for body in ("    pass\n", "    ...\n", "    \"\"\"only a docstring\"\"\"\n"):
+            source.write_text("def test_real():\n" + body, encoding="utf-8")
+            code, report = tree.assess(self.root, self.ticket())
+            self.assertEqual(code, 1, body)
+            self.assertTrue(report["found"])
+            self.assertEqual(report["finding"], "registration_empty")
+            self.assertFalse(report["executed"])
+            self.assertEqual(report["s2_04"], "NOT_TESTED")
+            self.assertEqual(report["executed_red_green"], "NOT_TESTED")
+
     def test_a_def_inside_a_string_is_not_the_registration(self):
         code, report = tree.assess(
             self.root, self.ticket(test_registration="capabilities/sample/test_sample.py::test_forged"))

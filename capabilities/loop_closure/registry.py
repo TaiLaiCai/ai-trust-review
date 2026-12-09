@@ -46,7 +46,8 @@ ENTRY_KEYS = set(REQUIRED_COLUMNS)
 INDEX_SCOPE = (
     "correction index columns; the registration file and each implementation "
     "file are read and not executed; a bare implementation digest is not the "
-    "file; caller source bytes are refused; a soft fix marked closed is a "
+    "file; a pass, ellipsis, or docstring body is not a test; caller source "
+    "bytes are refused; a soft fix marked closed is a "
     "finding and is not rewritten to hard; old-implementation red/green is "
     "NOT_TESTED; CI execution is not checked; exit 0 is not loop closure and "
     "not a stage change"
@@ -194,8 +195,22 @@ def check_registration(value, root, findings, where):
         return
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
+            if _body_is_placeholder(node):
+                findings.append({"finding": "registration_empty", "detail": text})
             return
     findings.append({"finding": "missing_test_name", "detail": text})
+
+
+def _body_is_placeholder(node):
+    """True when the function body does not contain a check. The file is not run."""
+    for stmt in node.body:
+        if isinstance(stmt, ast.Pass):
+            continue
+        value = stmt.value if isinstance(stmt, ast.Expr) else None
+        if isinstance(value, ast.Constant) and (isinstance(value.value, str) or value.value is Ellipsis):
+            continue
+        return False
+    return True
 
 
 def finish(schema, findings, scope, extra):

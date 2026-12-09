@@ -57,7 +57,7 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 
 输出里 `executed_red_green` 恒为 `NOT_TESTED`。未闭合且形状没有别的 finding 时可以退出 0。那不是闭环闭合，也不是阶段变化。
 
-[ticket_tree.py](ticket_tree.py) 补上「closed 单的测试登记必须真实存在」这一步。登记写成 `相对路径.py::函数名`。工具在给定根目录里打开这个普通文件，用语法树查找函数定义。字符串或注释里的 `def` 不算。符号链接不跟随，`..` 退出 5。文件不会被执行。`closed` 且树上没有这个函数 → 退出 1，`registration_not_in_tree`。`closed` 且 `fix_kind=soft` → 退出 1，`soft_marked_closed`，函数在树上也不改写成 hard。未闭合的单即使文件不在，也退出 0。`executed_red_green` 与 `s2_04` 恒为 `NOT_TESTED`，不写阶段。
+[ticket_tree.py](ticket_tree.py) 补上「closed 单的测试登记必须真实存在」这一步。登记写成 `相对路径.py::函数名`。工具在给定根目录里打开这个普通文件，用语法树查找函数定义。字符串或注释里的 `def` 不算。符号链接不跟随，`..` 退出 5。文件不会被执行。`closed` 且树上没有这个函数 → 退出 1，`registration_not_in_tree`。函数体只有 `pass`、`...` 或文档字符串 → 退出 1，`registration_empty`。文件不执行。索引里的同一类空函数记 `registration_empty`。`closed` 且 `fix_kind=soft` → 退出 1，`soft_marked_closed`，函数在树上也不改写成 hard。未闭合的单即使文件不在，也退出 0。`executed_red_green` 与 `s2_04` 恒为 `NOT_TESTED`，不写阶段。
 
 ## 三轮记录 · correction-rounds/v1
 

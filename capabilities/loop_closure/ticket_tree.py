@@ -3,7 +3,8 @@
 
 The registration is ``relative/path.py::function_name``. This tool opens that
 path under the given root and looks for a function definition in the AST.
-A ``def`` written inside a string or comment does not count. The file is not
+A ``def`` written inside a string or comment does not count. A body that is
+only ``pass``, ``...``, or a docstring is not a test. The file is not
 executed. ``executed_red_green`` and ``s2_04`` stay NOT_TESTED.
 
 A soft fix marked closed is exit 1 even when the function is in the tree.
@@ -87,15 +88,27 @@ def read_registration_file(root, relative):
     return raw
 
 
-def function_defined(source, name):
+def function_node(source, name):
     try:
         tree = ast.parse(source.decode("utf-8"))
     except (SyntaxError, UnicodeDecodeError, ValueError):
+        return None
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
+            return node
+    return None
+
+
+def body_is_placeholder(node):
+    """True when the function body does not contain a check. The file is not run."""
+    for stmt in node.body:
+        if isinstance(stmt, ast.Pass):
+            continue
+        value = stmt.value if isinstance(stmt, ast.Expr) else None
+        if isinstance(value, ast.Constant) and (isinstance(value.value, str) or value.value is Ellipsis):
+            continue
         return False
-    return any(
-        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name
-        for node in ast.walk(tree)
-    )
+    return True
 
 
 def assess(root, ticket_raw):
@@ -124,9 +137,12 @@ def assess(root, ticket_raw):
             findings.append("registration_not_in_tree")
         else:
             source = read_registration_file(root, path)
-            found = function_defined(source, name)
+            node = function_node(source, name)
+            found = node is not None
             if not found:
                 findings.append("registration_not_in_tree")
+            elif body_is_placeholder(node):
+                findings.append("registration_empty")
     finding = findings[0] if findings else None
     report = {
         "schema_version": "ticket-tree/v1",
