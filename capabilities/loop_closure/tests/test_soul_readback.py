@@ -33,6 +33,20 @@ def parsed(source, readback, root, **extra):
 
 
 class SoulReadbackTest(unittest.TestCase):
+    def test_a_noop_source_is_not_a_readback(self):
+        body = '"""\n' + TEXT + '"""\n'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code, loaded = parsed(write(root, "source.py", body), write(root, "readback.py", body), root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "source_noop", "detail": "source.py"}, loaded["findings"])
+        self.assertIn({"finding": "readback_noop", "detail": "readback.py"}, loaded["findings"])
+        self.assertEqual(loaded["s1_02"], "NOT_TESTED")
+        self.assertEqual(loaded["core_rules"], "NOT_TESTED")
+        self.assertEqual(loaded["independent_reload"], "NOT_TESTED")
+        self.assertFalse(loaded["executed"])
+        self.assertNotIn("evidence_stage", loaded)
+
     def test_matching_files_do_not_grant_s1_02(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

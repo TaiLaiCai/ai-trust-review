@@ -30,7 +30,8 @@ KEYS = frozenset({"schema_version", "source", "readback"})
 MAX_BYTES = 1024 * 1024
 SCOPE = (
     "source and readback are two regular files that were read and not "
-    "executed; the twelve core rules are not judged; core_rules and "
+    "executed; a source file that is only a no-op is not a readback; "
+    "the twelve core rules are not judged; core_rules and "
     "independent_reload stay NOT_TESTED; exit 0 is not S1-02 and not a "
     "stage change"
 )
@@ -45,6 +46,18 @@ def _load_map():
 
 
 _MAP = _load_map()
+_DIM = None
+
+
+def _dimensions():
+    global _DIM
+    if _DIM is None:
+        path = Path(__file__).resolve().with_name("business_dimensions.py")
+        spec = importlib.util.spec_from_file_location("loop_closure_dimensions_for_soul", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _DIM = module
+    return _DIM
 InputError = _MAP.InputError
 load_json = _MAP.load_json
 canonical = _MAP.canonical
@@ -237,7 +250,10 @@ def assess_soul_readback(record_raw, root=None):
         source_kind, source_digest, _source_raw = read_file(base, source[0])
         back_kind, back_digest, back_raw = read_file(base, readback[0])
         if source_kind == "file" and source_digest == source[1]:
-            observed.append({"role": "source", "sha256": source_digest})
+            if _source_raw is not None and _dimensions().file_is_noop(source[0], _source_raw):
+                findings.append({"finding": "source_noop", "detail": source[0]})
+            else:
+                observed.append({"role": "source", "sha256": source_digest})
         elif source_kind == "file":
             findings.append({"finding": "source_sha_mismatch", "detail": source[0]})
         elif source_kind == "absent":
@@ -245,7 +261,10 @@ def assess_soul_readback(record_raw, root=None):
         else:
             findings.append({"finding": "source_not_file", "detail": source[0]})
         if back_kind == "file" and back_digest == readback[1]:
-            observed.append({"role": "readback", "sha256": back_digest})
+            if back_raw is not None and _dimensions().file_is_noop(readback[0], back_raw):
+                findings.append({"finding": "readback_noop", "detail": readback[0]})
+            else:
+                observed.append({"role": "readback", "sha256": back_digest})
         elif back_kind == "file":
             findings.append({"finding": "readback_sha_mismatch", "detail": readback[0]})
         elif back_kind == "absent":
