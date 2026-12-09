@@ -103,6 +103,27 @@ class SoulReadbackTest(unittest.TestCase):
         self.assertEqual(loaded["findings"], [])
         self.assertEqual(loaded["s1_02"], "NOT_TESTED")
 
+    def test_an_empty_field_value_is_not_the_field(self):
+        empty = "".join(f"{label}：\n" for label in ("团队", "角色", "主技能", "版本", "阶段"))
+        spaced = "".join(f"{label}:   \n" for label in ("团队", "角色", "主技能", "版本", "阶段"))
+        for text in (empty, spaced):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                marker = root / "ran"
+                body = text + f"touch {marker}\n"
+                code, loaded = parsed(
+                    write(root, "source.md", body),
+                    write(root, "readback.md", body),
+                    root,
+                )
+                self.assertFalse(marker.exists())
+            self.assertEqual(code, 1)
+            for label in ("团队", "角色", "主技能", "版本", "阶段"):
+                self.assertIn({"finding": "missing_field", "detail": label}, loaded["findings"])
+            self.assertEqual(loaded["s1_02"], "NOT_TESTED")
+            self.assertEqual(loaded["independent_reload"], "NOT_TESTED")
+            self.assertFalse(loaded["executed"])
+
     def test_a_missing_label_is_not_filled_by_a_summary(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

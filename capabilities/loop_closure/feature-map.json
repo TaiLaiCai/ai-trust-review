@@ -268,12 +268,13 @@
     {
       "id": "soul-readback",
       "command": "python3 -m unittest capabilities/loop_closure/tests/test_soul_readback.py -q",
-      "expected": "soul-readback/v1: source and readback are two different files that were read; a rule count, the same path, different bytes, a missing label, or a negated label is not a pass; a field may use a fullwidth or ASCII colon; core_rules and independent_reload stay NOT_TESTED; exit 0 is not S1-02",
+      "expected": "soul-readback/v1: source and readback are two different files that were read; a rule count, the same path, different bytes, a missing label, a negated label, or a colon with an empty value is not a pass; a field may use a fullwidth or ASCII colon when that line has a value; core_rules and independent_reload stay NOT_TESTED; exit 0 is not S1-02",
       "tests": [
         "test_matching_files_do_not_grant_s1_02",
         "test_a_rule_count_is_not_accepted",
         "test_different_bytes_are_not_a_readback",
         "test_a_negated_label_is_not_the_field",
+        "test_an_empty_field_value_is_not_the_field",
         "test_a_missing_label_is_not_filled_by_a_summary",
         "test_the_same_path_is_not_a_second_read",
         "test_a_symlink_is_not_followed"

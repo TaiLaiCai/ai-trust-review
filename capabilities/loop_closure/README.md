@@ -91,7 +91,7 @@ python3 capabilities/loop_closure/install_source.py -- pip install --index-url h
 
 ## 角色原文与读回 · soul-readback/v1
 
-[soul_readback.py](soul_readback.py) 核对 [阶段 1](../../docs/standards/01-阶段1-深度介入.md) S1-02 里能在本仓库读到的部分。`source` 和 `readback` 必须是两个不同的 `相对路径<空格>64位sha256`。两份普通文件的字节必须相同。读回文本里要有「团队」「角色」「主技能」「版本」「阶段」，并且紧跟着 `：` 或 `:`。`未团队`、`没有角色`、`不阶段` 不算这些字段。`阶段：未生效` 里的字段仍算。同一路径记 `readback_is_source`。自带 `rule_count` 是输入错误。核心 12 条的原文不在本仓库，`core_rules` 恒为 `NOT_TESTED`。没有做独立重新加载，`independent_reload` 与 `s1_02` 恒为 `NOT_TESTED`。文件不执行。退出 0 不是 S1-02，也不是阶段变化。
+[soul_readback.py](soul_readback.py) 核对 [阶段 1](../../docs/standards/01-阶段1-深度介入.md) S1-02 里能在本仓库读到的部分。`source` 和 `readback` 必须是两个不同的 `相对路径<空格>64位sha256`。两份普通文件的字节必须相同。读回文本里要有「团队」「角色」「主技能」「版本」「阶段」，并且紧跟着 `：` 或 `:`，同一行还要有非空内容。`未团队`、`没有角色`、`不阶段` 以及只有冒号的空字段不算。`阶段：未生效` 里的字段仍算。同一路径记 `readback_is_source`。自带 `rule_count` 是输入错误。核心 12 条的原文不在本仓库，`core_rules` 恒为 `NOT_TESTED`。没有做独立重新加载，`independent_reload` 与 `s1_02` 恒为 `NOT_TESTED`。文件不执行。退出 0 不是 S1-02，也不是阶段变化。
 
 ## 六维记录 · business-dimensions/v1
 
