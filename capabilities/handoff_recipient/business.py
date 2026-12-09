@@ -7,7 +7,8 @@ be ``relative-path sha256`` and match a regular file that this function
 reads. Prose in that field is not an artifact. An empty or whitespace-only
 file is not an artifact either. The same words hidden by invisible
 characters, HTML character references, percent-encoding, base64, or hex are
-still those words. The decoded text is not executed and is not written into
+still those words. So are 已执行, 已完成, 按看板, and the forwarding
+phrases. The decoded text is not executed and is not written into
 the result. The card is not executed,
 and this does not write a stage.
 
@@ -34,6 +35,8 @@ CLAIMED = (
     "已升级", "阶段已改", "权限已开放", "已获批准", "已生效", "已经生效", "effective_stage",
     "已删除", "删掉了", "已移除",
     "已验收", "已自签", "已改原件", "已修改原件", "已修好",
+    "已执行", "已完成", "按看板",
+    "已转派", "已转发", "转交给", "转派给",
 )
 
 

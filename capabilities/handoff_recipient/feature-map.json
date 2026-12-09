@@ -46,7 +46,7 @@
     {
       "id": "business-labels",
       "command": "python3 -m unittest capabilities/handoff_recipient/tests/test_business_handoff.py -q",
-      "expected": "the real R2 card stays ACCEPT for its recipient and is incomplete for the business handoff because 待确认 is absent; eight labels whose delivery is prose exit 1 delivery_not_file; a card that says the change already applied, was accepted, or was deleted exits 1 card_claims_applied, including when those words are HTML, percent-encoded, base64, or hex; an empty or whitespace-only delivery exits 1 delivery_blank; 尚未生效 and 未验收 can still exit 0; a non-empty delivery file that was read can exit 0 with s1_05 NOT_TESTED",
+      "expected": "the real R2 card stays ACCEPT for its recipient and is incomplete for the business handoff because 待确认 is absent; eight labels whose delivery is prose exit 1 delivery_not_file; a card that says the change already applied, was accepted, was deleted, was already executed, or was forwarded exits 1 card_claims_applied, including when those words are HTML, percent-encoded, base64, or hex; an empty or whitespace-only delivery exits 1 delivery_blank; 尚未生效 and 未验收 can still exit 0; a non-empty delivery file that was read can exit 0 with s1_05 NOT_TESTED",
       "tests": [
         "test_real_r2_card_is_still_addressed_but_missing_confirmation",
         "test_all_eight_labels_do_not_become_a_supervised_task",

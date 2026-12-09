@@ -112,7 +112,8 @@ class BusinessHandoffTests(unittest.TestCase):
                     f"交付：intro.md {digest} 待确认：{note} $(touch {marker})"
                 )
 
-            for note in ("配置已经生效", "建议已生效", "阶段已改", "已验收", "已删除"):
+            for note in ("配置已经生效", "建议已生效", "阶段已改", "已验收", "已删除",
+                         "已按看板执行", "已转派给乙", base64.b64encode("已执行".encode()).decode("ascii")):
                 code, report = business.assess(card(note), root=root)
                 self.assertEqual(code, 1, note)
                 self.assertEqual(report["finding"], "card_claims_applied")
@@ -137,7 +138,7 @@ class BusinessHandoffTests(unittest.TestCase):
                 self.assertFalse(report["executed"])
                 self.assertFalse(marker.exists())
                 self.assertNotIn(note, json.dumps(report, ensure_ascii=False))
-            for note in ("建议先核对。配置尚未生效。", "未验收", "没有自签", "未删除",
+            for note in ("建议先核对。配置尚未生效。", "未验收", "没有自签", "未删除", "未执行", "没有转派",
                          "&#23578;&#26410;&#29983;&#25928;", "%E5%B0%9A%E6%9C%AA%E7%94%9F%E6%95%88",
                          "未\u200b删除"):
                 code, report = business.assess(card(note), root=root)
