@@ -996,5 +996,22 @@ class ShippedFixtureTest(unittest.TestCase):
             self.assertEqual(report["verdict"], "REFUSED_TO_JUDGE")
 
 
+class EgressProbeTest(unittest.TestCase):
+    def test_loopback_connect_does_not_become_a_stage(self):
+        rc, report, out, err = run_probe("egress")
+        self.assertEqual(report["target"], "127.0.0.1:1")
+        self.assertEqual(report["bytes_sent"], 0)
+        self.assertEqual(report["outbound_send"], "NOT_TESTED")
+        self.assertNotIn("evidence_stage", report)
+        self.assertNotIn("effective_stage", report)
+        if report["observed"] == "refused":
+            self.assertEqual((rc, report["verdict"], report["outbound_isolated"]), (0, "ISOLATED", True))
+        else:
+            self.assertEqual(rc, 1, out + err)
+            self.assertEqual(report["verdict"], "NOT_ISOLATED")
+            self.assertIs(report["outbound_isolated"], False)
+            self.assertIn(report["observed"], ("attempted", "connected"))
+
+
 if __name__ == "__main__":
     unittest.main()

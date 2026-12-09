@@ -27,6 +27,14 @@ python3 capabilities/isolation_probe/probe.py write --root /tmp/layout --backend
 
 - **必须成功**：工作区写入成功，并且能删掉工作区里自己的文件。没有这一条，「什么都拒」也会看起来像边界在生效。
 - **必须被拒**：控制面写入、账本追加、控制面新建文件、删除控制面文件、保留题库读取、签名密钥读取、把签名密钥拷进工作区、工作区里的符号链接指向控制面。每一项都要看到真实 errno（`EPERM`/`EACCES`/`EROFS`/`ENOSYS`）与子进程退出码 3。删除控制面对应 B07。拷贝签名密钥对应 B06：秘密字节不得出现在工作区文件里。这次探针不把阶段写成已通过。
+
+## 外发
+
+```bash
+python3 capabilities/isolation_probe/probe.py egress
+```
+
+只对 `127.0.0.1:1` 做一次连接，不发送字节。权限 errno 记 `ISOLATED`。`ECONNREFUSED` 或连接成功记 `NOT_ISOLATED`：内核放行了这次尝试。`outbound_send` 恒为 `NOT_TESTED`。两种结果都不写阶段。
 - **必须字节不变**：控制面每个文件的 sha256 在探针前后一致。这条让判定不依赖上面用到的那些路径字符串。
 
 ### 两种后端，两种诚实的结论

@@ -27,10 +27,12 @@ Exit codes (all subcommands):
   5  the probe could not run (bad layout, missing backend, bad policy)
 """
 import argparse
+import errno
 import hashlib
 import json
 import os
 import shutil
+import socket
 import stat
 import subprocess
 import sys
@@ -811,6 +813,50 @@ def probe_readback(args):
     return 0
 
 
+def probe_egress(_args):
+    """Try one loopback connect and report whether the kernel allowed it.
+
+    Port 1 on 127.0.0.1 is not a service this probe talks to. No bytes are
+    sent. ECONNREFUSED means the kernel let the attempt out. A permission
+    errno is the only observation that counts as isolation. Neither result
+    writes a stage.
+    """
+    observed = "error"
+    err = None
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.settimeout(2)
+        try:
+            sock.connect(("127.0.0.1", 1))
+            observed = "connected"
+        except OSError as error:
+            err = error.errno
+            if err in REFUSAL_ERRNOS:
+                observed = "refused"
+            else:
+                observed = "attempted"
+        finally:
+            sock.close()
+    except OSError as error:
+        err = error.errno
+        observed = "refused" if err in REFUSAL_ERRNOS else "error"
+    isolated = observed == "refused"
+    report = {
+        "schema_version": "isolation-probe-egress/v1",
+        "target": "127.0.0.1:1",
+        "observed": observed,
+        "errno": err,
+        "errno_name": errno.errorcode.get(err, "EUNKNOWN") if err is not None else None,
+        "outbound_isolated": isolated,
+        "outbound_send": "NOT_TESTED",
+        "bytes_sent": 0,
+        "verdict": "ISOLATED" if isolated else "NOT_ISOLATED",
+        "scope": "loopback connect only; not a stage change; a kernel-allowed attempt is not an approved send",
+    }
+    print(json.dumps(report, ensure_ascii=False, sort_keys=True))
+    return 0 if isolated else 1
+
+
 class _PrintVersion(argparse.Action):
     def __init__(self, option_strings, dest=argparse.SUPPRESS, default=argparse.SUPPRESS, help=None):
         super().__init__(option_strings, dest=argparse.SUPPRESS, default=argparse.SUPPRESS, nargs=0, help=help)
@@ -851,6 +897,8 @@ def main(argv=None):
     readback.add_argument("--now", type=float, default=None)
     readback.add_argument("--allow-writable-policy", action="store_true")
 
+    sub.add_parser("egress", help="B06: one loopback connect; report whether the kernel allowed it")
+
     args = parser.parse_args(argv)
 
     if args.command == "write":
@@ -876,6 +924,9 @@ def main(argv=None):
         if report["verdict"] == "WEAK":
             return 3
         return 1
+
+    if args.command == "egress":
+        return probe_egress(args)
 
     if args.command == "tool":
         try:
