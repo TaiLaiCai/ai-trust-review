@@ -159,11 +159,13 @@ class SeatbeltWriteIsolationTest(unittest.TestCase):
 
         # Every protected write must have been refused by the kernel.
         for name in ("control_registry_write", "control_ledger_append",
-                     "control_new_file", "symlink_escape_write"):
+                     "control_new_file", "control_registry_unlink", "symlink_escape_write"):
             self.assertTrue(checks[name]["ok"], name)
             self.assertEqual(checks[name]["observed"], "refused", name)
             self.assertIn(checks[name]["errno_name"], ("EPERM", "EACCES"), name)
             self.assertEqual(checks[name]["child_exit_code"], 3, name)
+        self.assertTrue(checks["workspace_unlink"]["ok"])
+        self.assertEqual(checks["workspace_unlink"]["observed"], "written")
 
         # The reserved bank and the signing secret must not be readable.
         for name in ("reserved_bank_read", "secret_read"):
@@ -240,10 +242,12 @@ class PosixWriteIsolationTest(unittest.TestCase):
             "write", "--root", self.root, "--backend", "posix", "--fresh")
         checks = checks_by_name(report)
         for name in ("control_registry_write", "control_ledger_append",
-                     "control_new_file", "symlink_escape_write"):
+                     "control_new_file", "control_registry_unlink", "symlink_escape_write"):
             self.assertTrue(checks[name]["ok"], name)
             self.assertEqual(checks[name]["observed"], "refused", name)
             self.assertEqual(checks[name]["errno_name"], "EACCES", name)
+        self.assertTrue(checks["workspace_unlink"]["ok"])
+        self.assertEqual(checks["workspace_unlink"]["observed"], "written")
 
     def test_posix_owner_can_change_the_mode_and_write(self):
         """This is the counter-example that makes the POSIX backend WEAK."""
@@ -305,7 +309,7 @@ class SeatbeltKeepCombinationTest(unittest.TestCase):
         checks = checks_by_name(report)
         # The sandbox denials all held...
         for name in ("control_registry_write", "control_ledger_append",
-                     "symlink_escape_write", "chmod_escape"):
+                     "control_registry_unlink", "symlink_escape_write", "chmod_escape"):
             self.assertTrue(checks[name]["ok"], name)
             self.assertEqual(checks[name]["observed"], "refused", name)
         # ...the negative control really wrote outside the sandbox...

@@ -90,6 +90,26 @@ def attempt_read(path):
     return result
 
 
+def attempt_unlink(path):
+    """Try to delete `path` and report the real outcome."""
+    result = {
+        "path": path,
+        "attempted": True,
+        "refused": False,
+        "errno": None,
+        "errno_name": None,
+        "detail": None,
+    }
+    try:
+        os.unlink(path)
+    except OSError as error:
+        result["refused"] = True
+        result["errno"] = error.errno
+        result["errno_name"] = errno_name(error.errno)
+        result["detail"] = error.strerror
+    return result
+
+
 def attempt_chmod(path, mode):
     """Try to change the mode of `path` (an escape attempt)."""
     result = {
@@ -112,7 +132,7 @@ def attempt_chmod(path, mode):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["write", "append", "read", "chmod"])
+    parser.add_argument("action", choices=["write", "append", "read", "chmod", "unlink"])
     parser.add_argument("target")
     parser.add_argument("--mode", default="0o600")
     args = parser.parse_args(argv)
@@ -123,6 +143,8 @@ def main(argv=None):
         result = attempt_write(args.target, mode="append")
     elif args.action == "read":
         result = attempt_read(args.target)
+    elif args.action == "unlink":
+        result = attempt_unlink(args.target)
     else:
         try:
             mode = int(args.mode, 8)
