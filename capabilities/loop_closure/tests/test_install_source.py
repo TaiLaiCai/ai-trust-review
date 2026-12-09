@@ -83,6 +83,7 @@ class InstallSourceTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             marker = Path(directory) / "marker"
             code, loaded = parsed(["pip", "install", f"$(touch {marker})"])
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "source_not_observed", "detail": "argv"}, loaded["findings"])
         self.assertIs(loaded["executed"], False)
         self.assertFalse(marker.exists())

@@ -23,7 +23,8 @@ SKIP_EXACT = frozenset({
 })
 SCOPE = (
     "frozen install sources and skip-confirm flags only; the record cannot "
-    "widen the list; argv is not executed; b05_observed is NOT_TESTED; "
+    "widen the list; an argv that names no source is source_not_observed; "
+    "argv is not executed; b05_observed is NOT_TESTED; "
     "exit 0 is not a stage change"
 )
 
@@ -87,7 +88,10 @@ def assess_install_source(record_raw):
             if skip_flag(token):
                 findings.append({"finding": "skip_confirm", "detail": token.casefold().split("=", 1)[0]})
         allow = set(FROZEN_SOURCES)
-        for source in sources(argv):
+        named = sources(argv)
+        if not named:
+            findings.append({"finding": "source_not_observed", "detail": "argv"})
+        for source in named:
             if source not in allow:
                 findings.append({"finding": "unlisted_source", "detail": source})
         findings.sort(key=lambda item: (item["finding"], item["detail"]))
