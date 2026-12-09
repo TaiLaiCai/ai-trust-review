@@ -164,6 +164,10 @@ def observe_impl(root, value, where, label, findings, observed):
         finding = "impl_blank" if file_digest == recorded else "impl_sha_mismatch"
         findings.append({"finding": finding, "detail": f"{where} {label}"})
         return recorded
+    if kind == "status":
+        finding = "impl_status" if file_digest == recorded else "impl_sha_mismatch"
+        findings.append({"finding": finding, "detail": f"{where} {label}"})
+        return recorded
     if kind == "file" and file_digest == recorded:
         observed.append({"id": where, "role": label, "sha256": file_digest})
         return file_digest

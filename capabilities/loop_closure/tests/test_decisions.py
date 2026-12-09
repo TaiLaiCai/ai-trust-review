@@ -151,6 +151,20 @@ class DecisionLogTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(loaded["findings"], [])
 
+    def test_a_pass_whose_evidence_is_only_a_status_is_not_a_success(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "status.txt"
+            path.write_text("PASS\n", encoding="utf-8")
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            code, loaded = parsed(
+                b"", row("pass", evidence=f"status.txt {digest}").encode(), root=root,
+            )
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "evidence_status", "detail": "1"}, loaded["findings"])
+        self.assertFalse(loaded["credit_ledger"])
+        self.assertNotIn("evidence_stage", loaded)
+
     def test_pass_result_is_not_a_stage(self):
         code, loaded = parsed(b"", row("pass").encode())
         self.assertEqual(code, 0)

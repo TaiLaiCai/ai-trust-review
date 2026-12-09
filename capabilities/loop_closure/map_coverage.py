@@ -121,7 +121,8 @@ def identity(value, table, label):
 
 STATUS_WORDS = frozenset({
     "exit 0", "exit 1", "reproduced", "pass", "fail", "no_regression",
-    "已复现", "已通过", "通过",
+    "已复现", "已通过", "通过", "全部通过", "已生效", "已经生效",
+    "拒绝", "已拒绝", "拒绝题",
 })
 
 

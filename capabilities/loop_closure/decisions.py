@@ -176,6 +176,8 @@ def assess_decisions(previous_raw, current_raw, root=None):
                         findings.append({"finding": "same_evidence", "detail": str(index)})
                     else:
                         seen_pass[actual] = index
+                    if text is not None and _MAP._only_status(text.encode()):
+                        findings.append({"finding": "evidence_status", "detail": str(index)})
             elif kind == "file":
                 findings.append({"finding": "evidence_sha_mismatch", "detail": str(index)})
             elif kind == "absent":

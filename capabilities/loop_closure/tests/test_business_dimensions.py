@@ -78,6 +78,17 @@ class BusinessDimensionsTest(unittest.TestCase):
         self.assertFalse(loaded["counted"])
         self.assertFalse(loaded["command_executed"])
 
+    def test_a_status_file_is_not_a_dimension(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            item = event(root, "pack-1", "python3 tools/pack.py", {"artifact": "已生效\n"})
+            code, loaded = parsed([item], root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "dimension_status", "detail": "pack-1 artifact"}, loaded["findings"])
+        self.assertFalse(loaded["command_executed"])
+        self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+        self.assertNotIn("已生效", json.dumps(loaded, ensure_ascii=False))
+
     def test_a_pass_word_is_not_a_dimension_file(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -43,7 +43,8 @@ NON_BUSINESS = re.compile(
 )
 SCOPE = (
     "six dimension files, the artifact, and the rerun are read and not "
-    "executed; a PASS word is not a file; a hash, install, lint, unit test "
+    "executed; a PASS word is not a file; a file that is only a status word "
+    "is not a dimension; a hash, install, lint, unit test "
     "(including go test, cargo test, make test, pnpm test, mypy, black --check, echo, and true, "
     "including those words inside a shell -c script), "
     "an empty shell script, a colon builtin, python -c, node -e, perl -e, ruby -e, or php -r, "
@@ -251,6 +252,10 @@ def _cite(root, value, where, role, findings, observed, digests):
     recorded = match.group(2)
     if kind == "blank":
         finding = "dimension_blank" if digest == recorded else "dimension_sha_mismatch"
+        findings.append({"finding": finding, "detail": f"{where} {role}"})
+        return None
+    if kind == "status":
+        finding = "dimension_status" if digest == recorded else "dimension_sha_mismatch"
         findings.append({"finding": finding, "detail": f"{where} {role}"})
         return None
     if kind == "file" and digest == recorded:
