@@ -6,9 +6,16 @@ healthy only when it has at least one success and no failure, cancellation,
 timeout, action_required, stale, or unfinished run. A missing day or an
 unhealthy day ends the current streak. Red run ids stay in the report.
 
+When every run names an event and a branch, the seven-day window counts only
+the gate's own CI: push and schedule on main. A pull request is a candidate.
+Its failures stay listed, a later success does not erase them, and none of
+those successes is a business pass or stage-4 credit. A workflow dispatch is
+neither. A log without events stays an unclassified count and does not claim
+to be the gate window.
+
 A test that changes pass/fail twice inside 14 days is flaky. A later pass of
-the same commit does not erase the earlier fail. Seven healthy days do not
-grant M2 or a stage. The payload is not executed.
+the same commit does not erase the earlier fail. Seven healthy gate days do
+not grant M2 or a stage. The payload is not executed.
 
 Exit 0: the log shows a seven-day streak and no flaky or erased-fail finding.
 Exit 1: the log is readable and the window or the flaky rule is not met.
@@ -29,6 +36,8 @@ REQUIRED_DAYS = 7
 FLAKY_DAYS = 14
 BAD = {"failure", "cancelled", "timed_out", "action_required", "stale"}
 RUN_KEYS = {"id", "sha", "created_at", "conclusion"}
+RUN_EXTRA = {"event", "head_branch", "pull_number"}
+GATE_EVENTS = {"push", "schedule"}
 TEST_KEYS = {"name", "sha", "created_at", "conclusion"}
 
 
@@ -78,20 +87,39 @@ def _runs(items):
     if not isinstance(items, list) or not items or len(items) > 10000:
         raise InputError("runs must be a non-empty list of at most 10000")
     seen, rows = set(), []
+    classified = None
     for item in items:
-        if not isinstance(item, dict) or set(item) != RUN_KEYS:
+        if not isinstance(item, dict) or not RUN_KEYS <= set(item) <= RUN_KEYS | RUN_EXTRA:
             raise InputError("each run must have id, sha, created_at, and conclusion")
+        named = "event" in item or "head_branch" in item or "pull_number" in item
+        if classified is None:
+            classified = named
+        elif classified != named:
+            raise InputError("event and head_branch must be on every run or on none")
+        if named and ("event" not in item or "head_branch" not in item):
+            raise InputError("a classified run needs event and head_branch")
         if not isinstance(item["id"], str) or not item["id"].strip() or item["id"] in seen:
             raise InputError("run ids must be unique non-empty strings")
         seen.add(item["id"])
         conclusion = item["conclusion"]
         if conclusion is not None and conclusion not in BAD | {"success", "neutral", "skipped"}:
             raise InputError("conclusion is not a known CI result")
+        event = branch = pull = None
+        if named:
+            event, branch = item["event"], item["head_branch"]
+            if not isinstance(event, str) or not event.strip():
+                raise InputError("event must be a non-empty string")
+            if not isinstance(branch, str) or not branch.strip():
+                raise InputError("head_branch must be a non-empty string")
+            pull = item.get("pull_number")
+            if pull is not None and (event != "pull_request" or type(pull) is not int or pull < 1):
+                raise InputError("pull_number must be a positive integer on pull_request")
         rows.append({
             "id": item["id"], "sha": _sha(item["sha"]),
             "at": _stamp(item["created_at"]), "conclusion": conclusion,
+            "event": event, "branch": branch, "pull_number": pull,
         })
-    return rows
+    return rows, bool(classified)
 
 
 def _tests(items):
@@ -159,6 +187,14 @@ def _flaky(rows):
     return sorted(set(flaky)), sorted(kept, key=lambda item: (item["name"], item["sha"]))
 
 
+def _is_gate(row):
+    return row["event"] in GATE_EVENTS and row["branch"] == "main"
+
+
+def _red_ids(rows):
+    return [row["id"] for row in rows if row["conclusion"] in BAD or row["conclusion"] is None]
+
+
 def assess(raw):
     document = _loads(raw)
     keys = set(document) if isinstance(document, dict) else set()
@@ -168,8 +204,28 @@ def assess(raw):
         raise InputError("schema_version must be ci-window/v1")
     if document["zone"] != ZONE:
         raise InputError("zone must be Asia/Shanghai")
-    rows = _runs(document["runs"])
-    streak, red = _streak(rows)
+    rows, classified = _runs(document["runs"])
+    if classified:
+        gate = [row for row in rows if _is_gate(row)]
+        candidates = [row for row in rows if row["event"] == "pull_request"]
+        streak, _ = _streak(gate) if gate else (0, [])
+        candidate_red = _red_ids(candidates)
+        red = sorted(set(_red_ids(rows)))
+        denominator = "split"
+        gate_window = streak >= REQUIRED_DAYS
+        business_pass_count = 0
+        stage4_credit = 0
+        unidentified = sum(1 for row in candidates if row["pull_number"] is None)
+        seen_candidates = len({row["pull_number"] for row in candidates if row["pull_number"] is not None})
+    else:
+        streak, red = _streak(rows)
+        candidate_red = []
+        denominator = "unclassified"
+        gate_window = "NOT_TESTED"
+        business_pass_count = "NOT_TESTED"
+        stage4_credit = "NOT_TESTED"
+        unidentified = "NOT_TESTED"
+        seen_candidates = "NOT_TESTED"
     findings = []
     if streak < REQUIRED_DAYS:
         findings.append("window_short")
@@ -185,9 +241,17 @@ def assess(raw):
     report = {
         "schema_version": "ci-window-report/v1",
         "zone": ZONE,
+        "denominator": denominator,
         "healthy_streak_days": streak,
         "window_met": streak >= REQUIRED_DAYS,
+        "gate_window_met": gate_window,
         "red_run_ids": red,
+        "candidate_red_run_ids": sorted(candidate_red),
+        "candidates_seen": seen_candidates,
+        "unidentified_candidate_runs": unidentified,
+        "business_pass_count": business_pass_count,
+        "stage4_credit": stage4_credit,
+        "drill_observed": "NOT_TESTED",
         "flaky_tests": flaky,
         "flaky_observed": flaky_observed,
         "reruns_kept_red": kept,

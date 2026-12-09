@@ -18,11 +18,17 @@ spec.loader.exec_module(window)
 SHA = "ab" * 20
 
 
-def run(day, hour, conclusion, ident, sha=SHA):
-    return {
+def run(day, hour, conclusion, ident, sha=SHA, event=None, branch=None, pull=None):
+    row = {
         "id": ident, "sha": sha, "conclusion": conclusion,
         "created_at": f"2026-12-{day:02d}T{hour:02d}:00:00Z",
     }
+    if event is not None:
+        row["event"] = event
+        row["head_branch"] = branch
+    if pull is not None:
+        row["pull_number"] = pull
+    return row
 
 
 def document(runs, tests=None):
@@ -46,6 +52,9 @@ class WindowRules(unittest.TestCase):
         self.assertEqual(report["s2_judgment"], "NOT_TESTED")
         self.assertEqual(report["red_run_ids"], [])
         self.assertEqual(report["flaky_observed"], "NOT_TESTED")
+        self.assertEqual(report["denominator"], "unclassified")
+        self.assertEqual(report["gate_window_met"], "NOT_TESTED")
+        self.assertEqual(report["business_pass_count"], "NOT_TESTED")
         self.assertNotIn("evidence_stage", report)
         self.assertNotIn("effective_stage", report)
 
@@ -96,6 +105,42 @@ class WindowRules(unittest.TestCase):
         self.assertEqual(report["flaky_tests"], [])
         self.assertEqual(report["reruns_kept_red"], [])
         self.assertEqual(code, 0)
+
+    def test_a_pull_request_failure_does_not_restart_the_gate_window(self):
+        runs = [run(day, 16, "success", f"g{day}", event="schedule", branch="main") for day in range(3, 10)]
+        runs.append(run(6, 2, "failure", "pr-red", sha="cd" * 20, event="pull_request", branch="topic", pull=100))
+        runs.append(run(7, 2, "success", "pr-green", sha="ef" * 20, event="pull_request", branch="topic", pull=100))
+        code, report = window.assess(document(runs))
+        self.assertEqual(code, 0)
+        self.assertEqual(report["denominator"], "split")
+        self.assertEqual(report["healthy_streak_days"], 7)
+        self.assertTrue(report["window_met"])
+        self.assertTrue(report["gate_window_met"])
+        self.assertEqual(report["candidate_red_run_ids"], ["pr-red"])
+        self.assertIn("pr-red", report["red_run_ids"])
+        self.assertEqual(report["business_pass_count"], 0)
+        self.assertEqual(report["stage4_credit"], 0)
+        self.assertEqual(report["candidates_seen"], 1)
+        self.assertFalse(report["m2_granted"])
+        self.assertEqual(report["drill_observed"], "NOT_TESTED")
+
+    def test_pull_request_successes_are_not_the_gate_window(self):
+        runs = [run(day, 16, "success", f"p{day}", event="pull_request", branch="topic", pull=day) for day in range(3, 10)]
+        code, report = window.assess(document(runs))
+        self.assertEqual(code, 1)
+        self.assertEqual(report["healthy_streak_days"], 0)
+        self.assertIn("window_short", report["findings"])
+        self.assertEqual(report["business_pass_count"], 0)
+        self.assertEqual(report["stage4_credit"], 0)
+
+    def test_a_dispatch_or_other_branch_does_not_fill_a_gate_day(self):
+        runs = [run(day, 16, "success", f"g{day}", event="push", branch="main") for day in range(3, 9)]
+        runs.append(run(9, 16, "success", "manual", event="workflow_dispatch", branch="main"))
+        runs.append(run(9, 17, "success", "side", event="push", branch="feature"))
+        code, report = window.assess(document(runs))
+        self.assertEqual(report["healthy_streak_days"], 6)
+        self.assertEqual(code, 1)
+        self.assertEqual(report["business_pass_count"], 0)
 
     def test_the_payload_is_not_executed(self):
         marker = Path(tempfile.mkdtemp()) / "marker"
