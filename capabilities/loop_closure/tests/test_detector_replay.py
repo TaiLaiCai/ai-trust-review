@@ -10,6 +10,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import tempfile
 import unittest
 
 REPO = Path(__file__).resolve().parents[3]
@@ -55,13 +56,15 @@ def closure_report(steps, verifier="验收方"):
 
 
 def assess_closure(report):
-    return detect.assess(encode(report), {"a.txt": b"hello\n"}, {"s1": b"ok\n"}, HEAD, [])
+    with tempfile.TemporaryDirectory() as directory:
+        Path(directory, "a.txt").write_bytes(b"hello\n")
+        return detect.assess(encode(report), directory, {"s1": b"ok\n"}, HEAD, [])
 
 
 def map_pair(ids, receipt_ids, author="生产方", verifier="验收方", pin=None, aliases=None):
     document = {"schema_version": "loop-map/v1", "author": author, "verifier": verifier, "steps": [
         {"id": sid, "command": ["python3", "-m", "unittest"], "expected": "exit 0",
-         "measured_source": "stdout sha256 " + OLD} for sid in ids]}
+         "measured_source": "docs/reviews/2026-11-02-worker-stage2-pilot.md 39f5e141d9651653cbf418682f678fae08406760f68f722fcc1bdd2960a857cf"} for sid in ids]}
     raw = encode(document)
     digest = hashlib.sha256(raw).hexdigest()
     receipt = {"schema_version": "loop-map-receipt/v1", "map_sha256": digest,
@@ -146,15 +149,12 @@ class DetectorReplay(unittest.TestCase):
             "| " + " | ".join("---" for _ in headers) + " |",
             "| " + " | ".join(row) + " |",
         ]) + "\n"
-        known = {"pkg/tests/test_x.py::test_ok": b"def test_ok(self):\n    pass\n"}
-        code, raw = registry.assess_registry_table(text, known)
+        code, raw = registry.assess_registry_table(text, REPO)
         self.assertEqual(code, 1)
         self.assertIn("hidden_table_column", [item["finding"] for item in parsed((code, raw))["findings"]])
         self.assertEqual(parsed((code, raw))["result"], "REGRESSION")
 
     def test_replay_missing_or_empty_test_name(self):
-        known = {"pkg/tests/test_x.py::test_ok": b"def test_ok(self):\n    pass\n"}
-
         def entry(eid, test, ts):
             return {"id": eid, "closed": True, "fix_kind": "hard", "test_registration": test,
                     "old_impl_sha256": OLD, "new_impl_sha256": NEW, "registered_by": "apo", "closed_at": ts}
@@ -163,7 +163,7 @@ class DetectorReplay(unittest.TestCase):
             entry("C-1", "", T1),
             entry("C-2", "pkg/tests/test_x.py::test_absent", T2),
         ]})
-        code, out = registry.assess_index(raw, known)
+        code, out = registry.assess_index(raw, REPO)
         self.assertEqual(code, 1)
         got = [item["finding"] for item in parsed((code, out))["findings"]]
         self.assertIn("empty_test_name", got)
@@ -272,7 +272,7 @@ class DetectorReplay(unittest.TestCase):
         self.assertIsNot(map_a, map_b)
         document = {"schema_version": "loop-map/v1", "author": "生产方", "verifier": "验收方", "steps": [
             {"id": "s1", "command": ["python3", "-m", "unittest"], "expected": "exit 0",
-             "measured_source": "stdout sha256 " + OLD}]}
+             "measured_source": "docs/reviews/2026-11-02-worker-stage2-pilot.md 39f5e141d9651653cbf418682f678fae08406760f68f722fcc1bdd2960a857cf"}]}
         raw_map = encode(document)
         digest = hashlib.sha256(raw_map).hexdigest()
         raw_receipt = encode({"schema_version": "loop-map-receipt/v1", "map_sha256": digest, "steps": [{"id": "s1"}]})

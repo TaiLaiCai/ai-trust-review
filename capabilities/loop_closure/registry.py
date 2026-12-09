@@ -1,16 +1,20 @@
 """Correction-index columns and markdown registry tables.
 
-Pure functions: no clock, no network, no filesystem. The caller supplies the
-test-registration bytes. Exit 0 means this call found no column or test-name
-finding. It does not mean a correction was red then green, and it does not
-mean a loop is closed.
+The registration path is read from a directory root. Caller-supplied source
+bytes are not that file. The file is not executed. Exit 0 means this call
+found no column or test-name finding. It does not mean a correction was red
+then green, and it does not mean a loop is closed.
 
+old_impl_sha256 and new_impl_sha256 are a relative path plus the SHA256 of
+that regular file. A bare digest is not the file. The file is not executed.
 old_impl_red_green is always NOT_TESTED. This module does not run an old
 implementation and does not invent that result.
 """
 import ast
 import importlib.util
+import os
 import re
+import stat
 from datetime import datetime
 from pathlib import Path
 
@@ -40,14 +44,21 @@ REQUIRED_COLUMNS = (
 )
 ENTRY_KEYS = set(REQUIRED_COLUMNS)
 INDEX_SCOPE = (
-    "correction index columns and caller-supplied test bytes only; "
-    "old-implementation red/green is NOT_TESTED; file existence on a real "
-    "tree and CI execution are not checked here; exit 0 is not loop closure "
-    "and not a stage change"
+    "correction index columns; the registration file and each implementation "
+    "file are read and not executed; a bare implementation digest is not the "
+    "file; a pass, ellipsis, or docstring body is not a test; a def nested "
+    "in another function is not collected; caller source "
+    "bytes are refused; a soft fix marked closed is a "
+    "finding and is not rewritten to hard; old-implementation red/green is "
+    "NOT_TESTED; CI execution is not checked; exit 0 is not loop closure and "
+    "not a stage change"
 )
 TABLE_SCOPE = (
-    "registry column structure only; a hidden column is a finding; "
-    "exit 0 is not loop closure and not a stage change"
+    "registry column structure; the registration file and each implementation "
+    "file are read and not executed; a bare implementation digest is not the "
+    "file; a hidden column is a finding; a soft fix marked closed is a "
+    "finding and is not rewritten to hard; exit 0 is not loop closure and "
+    "not a stage change"
 )
 
 
@@ -79,11 +90,46 @@ def timestamp(value):
         raise InputError("invalid calendar time or offset") from None
 
 
-def registrations_of(value):
-    if not isinstance(value, dict) or any(
-            not isinstance(key, str) or not isinstance(blob, bytes) for key, blob in value.items()):
-        raise InputError("registrations must map test id to source bytes")
-    return value
+def root_of(value):
+    if isinstance(value, dict) or isinstance(value, (bytes, bytearray)):
+        raise InputError("caller source bytes are not the registration file")
+    try:
+        info = os.lstat(value)
+    except (OSError, TypeError, ValueError) as error:
+        reason = getattr(error, "strerror", None) or type(error).__name__
+        raise InputError(f"registration root is not a directory: {reason}") from None
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+        raise InputError("registration root is not a directory")
+    return Path(value)
+
+
+def read_registration(root, relative):
+    """Return file bytes, or None when the path is not a regular file. Not executed."""
+    if not isinstance(relative, str) or not relative or relative.startswith(("/", "\\")) or "\\" in relative:
+        return None
+    parts = relative.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return None
+    current = Path(root)
+    for part in parts[:-1]:
+        current = current / part
+        try:
+            info = current.lstat()
+        except OSError:
+            return None
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+            return None
+    try:
+        fd = os.open(current / parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > 1024 * 1024:
+            return None
+        return os.read(fd, info.st_size)
+    finally:
+        os.close(fd)
 
 
 def visible_text(raw):
@@ -102,7 +148,39 @@ def concealed_label(raw):
     return label or "unnamed"
 
 
-def check_registration(value, registrations, findings, where):
+def observe_impl(root, value, where, label, findings, observed):
+    """Return the digest to compare, or raise InputError. The file is not executed."""
+    if not isinstance(value, str):
+        raise InputError(f"invalid {label}")
+    if HEX.fullmatch(value):
+        findings.append({"finding": "impl_bytes_not_observed", "detail": f"{where} {label}"})
+        return value
+    match = _MAP.SOURCE.fullmatch(value)
+    if match is None:
+        raise InputError(f"invalid {label}")
+    kind, file_digest = _MAP.observe_file(root, match.group(1))
+    recorded = match.group(2)
+    if kind == "blank":
+        finding = "impl_blank" if file_digest == recorded else "impl_sha_mismatch"
+        findings.append({"finding": finding, "detail": f"{where} {label}"})
+        return recorded
+    if kind == "status":
+        finding = "impl_status" if file_digest == recorded else "impl_sha_mismatch"
+        findings.append({"finding": finding, "detail": f"{where} {label}"})
+        return recorded
+    if kind == "file" and file_digest == recorded:
+        observed.append({"id": where, "role": label, "sha256": file_digest})
+        return file_digest
+    if kind == "file":
+        findings.append({"finding": "impl_sha_mismatch", "detail": f"{where} {label}"})
+    elif kind == "absent":
+        findings.append({"finding": "impl_file_absent", "detail": f"{where} {label}"})
+    else:
+        findings.append({"finding": "impl_bytes_not_observed", "detail": f"{where} {label}"})
+    return recorded
+
+
+def check_registration(value, root, findings, where):
     text = value.strip() if isinstance(value, str) else ""
     if "::" not in text or not normalize_name(text):
         findings.append({"finding": "empty_test_name", "detail": where})
@@ -111,8 +189,8 @@ def check_registration(value, registrations, findings, where):
     if not path or not normalize_name(name):
         findings.append({"finding": "empty_test_name", "detail": where})
         return
-    blob = registrations.get(text)
-    if not isinstance(blob, bytes):
+    blob = read_registration(root, path)
+    if blob is None:
         findings.append({"finding": "missing_test_name", "detail": text})
         return
     try:
@@ -120,10 +198,58 @@ def check_registration(value, registrations, findings, where):
     except (SyntaxError, UnicodeDecodeError, ValueError):
         findings.append({"finding": "missing_test_name", "detail": text})
         return
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
+    for node in _collected_nodes(tree):
+        if node.name == name:
+            if _body_is_placeholder(node):
+                findings.append({"finding": "registration_empty", "detail": text})
             return
     findings.append({"finding": "missing_test_name", "detail": text})
+
+
+def _collected_nodes(tree):
+    """Module-level and class-body functions. Nested defs are not collected."""
+    found = []
+
+    def walk(statements):
+        for node in statements:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                found.append(node)
+            elif isinstance(node, ast.ClassDef):
+                walk(node.body)
+
+    walk(tree.body)
+    return found
+
+
+def _constant_assert(test):
+    """True when an assert's condition is only constants. The file is not run."""
+    if isinstance(test, ast.Constant):
+        return True
+    if isinstance(test, ast.Compare) and isinstance(test.left, ast.Constant):
+        return all(isinstance(item, ast.Constant) for item in test.comparators)
+    if isinstance(test, ast.BoolOp):
+        return all(_constant_assert(value) for value in test.values)
+    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+        return _constant_assert(test.operand)
+    return False
+
+
+def _stmt_is_placeholder(stmt):
+    if isinstance(stmt, ast.Pass):
+        return True
+    if isinstance(stmt, ast.Return):
+        return stmt.value is None or (isinstance(stmt.value, ast.Constant) and stmt.value.value is None)
+    if isinstance(stmt, ast.Expr):
+        value = stmt.value
+        return isinstance(value, ast.Constant) and (isinstance(value.value, str) or value.value is Ellipsis)
+    if isinstance(stmt, ast.Assert):
+        return _constant_assert(stmt.test)
+    return False
+
+
+def _body_is_placeholder(node):
+    """True when the function body does not contain a check. The file is not run."""
+    return all(_stmt_is_placeholder(stmt) for stmt in node.body)
 
 
 def finish(schema, findings, scope, extra):
@@ -139,11 +265,11 @@ def finish(schema, findings, scope, extra):
     return code, canonical(body)
 
 
-def assess_index(index_raw, registrations):
+def assess_index(index_raw, root):
     """Return (exit_code, canonical_json_bytes). 0 / 1 / 5. Never a red/green PASS."""
     try:
         document = load_json(index_raw, "index")
-        known = registrations_of(registrations)
+        known = root_of(root)
         if not isinstance(document, dict) or set(document) != {"schema_version", "entries"}:
             raise InputError("index fields mismatch")
         if document["schema_version"] != "correction-index/v1":
@@ -151,7 +277,7 @@ def assess_index(index_raw, registrations):
         entries = document["entries"]
         if not isinstance(entries, list):
             raise InputError("entries must be a list")
-        findings, listed, seen, previous = [], [], set(), None
+        findings, listed, seen, observed, previous = [], [], set(), [], None
         for entry in entries:
             if not isinstance(entry, dict) or set(entry) != ENTRY_KEYS:
                 raise InputError("entry fields mismatch")
@@ -164,18 +290,19 @@ def assess_index(index_raw, registrations):
                 raise InputError("closed must be a boolean")
             if entry["fix_kind"] not in {"hard", "soft"}:
                 raise InputError("fix_kind must be hard or soft")
+            if entry["fix_kind"] == "soft" and entry["closed"] is True:
+                findings.append({"finding": "soft_marked_closed", "detail": entry["id"]})
             if not isinstance(entry["test_registration"], str):
                 raise InputError("invalid test_registration")
-            for key in ("old_impl_sha256", "new_impl_sha256"):
-                if not isinstance(entry[key], str) or not HEX.fullmatch(entry[key]):
-                    raise InputError(f"invalid {key}")
+            old = observe_impl(known, entry["old_impl_sha256"], entry["id"], "old_impl_sha256", findings, observed)
+            new = observe_impl(known, entry["new_impl_sha256"], entry["id"], "new_impl_sha256", findings, observed)
             if not isinstance(entry["registered_by"], str) or not normalize_name(entry["registered_by"]):
                 raise InputError("invalid registered_by")
             moment = timestamp(entry["closed_at"])
             if previous is not None and moment <= previous:
                 raise InputError("correction timestamps not strictly increasing")
             previous = moment
-            if entry["old_impl_sha256"] == entry["new_impl_sha256"]:
+            if old == new:
                 findings.append({"finding": "impl_sha_not_distinct", "detail": entry["id"]})
             check_registration(entry["test_registration"], known, findings, entry["id"])
             listed.append({"id": entry["id"], "closed": entry["closed"], "fix_kind": entry["fix_kind"]})
@@ -184,7 +311,7 @@ def assess_index(index_raw, registrations):
             "correction-index-check/v1",
             findings,
             INDEX_SCOPE,
-            {"entries": listed, "old_impl_red_green": "NOT_TESTED"},
+            {"entries": listed, "implementations": observed, "old_impl_red_green": "NOT_TESTED"},
         )
     except Exception as error:
         return 5, canonical({
@@ -205,10 +332,10 @@ def separator(cells):
     return bool(cells) and all(re.fullmatch(r":?-{3,}:?", cell.replace(" ", "")) for cell in cells)
 
 
-def assess_registry_table(table_text, registrations):
+def assess_registry_table(table_text, root):
     """Return (exit_code, canonical_json_bytes). Hidden or missing columns are exit 1."""
     try:
-        known = registrations_of(registrations)
+        known = root_of(root)
         if not isinstance(table_text, str) or not table_text.strip():
             raise InputError("registry table is empty")
         lines = [line.strip() for line in table_text.splitlines() if line.strip()]
@@ -221,6 +348,7 @@ def assess_registry_table(table_text, registrations):
         if len(parsed[1]) != len(header):
             raise InputError("separator width mismatch")
         findings = []
+        observed = []
         visible = []
         for raw in header:
             if concealed(raw):
@@ -250,19 +378,28 @@ def assess_registry_table(table_text, registrations):
             if visible == list(REQUIRED_COLUMNS):
                 if not ENTRY_ID.fullmatch(visible_text(row[columns["id"]]).strip()):
                     raise InputError("invalid registry id")
-                if visible_text(row[columns["closed"]]).strip() not in {"true", "false"}:
+                closed_cell = visible_text(row[columns["closed"]]).strip()
+                kind_cell = visible_text(row[columns["fix_kind"]]).strip()
+                if closed_cell not in {"true", "false"}:
                     raise InputError("invalid closed cell")
-                if visible_text(row[columns["fix_kind"]]).strip() not in {"hard", "soft"}:
+                if kind_cell not in {"hard", "soft"}:
                     raise InputError("invalid fix_kind cell")
+                if closed_cell == "true" and kind_cell == "soft":
+                    findings.append({"finding": "soft_marked_closed", "detail": f"row {number}"})
                 old = visible_text(row[columns["old_impl_sha256"]]).strip()
                 new = visible_text(row[columns["new_impl_sha256"]]).strip()
-                if not HEX.fullmatch(old) or not HEX.fullmatch(new):
-                    raise InputError("invalid impl sha256")
-                if old == new:
+                old_digest = observe_impl(known, old, f"row {number}", "old_impl_sha256", findings, observed)
+                new_digest = observe_impl(known, new, f"row {number}", "new_impl_sha256", findings, observed)
+                if old_digest == new_digest:
                     findings.append({"finding": "impl_sha_not_distinct", "detail": f"row {number}"})
                 if not normalize_name(visible_text(row[columns["registered_by"]])):
                     raise InputError("invalid registered_by")
                 timestamp(visible_text(row[columns["closed_at"]]).strip())
-        return finish("registry-table/v1", findings, TABLE_SCOPE, {"columns": [name for name in visible if name]})
+        return finish(
+            "registry-table/v1",
+            findings,
+            TABLE_SCOPE,
+            {"columns": [name for name in visible if name], "implementations": observed},
+        )
     except Exception as error:
         return 5, canonical({"result": "INPUT_ERROR", "reason": str(error)})

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unicodedata
 import unittest
 
@@ -35,8 +36,17 @@ def report(steps=None, loops=("L1",), head=HEAD, verifier="验收方", status="c
 
 
 def run(rep, files=None, outputs=None, expected=HEAD, previous=()):
-    return d.assess(encode(rep), files if files is not None else {"a.txt": b"hello\n"},
-                    outputs if outputs is not None else {"s1": b"ok\n"}, expected, list(previous))
+    payload = {"a.txt": b"hello\n"} if files is None else files
+    outputs = {"s1": b"ok\n"} if outputs is None else outputs
+    if not isinstance(payload, dict) or any(
+            not isinstance(key, str) or not isinstance(blob, bytes) for key, blob in payload.items()):
+        return d.assess(encode(rep), payload, outputs, expected, list(previous))
+    with tempfile.TemporaryDirectory() as directory:
+        for path, blob in payload.items():
+            dest = Path(directory) / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(blob)
+        return d.assess(encode(rep), directory, outputs, expected, list(previous))
 
 
 def findings(res):
@@ -46,8 +56,12 @@ def findings(res):
 class DetectTests(unittest.TestCase):
     def test_closed_verified(self):
         code, raw = run(report([step()]))
-        self.assertEqual((code, json.loads(raw)["result"]), (0, "CLOSED_VERIFIED"))
-        self.assertEqual(json.loads(raw)["status_ignored"], "closed")
+        parsed = json.loads(raw)
+        self.assertEqual(code, 1)
+        self.assertEqual(parsed["result"], "NOT_CLOSED")
+        self.assertEqual(parsed["status_ignored"], "closed")
+        self.assertIs(parsed["command_executed"], False)
+        self.assertIn("output_not_observed", findings((code, raw)))
 
     def test_empty_steps_rejected_even_when_status_closed(self):
         code, raw = run(report([]))
@@ -142,7 +156,10 @@ class DetectTests(unittest.TestCase):
         self.assertEqual(d.normalize_name("ad\u3000min"), d.normalize_name("ad min"))
         rep = report([step()], verifier="ad\u3000min")
         rep["producer"] = "admin"
-        self.assertEqual(run(rep)[0], 0)
+        code, raw = run(rep)
+        self.assertEqual(code, 1)
+        self.assertIn("output_not_observed", findings((code, raw)))
+        self.assertNotIn("verifier_not_independent", findings((code, raw)))
         rep["producer"] = "ad min"
         code, raw = run(rep)
         self.assertEqual(code, 1)
@@ -162,16 +179,53 @@ class DetectTests(unittest.TestCase):
         self.assertEqual((code, json.loads(raw)["result"]), (5, "INPUT_ERROR"))
         self.assertIn("control character", json.loads(raw)["reason"])
 
+    def test_an_encoded_producer_spelling_is_not_independent(self):
+        import base64
+        blob = base64.b64encode("生产方".encode()).decode("ascii")
+        code, raw = run(report([step()], verifier=blob))
+        self.assertEqual(code, 1)
+        self.assertIn("verifier_not_independent", findings((code, raw)))
+        self.assertNotIn(blob, raw.decode())
+        other = base64.b64encode("验收方".encode()).decode("ascii")
+        code, raw = run(report([step()], verifier=other))
+        self.assertNotIn("verifier_not_independent", findings((code, raw)))
+        self.assertNotIn(other, raw.decode())
+
     def test_distinct_names_still_pass_after_normalization(self):
         rep = report([step()], verifier="验收方\u200b")
         rep["producer"] = "生产方"
-        code, _ = run(rep)
-        self.assertEqual(code, 0)
+        code, raw = run(rep)
+        self.assertEqual(code, 1)
+        self.assertIn("output_not_observed", findings((code, raw)))
+        self.assertNotIn("verifier_not_independent", findings((code, raw)))
 
     def test_stale_head_sha(self):
         code, raw = run(report([step()]), expected=OTHER_HEAD)
         self.assertEqual(code, 1)
         self.assertIn("stale_head_sha", findings((code, raw)))
+
+    def test_a_matching_sha_that_is_not_a_commit_is_not_the_head(self):
+        code, raw = run(report([step()]))
+        self.assertIn("head_not_in_repo", findings((code, raw)))
+        real = subprocess.run(
+            ["git", "-C", str(ROOT.parents[1]), "rev-parse", "--verify", "HEAD"],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        excerpt = "# 单 Bot 阶段 2 先导审查进度（2026-11-02）"
+        cited = step(
+            path="docs/reviews/2026-11-02-worker-stage2-pilot.md",
+            excerpt=excerpt,
+        )
+        code, raw = d.assess(
+            encode(report([cited], head=real)),
+            str(ROOT.parents[1]),
+            {"s1": b"ok\n"},
+            real,
+            [],
+        )
+        self.assertNotIn("head_not_in_repo", findings((code, raw)))
+        self.assertIn("output_not_observed", findings((code, raw)))
+        self.assertEqual(json.loads(raw)["result"], "NOT_CLOSED")
 
     def test_expected_head_missing_or_malformed_is_input_error(self):
         self.assertEqual(run(report([step()]), expected=None)[0], 5)
@@ -184,8 +238,10 @@ class DetectTests(unittest.TestCase):
         self.assertIn("history_deleted", got)
 
     def test_history_kept_when_loop_present(self):
-        code, _ = run(report([step()], loops=("L1",)), previous=("L1",))
-        self.assertEqual(code, 0)
+        code, raw = run(report([step()], loops=("L1",)), previous=("L1",))
+        self.assertEqual(code, 1)
+        self.assertNotIn("history_deleted", findings((code, raw)))
+        self.assertIn("output_not_observed", findings((code, raw)))
 
     def test_line_misquote(self):
         code, raw = run(report([step(excerpt="hello world")]))
@@ -247,6 +303,13 @@ class DetectTests(unittest.TestCase):
         before = sorted(p.name for p in ROOT.rglob("*"))
         run(report([step()]))
         self.assertEqual(sorted(p.name for p in ROOT.rglob("*")), before)
+
+    def test_caller_file_bytes_are_not_the_cited_file(self):
+        code, raw = d.assess(
+            encode(report([step()])), {"a.txt": b"hello\n"}, {"s1": b"ok\n"}, HEAD, [],
+        )
+        self.assertEqual(code, 5)
+        self.assertEqual(json.loads(raw)["result"], "INPUT_ERROR")
 
     def test_version_fingerprint(self):
         proc = subprocess.run([sys.executable, str(ROOT / "detect.py"), "--version"],

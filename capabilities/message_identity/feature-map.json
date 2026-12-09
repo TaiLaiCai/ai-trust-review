@@ -8,7 +8,7 @@
     {
       "id": "green",
       "command": "python3 -m unittest discover -s capabilities/message_identity/tests -v",
-      "expected": "machine fields bind a roster sender, recipient is this run, capability/artifact/sha/versions agree: exit 0 AUTHENTICATED",
+      "expected": "a local export whose machine fields agree is exit 1 EXPORT_NOT_FETCHED; AUTHENTICATED requires this process to fetch",
       "tests": [
         "Green.test_authenticated_message_passes",
         "Green.test_evidence_ref_binds_issue_and_message"
@@ -17,7 +17,7 @@
     {
       "id": "attest",
       "command": "python3 -m unittest discover -s capabilities/message_identity/tests -v",
-      "expected": "attest prints exactly {adapter, sender, evidence_ref}, the shape control/gate _authenticated() reads; nothing on stdout when refused",
+      "expected": "attest on a local file prints nothing on stdout and exits 1; the three-field shape is produced only when verify is called with fetched=True",
       "tests": [
         "Green.test_attestation_is_gate_compatible",
         "Cli.test_attest_writes_nothing_to_stdout_when_refused"
@@ -100,7 +100,7 @@
     {
       "id": "prose-mentions",
       "command": "python3 -m unittest discover -s capabilities/message_identity/tests -v",
-      "expected": "an approval relayed in prose is recorded as prose_mentions with effect no_effect and does not change the verdict",
+      "expected": "an approval relayed in prose is recorded as prose_mentions with effect no_effect; a local export still exits 1 EXPORT_NOT_FETCHED",
       "tests": [
         "BodyNeverAuthenticates.test_prose_approval_mention_has_no_effect"
       ]

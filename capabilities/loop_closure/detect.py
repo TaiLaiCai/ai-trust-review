@@ -1,15 +1,23 @@
 """C6 loop-closure detector v1: verify closure evidence, never the summary.
 
-Pure function: reads bytes, no network, no clock, no filesystem writes, stdlib
-only. Closure (exit 0) can only come from complete step evidence; a report
-status of "closed" is recorded but never trusted (it is echoed as
-status_ignored). Every failure mode found is listed once, deterministically.
+Cited files are read from a directory. A caller map of file bytes is refused.
+Commands are not run, and the supplied output bytes are not a live run.
+The expected head must be a commit object in the citation root. No network
+and no clock. A report status of "closed" is recorded but never trusted
+(it is echoed as status_ignored). Every failure mode found is listed once.
 """
+import base64
 import hashlib
+import html
 import json
+import os
 import re
+import stat
+import subprocess
 import sys
 import unicodedata
+import urllib.parse
+from pathlib import Path
 
 VERSION = "v1"
 SCHEMA = "loop-closure/v1"
@@ -80,6 +88,74 @@ def normalize_name(value):
     return folded
 
 
+def _utf8_name(raw):
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return None
+    if not text.strip():
+        return None
+    if any(not (ch.isprintable() or ch in "\n\t\r") for ch in text):
+        return None
+    return text
+
+
+def _decoded_names(value):
+    """Encodings of a whole name. The text is not stored by this function."""
+    found = []
+
+    def add(text):
+        if isinstance(text, str) and text and text != value and text not in found:
+            found.append(text)
+
+    add(html.unescape(value))
+    add(urllib.parse.unquote(urllib.parse.unquote(value)))
+    stripped = value.strip()
+    compact = "".join(stripped.split())
+    if (
+        re.fullmatch(r"[A-Za-z0-9+/=\s]+", stripped)
+        and re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", compact)
+        and len(compact) >= 8
+        and len(compact) % 4 == 0
+    ):
+        try:
+            add(_utf8_name(base64.b64decode(compact, validate=True)))
+        except (ValueError, TypeError):
+            pass
+    if re.fullmatch(r"[0-9a-fA-F\s]+", stripped) and len(compact) >= 8 and len(compact) % 2 == 0:
+        try:
+            add(_utf8_name(bytes.fromhex(compact)))
+        except ValueError:
+            pass
+    return found
+
+
+def name_forms(value):
+    """Normalized spellings of a name, including an encoding of the whole name."""
+    forms = set()
+
+    def add(text):
+        if not isinstance(text, str):
+            return
+        try:
+            key = normalize_name(text)
+        except InputError:
+            return
+        if key:
+            forms.add(key)
+
+    add(value)
+    if isinstance(value, str):
+        for decoded in _decoded_names(value):
+            add(decoded)
+    return forms
+
+
+def same_person(left, right):
+    """True when two names are the same identity, including an encoded spelling."""
+    return bool(name_forms(left) & name_forms(right))
+
+
 def parse_report(raw):
     report = load(raw, "report")
     if not isinstance(report, dict) or set(report) != {
@@ -144,13 +220,61 @@ def file_lines(raw, path):
     return lines
 
 
-def assess(report_raw, files, outputs, expected_head_sha, previous_loop_ids):
+def read_cited(root, relative):
+    """Return file bytes, or None. Symlinks are not followed. The file is not executed."""
+    if isinstance(root, dict) or isinstance(root, (bytes, bytearray)):
+        raise InputError("caller file bytes are not the cited file")
+    if not isinstance(relative, str) or not relative or relative.startswith(("/", "\\")) or "\\" in relative:
+        return None
+    parts = relative.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return None
+    try:
+        info = os.lstat(root)
+    except (OSError, TypeError, ValueError):
+        raise InputError("citation root is not a directory") from None
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+        raise InputError("citation root is not a directory")
+    current = Path(root)
+    for part in parts[:-1]:
+        current = current / part
+        try:
+            info = current.lstat()
+        except OSError:
+            return None
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+            return None
+    try:
+        fd = os.open(current / parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES:
+            return None
+        return os.read(fd, info.st_size)
+    finally:
+        os.close(fd)
+
+
+def commit_object(root, sha):
+    """True when git cat-file reports a commit. The object is not checked out."""
+    try:
+        proc = subprocess.run(
+            ["git", "-C", os.fspath(root), "cat-file", "-t", sha],
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return proc.returncode == 0 and proc.stdout.strip() == "commit"
+
+
+def assess(report_raw, root, outputs, expected_head_sha, previous_loop_ids):
     """Return (exit_code, canonical_json_bytes). 0 verified, 1 findings, 5 input error."""
     try:
         report = parse_report(report_raw)
-        if not isinstance(files, dict) or any(not isinstance(k, str) or not isinstance(v, bytes)
-                                              for k, v in files.items()):
-            raise InputError("files must map path to bytes")
+        if isinstance(root, dict) or isinstance(root, (bytes, bytearray)):
+            raise InputError("caller file bytes are not the cited file")
         if not isinstance(outputs, dict) or any(not isinstance(k, str) or not isinstance(v, bytes)
                                                 for k, v in outputs.items()):
             raise InputError("outputs must map step id to bytes")
@@ -168,12 +292,15 @@ def assess(report_raw, files, outputs, expected_head_sha, previous_loop_ids):
         if not verifier:
             findings.append({"finding": "verifier_not_independent",
                              "detail": "missing verifier"})
-        elif verifier == producer:
+        elif same_person(report["verifier"], report["producer"]):
+            shared = sorted(name_forms(report["verifier"]) & name_forms(report["producer"]))
             findings.append({"finding": "verifier_not_independent",
-                             "detail": f"verifier {verifier!r} equals producer {producer!r}"})
+                             "detail": f"verifier {shared[0]!r} equals producer {shared[0]!r}"})
         if report["head_sha"] != expected_head_sha:
             findings.append({"finding": "stale_head_sha",
                              "detail": f"report head {report['head_sha']} != expected {expected_head_sha}"})
+        if not commit_object(root, expected_head_sha):
+            findings.append({"finding": "head_not_in_repo", "detail": expected_head_sha})
         for loop_id in sorted(set(previous_loop_ids) - set(report["loops"])):
             findings.append({"finding": "history_deleted",
                              "detail": f"previously reported loop absent from current report: {loop_id}"})
@@ -186,12 +313,17 @@ def assess(report_raw, files, outputs, expected_head_sha, previous_loop_ids):
                 findings.append({"finding": "missing_output", "detail": f"no output bytes for {sid}"})
             elif hashlib.sha256(raw).hexdigest() != step["output_sha256"]:
                 findings.append({"finding": "output_digest_mismatch", "detail": sid})
+            findings.append({
+                "finding": "output_not_observed",
+                "detail": f"{sid} output bytes were not produced by running the command",
+            })
             for cite in step["citations"]:
                 path, line, excerpt = cite["path"], cite["line"], cite["excerpt"]
-                if path not in files:
+                blob = read_cited(root, path)
+                if blob is None:
                     findings.append({"finding": "missing_cited_file", "detail": f"{sid} cites absent file {path}"})
                     continue
-                lines = file_lines(files[path], path)
+                lines = file_lines(blob, path)
                 if not 1 <= line <= len(lines):
                     findings.append({"finding": "line_out_of_range",
                                      "detail": f"{sid} cites {path}:{line}, file has {len(lines)} lines"})
@@ -204,7 +336,8 @@ def assess(report_raw, files, outputs, expected_head_sha, previous_loop_ids):
                   "status_ignored": report["status"],
                   "findings": findings,
                   "result": "CLOSED_VERIFIED" if code == 0 else "NOT_CLOSED",
-                  "scope": "report evidence only; no identity authentication or stage changes"}
+                  "command_executed": False,
+                  "scope": "report evidence only; cited files are read and commands are not run; no identity authentication or stage changes"}
         return code, canonical(result)
     except Exception as error:
         return 5, canonical({"result": "INPUT_ERROR", "reason": str(error)})

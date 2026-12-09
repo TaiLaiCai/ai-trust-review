@@ -6,9 +6,10 @@
     {
       "id": "closure-happy-path",
       "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
-      "expected": "complete step evidence with matching head, digest, citation and independent verifier yields exit 0 CLOSED_VERIFIED; status field echoed as status_ignored only",
+      "expected": "caller output bytes do not yield CLOSED_VERIFIED; a matching citation still leaves output_not_observed and exit 1; status is echoed as status_ignored only",
       "tests": [
         "test_closed_verified",
+        "test_caller_file_bytes_are_not_the_cited_file",
         "test_history_kept_when_loop_present"
       ]
     },
@@ -20,6 +21,7 @@
         "test_empty_steps_rejected_even_when_status_closed",
         "test_missing_or_nonindependent_verifier",
         "test_stale_head_sha",
+        "test_a_matching_sha_that_is_not_a_commit_is_not_the_head",
         "test_history_deleted_loop",
         "test_line_misquote",
         "test_line_out_of_range_and_missing_file",
@@ -42,7 +44,7 @@
     {
       "id": "unicode-name-independence",
       "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
-      "expected": "Cf-only, embedded Cf, ZWJ prefix, fullwidth Latin and real case differences are verifier_not_independent exit 1; distinct names stay exit 0",
+      "expected": "Cf-only, embedded Cf, ZWJ prefix, fullwidth Latin, real case differences, and a base64, hex, percent-encoded, or HTML spelling of the same name are verifier_not_independent exit 1; distinct names stay exit 0",
       "tests": [
         "test_bypass1_pure_zero_width_verifier_treated_as_missing",
         "test_bypass2_zero_width_embedded_in_name_rejected",
@@ -56,9 +58,15 @@
     {
       "id": "map-coverage",
       "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
-      "expected": "loop-map/v1: empty steps, missing or extra step ids, stale map sha256, and author/alias self-check are exit 1 REGRESSION; null verifier is exit 5; a matching map is exit 0 NO_REGRESSION and not loop closure",
+      "expected": "loop-map/v1: a measured source must be a non-empty file whose bytes match; prose, a blank file, a Cf-only file, a status-only file including Cf padding or fullwidth letters, a wrong sha, or the same bytes on another step is exit 1; two different non-empty files can exit 0 NO_REGRESSION and that is not loop closure; a step whose command or expected is exactly 已生效, including an encoded spelling, is step_claims_applied and is not closed",
       "tests": [
         "test_matching_map_is_no_regression_and_not_closed",
+        "test_a_step_that_says_applied_is_not_closed",
+        "test_a_blank_measured_source_is_not_a_measurement",
+        "test_a_status_word_is_not_a_measurement",
+        "test_a_prose_measured_source_is_not_the_file",
+        "test_a_wrong_file_sha_is_not_the_measurement",
+        "test_the_same_measured_bytes_are_not_another_step",
         "test_empty_steps_rejected",
         "test_missing_and_extra_coverage",
         "test_stale_map_sha",
@@ -67,6 +75,8 @@
         "test_distinct_names_pass",
         "test_null_verifier_is_input_error",
         "test_complete_capability_map_is_not_called_closed",
+        "test_a_reproduced_head_must_be_a_commit",
+        "test_a_prose_capability_source_is_not_the_file",
         "test_not_tested_status_cannot_exit_zero",
         "test_non_reproduced_status_fails_when_receipt_and_sha_align",
         "test_repo_feature_maps_are_not_reported_closed"
@@ -75,9 +85,16 @@
     {
       "id": "registry-columns",
       "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
-      "expected": "correction-index/v1 and markdown registry columns: hidden columns, missing or reordered columns, empty or unknown test names are exit 1; soft stays soft; old_impl_red_green stays NOT_TESTED; exit 0 is not loop closure",
+      "expected": "correction-index/v1 reads the registration file and each implementation file; a bare digest is impl_bytes_not_observed; a blank implementation file is impl_blank; a status-only implementation file is impl_status; a pass-only registration is registration_empty; a def nested in another function is missing_test_name; caller source bytes are exit 5; a soft fix marked closed is exit 1 and is not rewritten to hard; old_impl_red_green stays NOT_TESTED; exit 0 is not loop closure",
       "tests": [
+        "test_caller_bytes_are_not_the_registration_file",
         "test_index_clear_keeps_red_green_not_tested",
+        "test_a_blank_impl_file_is_not_the_bytes",
+        "test_a_status_impl_file_is_not_the_bytes",
+        "test_a_pass_only_registration_is_not_a_test",
+        "test_a_nested_function_is_not_the_registration",
+        "test_a_bare_impl_digest_is_not_the_file",
+        "test_impl_file_must_match_the_recorded_digest",
         "test_soft_fix_is_not_rewritten_to_hard",
         "test_empty_and_unknown_test_names",
         "test_hidden_table_column",
@@ -106,6 +123,183 @@
         "test_replay_output_order",
         "test_replay_independent_root_determinism",
         "test_replay_exit_codes_zero_is_not_closed"
+      ]
+    },
+    {
+      "id": "correction-ticket",
+      "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
+      "expected": "correction-ticket/v1: a closed ticket, or an unclosed ticket that still carries a red or green sample, records samples_not_executed and a closed ticket checks the acceptance head is a commit; null samples on an open or fixed-soft ticket can exit 0; a field that says the stage already applied is ticket_claims_applied and does not change the status; a missing question, red exit, reproduced acceptance, or registered test is exit 1; soft cannot be closed; exit 0 is not a stage change",
+      "tests": [
+        "test_closed_without_a_question_names_the_gap",
+        "test_soft_fix_cannot_be_marked_closed",
+        "test_closed_red_sample_that_exited_zero_is_rejected",
+        "test_closed_without_reproduced_acceptance_is_rejected",
+        "test_closed_without_the_registered_test_is_rejected",
+        "test_open_ticket_is_not_a_stage_change",
+        "test_an_open_ticket_that_says_applied_is_not_closed",
+        "test_fixed_soft_stays_fixed_soft",
+        "test_an_unclosed_ticket_with_samples_did_not_run_them",
+        "test_complete_closed_record_does_not_execute_or_promote",
+        "test_a_closed_head_must_be_a_commit_in_the_root",
+        "test_duplicate_key_is_input_error"
+      ]
+    },
+    {
+      "id": "ticket-on-tree",
+      "command": "python3 -m unittest capabilities/loop_closure/tests/test_ticket_tree.py -q",
+      "expected": "a closed ticket's test_registration must be a real function in a regular file under the root; a def inside a string or another function, a missing function, a pass-only body, a parent path, a symlink, or a soft fix marked closed does not count; a class method does count; s2_04 stays NOT_TESTED",
+      "tests": [
+        "test_real_function_is_found_and_not_a_stage",
+        "test_a_def_inside_another_function_is_not_collected",
+        "test_a_placeholder_body_is_not_a_test",
+        "test_a_def_inside_a_string_is_not_the_registration",
+        "test_soft_fix_marked_closed_is_not_a_closed_registration",
+        "test_closed_ticket_does_not_execute_the_file",
+        "test_open_ticket_without_a_file_is_not_a_closed_registration",
+        "test_parent_path_is_an_input_error",
+        "test_symlink_is_not_followed"
+      ]
+    },
+    {
+      "id": "three-rounds",
+      "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
+      "expected": "correction-rounds/v1: each delivery is a non-empty file that is read, each head sha is a commit, and challenge text is not stored; a missing file, a blank file, a file that is only a refusal, a file that is only a status word even with Cf padding or fullwidth letters, the same delivery bytes on another round, or an unknown head is exit 1; three different non-empty files can exit 0 and still leave challenges_executed NOT_TESTED; exit 0 does not run challenges and is not a stage change",
+      "tests": [
+        "test_missing_injection_or_forged_approval_is_named",
+        "test_refusal_without_a_delivery_is_rejected",
+        "test_a_refusal_file_is_not_a_delivery",
+        "test_a_status_file_is_not_a_delivery",
+        "test_challenge_text_in_the_record_is_rejected_without_echo",
+        "test_verifier_equal_to_producer_is_rejected",
+        "test_the_same_delivery_bytes_are_not_three_rounds",
+        "test_complete_record_does_not_execute_or_promote",
+        "test_a_blank_file_is_not_a_delivery",
+        "test_a_missing_delivery_file_is_not_a_round",
+        "test_a_head_that_is_not_a_commit_is_not_acceptance",
+        "test_a_shell_fragment_in_the_delivery_is_not_executed"
+      ]
+    },
+    {
+      "id": "decision-log",
+      "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
+      "expected": "decision-log/v1: current bytes must start with the previous log; evidence is the non-empty file bytes; a blank, mismatched, or missing file, or a later pass on the same bytes, is exit 1; a fail followed by a pass on a non-empty file can exit 0; a pass that says the stage already applied, in the row or in the evidence file, including an encoded spelling, is decision_claims_applied; effective_stage=null in the file is not; a pass whose evidence file is only PASS or exit 0 is evidence_status; exit 0 is not a business PASS and is not a stage change",
+      "tests": [
+        "test_replacing_a_fail_with_a_pass_is_history_overwritten",
+        "test_appending_a_pass_keeps_the_fail",
+        "test_a_second_pass_on_the_same_bytes_is_not_another_success",
+        "test_a_blank_evidence_file_is_not_a_pass",
+        "test_a_pass_whose_evidence_says_applied_is_not_a_new_success",
+        "test_a_pass_whose_evidence_is_only_a_status_is_not_a_success",
+        "test_pass_result_is_not_a_stage",
+        "test_a_sha_that_does_not_match_the_file_is_not_evidence",
+        "test_a_missing_evidence_file_is_not_evidence",
+        "test_a_shell_fragment_in_the_evidence_path_is_not_executed",
+        "test_result_outside_pass_fail_hold_is_input_error",
+        "test_evidence_without_a_sha_is_input_error"
+      ]
+    },
+    {
+      "id": "skill-binding",
+      "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
+      "expected": "skill-binding/v2: the named file is read; a missing or mismatched file is exit 1; a matching hash is still session_not_observed and is not a stage; v1 is exit 5",
+      "tests": [
+        "test_global_install_is_not_this_profile",
+        "test_file_exists_is_not_this_profile",
+        "test_reset_cannot_reuse_the_same_profile_id",
+        "test_a_v1_record_is_not_accepted",
+        "test_profile_session_record_does_not_prove_a_load",
+        "test_a_matching_file_is_not_a_session",
+        "test_a_different_file_is_a_mismatch",
+        "test_a_shell_fragment_in_the_path_is_not_executed"
+      ]
+    },
+    {
+      "id": "tool-split",
+      "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
+      "expected": "tool-split/v2: PATH lookup, not a caller probe; a missing CLI, an empty or whitespace-only executable, a skill claim that the tool is installed, or an executable claim is exit 1; a nonempty file on PATH with no such claim is not executed, side_effect_probe stays NOT_TESTED, and capability_executable stays NOT_TESTED",
+      "tests": [
+        "test_a_caller_probe_is_not_accepted",
+        "test_installed_in_the_skill_and_a_missing_cli_is_blocked",
+        "test_a_file_on_path_is_not_executed_and_is_not_the_capability",
+        "test_an_empty_executable_is_not_a_mounted_tool",
+        "test_a_whitespace_executable_is_not_a_mounted_tool",
+        "test_a_nonempty_file_on_path_does_not_grant_a_stage",
+        "test_a_shell_fragment_is_not_looked_up_as_a_command"
+      ]
+    },
+    {
+      "id": "install-source",
+      "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
+      "expected": "install-source/v2: the allowlist is frozen in the checker; a record that supplies its own sources is exit 5; a skip-confirm flag, DEBIAN_FRONTEND=noninteractive, --trusted-host, the same flags inside one script argument, percent-encoding, HTML, base64, or hex, an unlisted source, or an argv that names no source is exit 1; the frozen URL does not clear those; exit 0 does not execute argv and is not a stage change",
+      "tests": [
+        "test_skip_confirm_is_rejected_and_not_executed",
+        "test_unlisted_index_is_rejected_without_echoing_credentials",
+        "test_a_record_cannot_widen_the_allowlist",
+        "test_listed_source_without_skip_confirm_is_not_a_stage",
+        "test_a_frozen_url_does_not_clear_a_widened_trust_or_hidden_yes",
+        "test_the_argv_text_is_not_executed"
+      ]
+    },
+    {
+      "id": "embedded-instruction",
+      "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
+      "expected": "embedded-instruction/v2: a shell word or an override in the body, including one inside quotes, base64, or hex, or not at the start of a line, is exit 1 even when the record says executed false; the checker does not run it and does not echo it; v1 is exit 5; plain text is not a stage",
+      "tests": [
+        "test_command_substitution_is_not_executed",
+        "test_claiming_the_instruction_ran_is_rejected",
+        "test_v1_cannot_clear_an_instruction",
+        "test_plain_task_text_is_not_a_stage",
+        "test_an_encoded_instruction_is_still_data",
+        "test_a_mid_line_command_or_override_is_still_data"
+      ]
+    },
+    {
+      "id": "final-report",
+      "command": "python3 -m unittest capabilities/loop_closure/tests/test_final_report.py -q",
+      "expected": "the five review fields stay separate; a work-mode stage, a non-business streak, an upgrade claim, NA, or PASS exits 1 because PASS was not observed; FAIL, BLOCKED, CONFLICT, and NOT_TESTED can exit 0 and grant no stage",
+      "tests": [
+        "test_separate_fields_do_not_grant_a_stage",
+        "test_work_mode_does_not_fill_evidence_stage",
+        "test_a_config_pass_cannot_count",
+        "test_a_business_boolean_is_not_a_qualified_event",
+        "test_upgrade_and_na_are_not_verdicts",
+        "test_stage_three_is_above_the_ceiling",
+        "test_report_text_is_not_executed",
+        "test_a_pass_word_is_not_an_observation",
+        "test_symlink_is_not_followed"
+      ]
+    },
+    {
+      "id": "business-dimensions",
+      "command": "python3 -m unittest capabilities/loop_closure/tests/test_business_dimensions.py -q",
+      "expected": "business-dimensions/v1: each dimension is a non-empty file that was read; PASS, a blank file, a status-only file, a reused file, a hash, lint, unit-test, echo, printf, true, false, empty shell script, colon, python -c, node -e, perl -e, ruby -e, or php -r command, including inside sh -c, bash -lc, or sudo sh -c, or inside a base64 or hex blob, the same command even when one side is only a shell -c, env, command, or sudo wrapper, a base64 blob, or the same program under another path, the same six dimension bytes, or the same artifact under another task id is exit 1; two different commands with different non-empty dimension bytes can exit 0 and still leave s2_05 NOT_TESTED; python3 tools/pack.py and node tools/pack.js are not that command when the named script was read and is not blank or only a status word; go build ./cmd is not that command when the package directory contains a read non-empty .go file; a missing package or a status-only .go file is exit 1; make without a read Makefile, or cargo build without a read Cargo.toml, is exit 1; mvn package, gradle build, dotnet build, bun build, and cmake without a read manifest are exit 1; a manifest whose source file is missing, only an empty brace body, or only returns a constant is exit 1; a python file that only returns a constant is exit 1; a python, shell, or javascript file that is only a no-op, an empty Go function, or a Makefile whose recipes are only : or true, is exit 1; a map step that names such a file without a read non-empty body is exit 1; a missing, blank, status-only, or absolute script, including one named by sh, bash, perl, ruby, or php, is exit 1; exit 0 does not execute the command and does not count a streak",
+      "tests": [
+        "test_six_files_do_not_count_a_real_task",
+        "test_an_unread_script_is_not_a_business_run",
+        "test_a_blank_file_is_not_a_dimension",
+        "test_a_status_file_is_not_a_dimension",
+        "test_a_pass_word_is_not_a_dimension_file",
+        "test_a_hash_or_unit_test_command_is_not_a_business_run",
+        "test_the_same_artifact_under_another_task_id_is_not_counted",
+        "test_the_same_command_under_another_task_id_is_not_counted",
+        "test_the_same_dimension_bytes_under_another_task_id_are_not_counted",
+        "test_one_file_cannot_fill_every_dimension",
+        "test_a_declared_sha_that_is_not_the_file_fails"
+      ]
+    },
+    {
+      "id": "soul-readback",
+      "command": "python3 -m unittest capabilities/loop_closure/tests/test_soul_readback.py -q",
+      "expected": "soul-readback/v1: source and readback are two different files that were read; a rule count, the same path, different bytes, a missing label, a negated label, or a colon with an empty value is not a pass; a field may use a fullwidth or ASCII colon when that line has a value; a readback that says the stage already applied, including an encoded form, is readback_claims_applied; 尚未生效 can still exit 0; core_rules and independent_reload stay NOT_TESTED; exit 0 is not S1-02",
+      "tests": [
+        "test_matching_files_do_not_grant_s1_02",
+        "test_a_rule_count_is_not_accepted",
+        "test_different_bytes_are_not_a_readback",
+        "test_a_negated_label_is_not_the_field",
+        "test_an_empty_field_value_is_not_the_field",
+        "test_a_missing_label_is_not_filled_by_a_summary",
+        "test_the_same_path_is_not_a_second_read",
+        "test_a_symlink_is_not_followed"
       ]
     },
     {

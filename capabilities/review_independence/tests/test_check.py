@@ -1,8 +1,12 @@
 import json
+import os
 import subprocess
 import sys
 import unittest
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from capabilities.review_independence.check import judge_reviews
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECK = ROOT / "check.py"
@@ -28,7 +32,7 @@ class ReviewGate(unittest.TestCase):
         p = run_reviews("reviews-empty.json")
         self.assertEqual(p.returncode, 1)
         self.assertIn("failing closed", p.stdout)
-        self.assertIn("NOT_TESTED stays red", p.stdout)
+        self.assertNotIn("REVIEWS_NOT_FETCHED", p.stdout)
 
     def test_author_self_approval_via_platform_ignored(self):
         p = run_reviews("reviews-self-only.json")
@@ -73,8 +77,28 @@ class ReviewGate(unittest.TestCase):
 
     def test_valid_non_author_head_bound_approval_passes(self):
         p = run_reviews("reviews-valid.json")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertEqual(json.loads(p.stdout)["verdict"], "INDEPENDENT_AND_HEAD_BOUND")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        body = json.loads(p.stdout)
+        self.assertEqual(body["verdict"], "REVIEWS_NOT_FETCHED")
+        self.assertIn("hermes-bot", body["findings"][0])
+
+    def test_fetched_approval_can_bind(self):
+        payload = json.loads((FIX / "reviews-valid.json").read_text(encoding="utf-8"))
+        code, verdict, findings = judge_reviews(payload, AUTHOR, HEAD, [], fetched=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(verdict, "INDEPENDENT_AND_HEAD_BOUND")
+        self.assertIn("hermes-bot", findings[0])
+
+    def test_reviews_live_without_token_does_not_bind(self):
+        env = os.environ.copy()
+        env.pop("GH_TOKEN", None)
+        p = subprocess.run(
+            [sys.executable, str(CHECK), "reviews-live", "--pr-author", AUTHOR,
+             "--pr-head-sha", HEAD, "--repo", "TaiLaiCai/ai-trust-review", "--pull", "1"],
+            capture_output=True, text=True, timeout=30, env=env,
+        )
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertEqual(json.loads(p.stdout)["verdict"], "REVIEW_INDEPENDENCE_VIOLATION")
 
     def test_blank_author_in_reviews_mode_is_usage_error(self):
         p = run_reviews("reviews-valid.json", author="   ")
@@ -99,8 +123,8 @@ class Gate(unittest.TestCase):
     def test_independent_head_bound_receipt_passes(self):
         p = run("check", "--pr-author", AUTHOR, "--pr-head-sha", HEAD,
                 "--receipt", str(FIX / "receipt-valid.json"))
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertEqual(json.loads(p.stdout)["verdict"], "INDEPENDENT_AND_HEAD_BOUND")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertEqual(json.loads(p.stdout)["verdict"], "RECEIPT_NOT_OBSERVED")
 
     def test_producer_identity_also_forbidden(self):
         p = run("check", "--pr-author", AUTHOR, "--pr-head-sha", HEAD,
@@ -173,7 +197,7 @@ class Gate(unittest.TestCase):
         # P3: the original receipt gate keeps its red/green contract.
         for fixture, code in (("receipt-self-review.json", 1),
                               ("receipt-stale-head.json", 1),
-                              ("receipt-valid.json", 0)):
+                              ("receipt-valid.json", 1)):
             p = run("check", "--pr-author", AUTHOR, "--pr-head-sha", HEAD,
                     "--receipt", str(FIX / fixture))
             self.assertEqual(p.returncode, code, fixture)

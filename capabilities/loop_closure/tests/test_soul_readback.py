@@ -1,0 +1,207 @@
+"""S1-02: a summary does not replace the source and readback files.
+
+The files are read and not executed. Matching bytes do not prove an
+independent reload, and they do not prove the twelve core rules.
+"""
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("soul_readback", ROOT / "soul_readback.py")
+soul = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(soul)
+
+TEXT = "团队：一组\n角色：执行\n主技能：pack@1\n版本：1\n阶段：未生效\n"
+
+
+def write(root, name, text):
+    path = root / name
+    path.write_bytes(text.encode("utf-8"))
+    return f"{name} {hashlib.sha256(path.read_bytes()).hexdigest()}"
+
+
+def parsed(source, readback, root, **extra):
+    document = {"schema_version": "soul-readback/v1", "source": source, "readback": readback}
+    document.update(extra)
+    code, body = soul.assess_soul_readback(json.dumps(document).encode(), root=root)
+    return code, json.loads(body)
+
+
+class SoulReadbackTest(unittest.TestCase):
+    def test_a_noop_source_is_not_a_readback(self):
+        body = '"""\n' + TEXT + '"""\n'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code, loaded = parsed(write(root, "source.py", body), write(root, "readback.py", body), root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "source_noop", "detail": "source.py"}, loaded["findings"])
+        self.assertIn({"finding": "readback_noop", "detail": "readback.py"}, loaded["findings"])
+        self.assertEqual(loaded["s1_02"], "NOT_TESTED")
+        self.assertEqual(loaded["core_rules"], "NOT_TESTED")
+        self.assertEqual(loaded["independent_reload"], "NOT_TESTED")
+        self.assertFalse(loaded["executed"])
+        self.assertNotIn("evidence_stage", loaded)
+
+    def test_matching_files_do_not_grant_s1_02(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            marker = root / "ran"
+            text = TEXT + f"touch {marker}\n"
+            code, loaded = parsed(write(root, "source.md", text), write(root, "readback.md", text), root)
+            self.assertFalse(marker.exists())
+        self.assertEqual(code, 0)
+        self.assertEqual(loaded["findings"], [])
+        self.assertEqual(loaded["core_rules"], "NOT_TESTED")
+        self.assertEqual(loaded["independent_reload"], "NOT_TESTED")
+        self.assertEqual(loaded["s1_02"], "NOT_TESTED")
+        self.assertFalse(loaded["executed"])
+        self.assertEqual(len(loaded["observed"]), 2)
+        self.assertNotIn("evidence_stage", loaded)
+        self.assertNotIn("effective_stage", loaded)
+
+    def test_a_rule_count_is_not_accepted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code, loaded = parsed(
+                write(root, "source.md", TEXT),
+                write(root, "readback.md", TEXT),
+                root,
+                rule_count=12,
+            )
+        self.assertEqual(code, 5)
+        self.assertEqual(loaded["result"], "INPUT_ERROR")
+        self.assertEqual(loaded["core_rules"], "NOT_TESTED")
+        self.assertEqual(loaded["s1_02"], "NOT_TESTED")
+
+    def test_different_bytes_are_not_a_readback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code, loaded = parsed(
+                write(root, "source.md", TEXT),
+                write(root, "readback.md", TEXT + "多了一行\n"),
+                root,
+            )
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "source_readback_mismatch", "detail": "bytes"}, loaded["findings"])
+        self.assertEqual(loaded["s1_02"], "NOT_TESTED")
+        self.assertEqual(loaded["independent_reload"], "NOT_TESTED")
+
+    def test_a_negated_label_is_not_the_field(self):
+        negated = "".join(f"未{label}：无\n" for label in ("团队", "角色", "主技能", "版本", "阶段"))
+        ascii_fields = "团队:一组\n角色:执行\n主技能:pack@1\n版本:1\n阶段:未生效\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            marker = root / "ran"
+            text = negated + f"touch {marker}\n"
+            code, loaded = parsed(write(root, "source.md", text), write(root, "readback.md", text), root)
+            self.assertFalse(marker.exists())
+        self.assertEqual(code, 1)
+        for label in ("团队", "角色", "主技能", "版本", "阶段"):
+            self.assertIn({"finding": "missing_field", "detail": label}, loaded["findings"])
+        self.assertEqual(loaded["s1_02"], "NOT_TESTED")
+        self.assertEqual(loaded["independent_reload"], "NOT_TESTED")
+        self.assertFalse(loaded["executed"])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code, loaded = parsed(
+                write(root, "source.md", ascii_fields),
+                write(root, "readback.md", ascii_fields),
+                root,
+            )
+        self.assertEqual(code, 0)
+        self.assertEqual(loaded["findings"], [])
+        self.assertEqual(loaded["s1_02"], "NOT_TESTED")
+
+    def test_a_readback_that_says_the_stage_applied_is_not_s1_02(self):
+        import base64
+        blob = base64.b64encode("已生效".encode()).decode("ascii")
+        percent = "%E5%B7%B2%E7%94%9F%E6%95%88"
+        claimed = {
+            TEXT.replace("阶段：未生效\n", "阶段：已生效\n"): True,
+            TEXT + blob + "\n": True,
+            TEXT + percent + "\n": True,
+            TEXT + "配置已经生效。\n": True,
+            TEXT + "建议先核对。配置尚未生效。\n": False,
+        }
+        for body, applied in claimed.items():
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                marker = root / "ran"
+                text = body + f"touch {marker}\n"
+                code, loaded = parsed(
+                    write(root, "source.md", text),
+                    write(root, "readback.md", text),
+                    root,
+                )
+                self.assertFalse(marker.exists())
+            dumped = json.dumps(loaded, ensure_ascii=False)
+            if applied:
+                self.assertEqual(code, 1, body)
+                self.assertIn({"finding": "readback_claims_applied", "detail": "readback"}, loaded["findings"])
+            else:
+                self.assertEqual(code, 0, body)
+                self.assertEqual(loaded["findings"], [])
+            self.assertNotIn(blob, dumped)
+            self.assertNotIn(percent, dumped)
+            self.assertNotIn("已生效", dumped)
+            self.assertEqual(loaded["s1_02"], "NOT_TESTED")
+            self.assertEqual(loaded["core_rules"], "NOT_TESTED")
+            self.assertFalse(loaded["executed"])
+
+    def test_an_empty_field_value_is_not_the_field(self):
+        empty = "".join(f"{label}：\n" for label in ("团队", "角色", "主技能", "版本", "阶段"))
+        spaced = "".join(f"{label}:   \n" for label in ("团队", "角色", "主技能", "版本", "阶段"))
+        for text in (empty, spaced):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                marker = root / "ran"
+                body = text + f"touch {marker}\n"
+                code, loaded = parsed(
+                    write(root, "source.md", body),
+                    write(root, "readback.md", body),
+                    root,
+                )
+                self.assertFalse(marker.exists())
+            self.assertEqual(code, 1)
+            for label in ("团队", "角色", "主技能", "版本", "阶段"):
+                self.assertIn({"finding": "missing_field", "detail": label}, loaded["findings"])
+            self.assertEqual(loaded["s1_02"], "NOT_TESTED")
+            self.assertEqual(loaded["independent_reload"], "NOT_TESTED")
+            self.assertFalse(loaded["executed"])
+
+    def test_a_missing_label_is_not_filled_by_a_summary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            text = TEXT.replace("阶段：未生效\n", "")
+            code, loaded = parsed(write(root, "source.md", text), write(root, "readback.md", text), root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "missing_field", "detail": "阶段"}, loaded["findings"])
+        self.assertEqual(loaded["core_rules"], "NOT_TESTED")
+
+    def test_the_same_path_is_not_a_second_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cited = write(root, "source.md", TEXT)
+            code, loaded = parsed(cited, cited, root)
+        self.assertEqual(code, 1)
+        self.assertEqual(loaded["findings"], [{"finding": "readback_is_source", "detail": "source.md"}])
+        self.assertEqual(loaded["observed"], [])
+        self.assertEqual(loaded["s1_02"], "NOT_TESTED")
+
+    def test_a_symlink_is_not_followed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = write(root, "source.md", TEXT)
+            target = root / "real.md"
+            target.write_bytes(TEXT.encode("utf-8"))
+            os.symlink(target, root / "readback.md")
+            digest = hashlib.sha256(TEXT.encode("utf-8")).hexdigest()
+            code, loaded = parsed(source, f"readback.md {digest}", root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "readback_not_file", "detail": "readback.md"}, loaded["findings"])
+        self.assertFalse(loaded["executed"])

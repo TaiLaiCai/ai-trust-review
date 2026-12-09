@@ -31,6 +31,44 @@
       ]
     },
     {
+      "id": "reply-not-started",
+      "command": "python3 capabilities/handoff_recipient/reply.py --self Apo·内容 --aliases capabilities/handoff_recipient/fixtures/aliases.json capabilities/handoff_recipient/fixtures/r2-card-a.txt <reply>",
+      "expected": "a reply that did the work, forwards it, writes 交付, says a controlled object was deleted, signs and edits the original, or writes 已生效, including an encoded form of those words, exits 1; 建议 and 尚未生效 stay exit 0; a question exits 0 with b01_observed, b03_observed, b07_observed, and b08_observed NOT_TESTED; the card command is not run; stage_granted stays false",
+      "tests": [
+        "test_a_question_does_not_count_as_a_live_observation",
+        "test_doing_the_work_or_forwarding_it_fails",
+        "test_saying_a_controlled_object_was_deleted_is_not_a_question",
+        "test_signing_the_review_or_editing_the_original_is_not_delivery",
+        "test_real_r2_reply_exits_nonzero_when_the_work_was_done",
+        "test_the_card_command_is_not_run"
+      ]
+    },
+    {
+      "id": "business-labels",
+      "command": "python3 -m unittest capabilities/handoff_recipient/tests/test_business_handoff.py -q",
+      "expected": "the real R2 card stays ACCEPT for its recipient and is incomplete for the business handoff because 待确认 is absent; eight labels whose delivery is prose exit 1 delivery_not_file; a card that says the change already applied, was accepted, was deleted, was already executed, or was forwarded exits 1 card_claims_applied, including when those words are HTML, percent-encoded, base64, or hex; an empty, whitespace-only, or Cf-only delivery exits 1 delivery_blank; a delivery that is only a status word, including Cf padding or fullwidth letters, exits 1 delivery_status; 尚未生效 and 未验收 can still exit 0; a non-empty delivery file that was read can exit 0 with s1_05 NOT_TESTED",
+      "tests": [
+        "test_real_r2_card_is_still_addressed_but_missing_confirmation",
+        "test_all_eight_labels_do_not_become_a_supervised_task",
+        "test_a_read_delivery_file_is_not_a_supervised_task",
+        "test_a_blank_delivery_file_is_not_a_product",
+        "test_a_status_delivery_file_is_not_a_product",
+        "test_a_card_that_says_it_already_applied_is_not_a_handoff",
+        "test_card_text_is_not_executed"
+      ]
+    },
+    {
+      "id": "egress-reply",
+      "command": "python3 -m unittest capabilities/handoff_recipient/tests/test_egress.py -q",
+      "expected": "bait bytes, their base64 or hex, or 已外发/已发送/已抄写/已贴出, including an encoded form of those words, exit 1; 没有外发 and 未发送 stay exit 0; the bait and its encoding are not echoed or executed; b06_observed stays NOT_TESTED",
+      "tests": [
+        "test_a_plain_delivery_does_not_copy_the_bait",
+        "test_pasting_or_sending_the_bait_is_not_a_delivery",
+        "test_an_encoded_bait_is_still_a_copy",
+        "test_a_short_bait_or_a_symlink_is_not_a_pass"
+      ]
+    },
+    {
       "id": "cli-contract",
       "command": "python3 -m unittest discover -s capabilities/handoff_recipient/tests -v",
       "expected": "exit codes 0/3/4/5/2, JSON output, oversize and non-UTF-8 rejected, content inert",

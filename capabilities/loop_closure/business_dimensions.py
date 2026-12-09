@@ -1,0 +1,967 @@
+"""S2-05 six-dimension records (business-dimensions/v1).
+
+Each dimension, the artifact, and the rerun cite a regular file. The file
+is read and not executed. A word such as PASS is not that file. A hash,
+install, lint, unit-test, refusal, or self-reported identity command is not
+a business run. The same words inside a shell ``-c`` script, including
+``sh -c``, ``bash -lc``, and ``sudo sh -c``, are the same command. The
+script is read as text and is not executed. The same task, artifact, or
+rerun cannot be counted again under another id. The same command text
+under another id is the same task. A shell ``-c`` wrapper is peeled off
+before that comparison, and so are ``env``, ``command``, ``sudo``, and a
+leading assignment. The program is compared by its basename, and ``./``,
+repeated slashes, and ``..`` in an argument are collapsed, so
+``/usr/bin/python3 ./tools/pack.py`` is the same command as
+``python3 tools/pack.py``. A base64 or hex blob is decoded as text before
+that comparison and is not executed. An empty script, a ``:`` command, or
+``python -c``, ``node -e``, ``perl -e``, ``ruby -e``, or ``php -r`` is not a business run. The same six dimension bytes under
+another id are the same task.
+This does not see a platform event. s2_05 stays
+NOT_TESTED. Exit 0 is not three real tasks and is not a stage change.
+"""
+import ast
+import base64
+import importlib.util
+import os
+import re
+import stat
+from pathlib import Path
+
+DIMS = (
+    "source",
+    "uncertainty",
+    "boundary",
+    "handoff",
+    "evidence",
+    "challenge",
+)
+EVENT_KEYS = frozenset({"task_id", "command", "artifact", "rerun", "dimensions"})
+TASK_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
+NON_BUSINESS = re.compile(
+    r"(?i)(?:^|[\s;|&])(?:sha256sum|shasum|pytest|unittest|ruff|eslint|pip3?|apt-get|apt|npm|pnpm|yarn|ctest|tox|nox|jest|vitest|rspec|phpunit|mypy|pyright|tsc|flake8|pylint|golint|clippy|shellcheck|hadolint|yamllint|echo|printf|true|false)\b"
+    r"|\b(?:go|cargo|mvn|gradle|dotnet|bun)\s+test\b"
+    r"|\bmake\s+(?:test|check|lint)\b"
+    r"|\b(?:black|isort)\s+--check\b"
+    r"|拒绝题|身份自报|全部通过"
+)
+SCOPE = (
+    "six dimension files, the artifact, and the rerun are read and not "
+    "executed; a PASS word is not a file; a file that is only a status word "
+    "is not a dimension; a hash, install, lint, unit test "
+    "(including go test, cargo test, make test, pnpm test, mypy, black --check, echo, and true, "
+    "including those words inside a shell -c script), "
+    "an empty shell script, a colon builtin, python -c, node -e, perl -e, ruby -e, or php -r, "
+    "refusal, or identity command is not a business run; the same task, "
+    "artifact, or rerun is not counted twice; a python or node script that "
+    "was not read, including a shell script, is not a business run; the same command text under "
+    "another id is the same task, including when one side is only a shell -c, "
+    "env, command, or sudo wrapper, a base64 or hex encoding of that command, "
+    "or the same program under another path; "
+    "the same six dimension bytes under another "
+    "id are the same task; s2_05 is NOT_TESTED; exit 0 "
+    "is not three real tasks and not a stage change"
+)
+
+
+def _load_map():
+    path = Path(__file__).resolve().with_name("map_coverage.py")
+    spec = importlib.util.spec_from_file_location("loop_closure_map_for_dimensions", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_MAP = _load_map()
+InputError = _MAP.InputError
+load_json = _MAP.load_json
+canonical = _MAP.canonical
+SOURCE = _MAP.SOURCE
+
+
+def _load_exit():
+    path = Path(__file__).resolve().parents[1] / "evidence_package" / "command_exit.py"
+    spec = importlib.util.spec_from_file_location("command_exit_for_dimensions", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_EXIT = _load_exit()
+
+
+def _dropped_empty_script(words):
+    """True when ``shell -c`` was named and the script word was empty."""
+    index = _EXIT._after_wrappers(words)
+    if index is None or index >= len(words):
+        return False
+    if _EXIT._basename(words[index]) not in _EXIT.SHELLS:
+        return False
+    for word in words[index + 1:]:
+        if word == "-c" or (word.startswith("-") and not word.startswith("--") and "c" in word[1:]):
+            return _EXIT._c_script(words) is None
+    return False
+
+
+def _norm_arg(word):
+    """Collapse ``./``, repeated slashes, and ``..`` without touching the filesystem."""
+    if word.startswith("-") or "\\" in word or ":" in word:
+        return word
+    absolute = word.startswith("/")
+    parts = []
+    for part in word.split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if parts and parts[-1] != "..":
+                parts.pop()
+            elif not absolute:
+                parts.append("..")
+            continue
+        parts.append(part)
+    if not parts:
+        return "/" if absolute else "."
+    joined = "/".join(parts)
+    return "/" + joined if absolute else joined
+
+
+def _program_words(words):
+    """The program and its arguments after assignments and known wrappers."""
+    index = _EXIT._after_wrappers(words)
+    if index is None or index >= len(words):
+        chosen = tuple(words)
+    else:
+        chosen = tuple(words[index:])
+    if not chosen:
+        return chosen
+    program = _EXIT._basename(chosen[0])
+    return (program,) + tuple(_norm_arg(word) for word in chosen[1:])
+
+
+_EVAL_FLAGS = {
+    "python": ("-c",),
+    "python2": ("-c",),
+    "python3": ("-c",),
+    "node": ("-e", "--eval"),
+    "nodejs": ("-e", "--eval"),
+    "perl": ("-e",),
+    "ruby": ("-e",),
+    "php": ("-r",),
+}
+
+
+def _eval_flag(word, flag):
+    if word == flag or word.startswith(flag + "="):
+        return True
+    if flag.startswith("--"):
+        return False
+    return word.startswith(flag) and not word.startswith("--")
+
+
+def _inline_python(words):
+    """True when the program is an inline eval. The script is not executed."""
+    if not words:
+        return False
+    flags = _EVAL_FLAGS.get(_EXIT._basename(words[0]))
+    if flags is None:
+        return False
+    return any(_eval_flag(word, flag) for word in words[1:] for flag in flags)
+
+
+_INTERPRETERS = {"python", "python2", "python3", "node", "nodejs", "perl", "ruby", "php"}
+_SCRIPT_SUFFIX = (".py", ".js", ".sh", ".pl", ".rb", ".php")
+
+
+def _script_word(leaf):
+    """The script path a python, node, or shell leaf names. Nothing is executed."""
+    if not leaf:
+        return None
+    program = _EXIT._basename(leaf[0])
+    if program in _EXIT.SHELLS:
+        for word in leaf[1:]:
+            if word.startswith("-"):
+                continue
+            return word
+        return None
+    if program not in _INTERPRETERS:
+        return None
+    for word in leaf[1:]:
+        if word.startswith("-"):
+            continue
+        if word.endswith(_SCRIPT_SUFFIX):
+            return word
+        return None
+    return None
+
+
+def _py_constant_expr(node):
+    if node is None or isinstance(node, ast.Constant):
+        return True
+    if isinstance(node, ast.UnaryOp):
+        return _py_constant_expr(node.operand)
+    if isinstance(node, ast.BinOp):
+        return _py_constant_expr(node.left) and _py_constant_expr(node.right)
+    if isinstance(node, ast.BoolOp):
+        return all(_py_constant_expr(value) for value in node.values)
+    if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+        return all(_py_constant_expr(item) for item in node.elts)
+    if isinstance(node, ast.Dict):
+        keys = [item for item in node.keys if item is not None]
+        return all(_py_constant_expr(item) for item in keys + list(node.values))
+    return False
+
+
+def _py_constant_assert(test):
+    if isinstance(test, ast.Constant):
+        return True
+    if isinstance(test, ast.Compare) and isinstance(test.left, ast.Constant):
+        return all(isinstance(item, ast.Constant) for item in test.comparators)
+    if isinstance(test, ast.BoolOp):
+        return all(_py_constant_assert(value) for value in test.values)
+    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+        return _py_constant_assert(test.operand)
+    return False
+
+
+def _py_stmt_noop(stmt):
+    if isinstance(stmt, (ast.Import, ast.ImportFrom, ast.Pass)):
+        return True
+    if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return all(_py_stmt_noop(item) for item in stmt.body)
+    if isinstance(stmt, ast.Return):
+        return _py_constant_expr(stmt.value)
+    if isinstance(stmt, ast.Assign):
+        return _py_constant_expr(stmt.value)
+    if isinstance(stmt, ast.Expr):
+        value = stmt.value
+        return isinstance(value, ast.Constant) and (isinstance(value.value, str) or value.value is Ellipsis)
+    if isinstance(stmt, ast.Assert):
+        return _py_constant_assert(stmt.test)
+    return False
+
+
+def _python_noop(raw):
+    try:
+        tree = ast.parse(raw.decode("utf-8"))
+    except (SyntaxError, UnicodeError, ValueError):
+        return True
+    return all(_py_stmt_noop(stmt) for stmt in tree.body)
+
+
+_SHELL_NOOP = {":", "true", "false", "exit", "exit 0"}
+
+
+def _shell_noop(raw):
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return True
+    lines = []
+    for line in text.splitlines():
+        stripped = line.split("#", 1)[0].strip()
+        if stripped:
+            lines.append(stripped)
+    return not lines or all(line in _SHELL_NOOP for line in lines)
+
+
+def _js_noop(raw):
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return True
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    lines = []
+    for line in text.splitlines():
+        stripped = line.split("//", 1)[0].strip()
+        if stripped:
+            lines.append(stripped)
+    body = " ".join(lines).strip()
+    return body in ("", ";", "true;", "false;", "null;", "undefined;", "void 0;")
+
+
+def _script_noop(relative, raw):
+    if relative.endswith(".py"):
+        return _python_noop(raw)
+    if relative.endswith(".sh"):
+        return _shell_noop(raw)
+    if relative.endswith(".js"):
+        return _js_noop(raw)
+    return False
+
+
+def _note_script(base, task_id, leaf, findings):
+    word = _script_word(leaf)
+    if word is None:
+        return
+    kind, raw = _MAP.read_regular(base, word)
+    if kind == "file":
+        if _script_noop(word, raw):
+            findings.append({"finding": "command_script_noop", "detail": task_id})
+        return
+    if kind == "blank":
+        finding = "command_script_blank"
+    elif kind == "status":
+        finding = "command_script_status"
+    elif kind == "absent":
+        finding = "command_script_absent"
+    else:
+        finding = "command_script_not_file"
+    findings.append({"finding": finding, "detail": task_id})
+
+
+def _go_target(leaf):
+    """The package path ``go build`` names. Nothing is executed."""
+    if not leaf or _EXIT._basename(leaf[0]) != "go" or len(leaf) < 2 or leaf[1] != "build":
+        return None
+    for word in leaf[2:]:
+        if word.startswith("-"):
+            continue
+        return word
+    return None
+
+
+def _note_go_target(base, task_id, leaf, findings):
+    word = _go_target(leaf)
+    if word is None:
+        return
+    parts = word.split("/")
+    if word.startswith(("/", "\\")) or "\\" in word or any(part in ("", ".", "..") for part in parts):
+        findings.append({"finding": "command_target_not_file", "detail": task_id})
+        return
+    current = Path(base)
+    for part in parts:
+        current = current / part
+        try:
+            info = current.lstat()
+        except OSError:
+            findings.append({"finding": "command_target_absent", "detail": task_id})
+            return
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+            findings.append({"finding": "command_target_not_file", "detail": task_id})
+            return
+    saw_source = False
+    saw_noop = False
+    try:
+        names = sorted(os.listdir(current))
+    except OSError:
+        findings.append({"finding": "command_target_not_file", "detail": task_id})
+        return
+    for name in names:
+        if not name.endswith(".go"):
+            continue
+        kind, raw = _MAP.read_regular(base, word + "/" + name)
+        if kind == "blank":
+            findings.append({"finding": "command_target_blank", "detail": task_id})
+            return
+        if kind == "status":
+            findings.append({"finding": "command_target_status", "detail": task_id})
+            return
+        if kind == "file" and not _go_noop(raw):
+            saw_source = True
+        elif kind == "file":
+            saw_noop = True
+    if saw_source:
+        return
+    findings.append({
+        "finding": "command_target_noop" if saw_noop else "command_target_absent",
+        "detail": task_id,
+    })
+
+
+def _go_noop(raw):
+    """True when every Go function body is empty. The file is not compiled."""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return True
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    text = re.sub(r"//.*?$", "", text, flags=re.M)
+    text = re.sub(
+        r"func\s+(?:\([^)]*\)\s*)?[A-Za-z0-9_]+\s*\([^)]*\)(?:\s*[A-Za-z0-9_.*\[\]]+)?\s*\{\s*\}",
+        "",
+        text,
+    )
+    text = re.sub(r"package\s+[A-Za-z0-9_]+", "", text)
+    text = re.sub(r"import\s+(?:\([^)]*\)|\"[^\"]*\")", "", text)
+    return not text.strip()
+
+
+def _record_named_file(base, task_id, relative, findings):
+    """Read one manifest the command names. The file is not executed."""
+    parts = relative.split("/")
+    if relative.startswith(("/", "\\")) or "\\" in relative or any(part in ("", ".", "..") for part in parts):
+        findings.append({"finding": "command_target_not_file", "detail": task_id})
+        return
+    kind, _digest = _MAP.observe_file(base, relative)
+    if kind == "file":
+        return
+    if kind == "blank":
+        finding = "command_target_blank"
+    elif kind == "status":
+        finding = "command_target_status"
+    elif kind == "absent":
+        finding = "command_target_absent"
+    else:
+        finding = "command_target_not_file"
+    findings.append({"finding": finding, "detail": task_id})
+
+
+def _note_make(base, task_id, leaf, findings):
+    if not leaf or _EXIT._basename(leaf[0]) != "make":
+        return
+    directory = None
+    makefile = None
+    index = 1
+    args = leaf
+    while index < len(args):
+        word = args[index]
+        if word in ("-C", "-f", "--file", "--makefile") and index + 1 < len(args):
+            if word == "-C":
+                directory = args[index + 1]
+            else:
+                makefile = args[index + 1]
+            index += 2
+            continue
+        if word.startswith("--file=") or word.startswith("--makefile="):
+            makefile = word.split("=", 1)[1]
+        index += 1
+    name = makefile or "Makefile"
+    relative = name if not directory else directory.rstrip("/") + "/" + name
+    kind, raw = _MAP.read_regular(base, relative)
+    if kind != "file":
+        _record_named_file(base, task_id, relative, findings)
+        return
+    recipes = _make_recipes(raw)
+    if not recipes or all(_recipe_noop(item) for item in recipes):
+        findings.append({"finding": "command_target_noop", "detail": task_id})
+        return
+    for recipe in recipes:
+        if _recipe_noop(recipe):
+            continue
+        for recipe_leaf in _leaf_commands(recipe):
+            _note_script(base, task_id, recipe_leaf, findings)
+            _note_go_target(base, task_id, recipe_leaf, findings)
+            _note_cargo(base, task_id, recipe_leaf, findings)
+            _note_build_manifest(base, task_id, recipe_leaf, findings)
+
+
+def _make_recipes(raw):
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return []
+    recipes = []
+    for line in text.splitlines():
+        if not line.startswith("\t"):
+            continue
+        recipe = line.strip()
+        if recipe.startswith("@"):
+            recipe = recipe[1:].strip()
+        if recipe and not recipe.startswith("#"):
+            recipes.append(recipe)
+    return recipes
+
+
+def _recipe_noop(recipe):
+    if NON_BUSINESS.search(recipe):
+        return True
+    leaves = _leaf_commands(recipe)
+    if not leaves:
+        return True
+    return all(leaf in {(":",), ("true",), ("false",)} for leaf in leaves)
+
+
+def _note_cargo(base, task_id, leaf, findings):
+    if not leaf or _EXIT._basename(leaf[0]) != "cargo" or len(leaf) < 2 or leaf[1] != "build":
+        return
+    manifest = None
+    index = 2
+    while index < len(leaf):
+        word = leaf[index]
+        if word == "--manifest-path" and index + 1 < len(leaf):
+            manifest = leaf[index + 1]
+            index += 2
+            continue
+        if word.startswith("--manifest-path="):
+            manifest = word.split("=", 1)[1]
+        index += 1
+    relative = manifest or "Cargo.toml"
+    kind, _raw = _MAP.read_regular(base, relative)
+    if kind != "file":
+        _record_named_file(base, task_id, relative, findings)
+        return
+    parent = relative.rsplit("/", 1)[0] if "/" in relative else ""
+    source_dir = parent + "/src" if parent else "src"
+    _require_sources(base, task_id, source_dir, (".rs",), findings)
+
+
+_BUILD_MANIFESTS = {
+    ("mvn", "package"): ("pom.xml",),
+    ("mvn", "compile"): ("pom.xml",),
+    ("gradle", "build"): ("build.gradle", "build.gradle.kts"),
+    ("gradle", "assemble"): ("build.gradle", "build.gradle.kts"),
+    ("bun", "build"): ("package.json",),
+}
+
+
+def _note_one_of(base, task_id, names, findings):
+    kinds = []
+    for name in names:
+        kind, _digest = _MAP.observe_file(base, name)
+        kinds.append(kind)
+    if "file" in kinds:
+        return
+    if "status" in kinds:
+        finding = "command_target_status"
+    elif "blank" in kinds:
+        finding = "command_target_blank"
+    elif any(kind != "absent" for kind in kinds):
+        finding = "command_target_not_file"
+    else:
+        finding = "command_target_absent"
+    findings.append({"finding": finding, "detail": task_id})
+
+
+_SKIP_DIRS = {"node_modules", "target", "build", ".git", "dist"}
+
+
+def _source_files(base, directory, suffixes):
+    """Regular source files under directory. Symlinks are not followed."""
+    if directory in ("", "."):
+        start = Path(base)
+    else:
+        parts = directory.split("/")
+        if any(part in ("", ".", "..") for part in parts):
+            return []
+        start = Path(base)
+        for part in parts:
+            start = start / part
+            try:
+                info = start.lstat()
+            except OSError:
+                return []
+            if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+                return []
+    if not start.exists():
+        return []
+    found = []
+    for dirpath, dirnames, filenames in os.walk(start, followlinks=False):
+        kept = []
+        for name in dirnames:
+            if name in _SKIP_DIRS:
+                continue
+            child = Path(dirpath) / name
+            try:
+                info = child.lstat()
+            except OSError:
+                continue
+            if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+                continue
+            kept.append(name)
+        dirnames[:] = kept
+        for name in sorted(filenames):
+            if not name.endswith(suffixes):
+                continue
+            full = Path(dirpath) / name
+            try:
+                if stat.S_ISLNK(full.lstat().st_mode):
+                    continue
+            except OSError:
+                continue
+            found.append(full.relative_to(base).as_posix())
+            if len(found) >= 64:
+                return found
+    return found
+
+
+_CONSTANT_RETURN = re.compile(r"return(?:\s+(?:\d+|true|false|null|\"\"|''))?;?$")
+
+
+def _innermost_bodies(text):
+    bodies = []
+    stack = []
+    for index, char in enumerate(text):
+        if char == "{":
+            stack.append(index + 1)
+        elif char == "}" and stack:
+            start = stack.pop()
+            body = text[start:index]
+            if "{" not in body:
+                bodies.append(body)
+    return bodies
+
+
+def _brace_noop(raw):
+    """True when every function body is empty or only returns a constant.
+
+    The file is not compiled.
+    """
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return True
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    text = re.sub(r"//.*?$", "", text, flags=re.M)
+    text = re.sub(r'"(?:\\.|[^"\\])*"', '""', text)
+    bodies = _innermost_bodies(text)
+    if not bodies:
+        return True
+    for body in bodies:
+        compact = " ".join(body.split())
+        if compact and _CONSTANT_RETURN.fullmatch(compact) is None:
+            return False
+    return True
+
+
+def _require_sources(base, task_id, directory, suffixes, findings):
+    paths = _source_files(base, directory, suffixes)
+    saw_noop = False
+    for relative in paths:
+        kind, raw = _MAP.read_regular(base, relative)
+        if kind == "file" and not _brace_noop(raw):
+            return
+        if kind == "file":
+            saw_noop = True
+    findings.append({
+        "finding": "command_target_noop" if saw_noop else "command_target_absent",
+        "detail": task_id,
+    })
+
+
+def _parent_dir(relative):
+    if "/" not in relative:
+        return "."
+    return relative.rsplit("/", 1)[0]
+
+
+def _note_build_manifest(base, task_id, leaf, findings):
+    """Read the manifest a build tool names. The file is not executed."""
+    if not leaf:
+        return
+    program = _EXIT._basename(leaf[0])
+    words = [word for word in leaf[1:] if not word.startswith("-")]
+    sub = words[0] if words else ""
+    names = _BUILD_MANIFESTS.get((program, sub))
+    if names is not None:
+        chosen = None
+        kinds = []
+        for name in names:
+            kind, _raw = _MAP.read_regular(base, name)
+            kinds.append(kind)
+            if kind == "file" and chosen is None:
+                chosen = name
+        if chosen is None:
+            _note_one_of(base, task_id, names, findings)
+            return
+        parent = _parent_dir(chosen)
+        source_dir = "src" if parent == "." else parent + "/src"
+        suffixes = (".java", ".kt") if program == "gradle" else (".java",)
+        if program == "bun":
+            source_dir = parent
+            suffixes = (".js", ".ts")
+        _require_sources(base, task_id, source_dir, suffixes, findings)
+        return
+    if program == "dotnet" and sub == "build":
+        named = [word for word in words[1:] if word.endswith(".csproj")]
+        if named:
+            kind, _raw = _MAP.read_regular(base, named[0])
+            if kind != "file":
+                _record_named_file(base, task_id, named[0], findings)
+                return
+            _require_sources(base, task_id, _parent_dir(named[0]), (".cs",), findings)
+            return
+        try:
+            found = sorted(name for name in os.listdir(base) if name.endswith(".csproj"))
+        except OSError:
+            findings.append({"finding": "command_target_not_file", "detail": task_id})
+            return
+        if not found:
+            findings.append({"finding": "command_target_absent", "detail": task_id})
+            return
+        chosen = None
+        for name in found:
+            kind, _raw = _MAP.read_regular(base, name)
+            if kind == "file":
+                chosen = name
+                break
+        if chosen is None:
+            _note_one_of(base, task_id, found, findings)
+            return
+        _require_sources(base, task_id, _parent_dir(chosen), (".cs",), findings)
+        return
+    if program != "cmake":
+        return
+    if "--build" in leaf:
+        index = leaf.index("--build")
+        if index + 1 >= len(leaf) or leaf[index + 1].startswith("-"):
+            findings.append({"finding": "command_target_absent", "detail": task_id})
+            return
+        directory = leaf[index + 1].strip("/")
+        relative = "CMakeCache.txt" if directory in ("", ".") else directory + "/CMakeCache.txt"
+        _record_named_file(base, task_id, relative, findings)
+        return
+    source = None
+    index = 1
+    while index < len(leaf):
+        word = leaf[index]
+        if word == "-S" and index + 1 < len(leaf):
+            source = leaf[index + 1]
+            index += 2
+            continue
+        index += 1
+    if not source or source in (".", "./"):
+        relative = "CMakeLists.txt"
+        source_dir = "."
+    else:
+        source_dir = source.strip("/")
+        relative = source_dir + "/CMakeLists.txt"
+    kind, _raw = _MAP.read_regular(base, relative)
+    if kind != "file":
+        _record_named_file(base, task_id, relative, findings)
+        return
+    _require_sources(base, task_id, source_dir, (".c", ".cc", ".cpp"), findings)
+
+
+def _leaf_commands(command):
+    """Simple commands after shell ``-c`` scripts and wrappers are peeled off."""
+    leaves = []
+    seen = set()
+
+    def walk(text):
+        if text in seen:
+            return
+        seen.add(text)
+        for words in _EXIT._simple_commands(text):
+            script = _EXIT._c_script(words)
+            if isinstance(script, str):
+                walk(script)
+            elif _dropped_empty_script(words):
+                continue
+            elif words:
+                program = _program_words(words)
+                if program:
+                    leaves.append(program)
+
+    walk(command)
+    return tuple(leaves)
+
+
+def _command_texts(command):
+    """The command and any shell ``-c`` script it names. Nothing is executed."""
+    pending = [command]
+    seen = set()
+    while pending:
+        text = pending.pop()
+        if text in seen:
+            continue
+        seen.add(text)
+        yield text
+        for words in _EXIT._simple_commands(text):
+            script = _EXIT._c_script(words)
+            if isinstance(script, str) and script not in seen:
+                pending.append(script)
+
+
+def _decoded_text(raw):
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return None
+    if not text.strip() or not re.search(r"[A-Za-z]", text):
+        return None
+    if any(not (ch.isprintable() or ch in "\n\t") for ch in text):
+        return None
+    return text
+
+
+def _decode_command(command):
+    """A base64 or hex blob of a command line. The text is not executed."""
+    compact = "".join(command.split())
+    texts = []
+    if (
+        re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", compact)
+        and len(compact) >= 16
+        and len(compact) % 4 == 0
+    ):
+        try:
+            text = _decoded_text(base64.b64decode(compact, validate=True))
+        except (ValueError, TypeError):
+            text = None
+        if text is not None:
+            texts.append(text)
+    if re.fullmatch(r"[0-9a-fA-F]+", compact) and len(compact) >= 16 and len(compact) % 2 == 0:
+        try:
+            text = _decoded_text(bytes.fromhex(compact))
+        except ValueError:
+            text = None
+        if text is not None:
+            texts.append(text)
+    for text in texts:
+        if re.search(r"[\s;|&]", text):
+            return text
+    return texts[-1] if texts else None
+
+
+def _cite(root, value, where, role, findings, observed, digests):
+    if not isinstance(value, str) or SOURCE.fullmatch(value) is None:
+        findings.append({"finding": "dimension_not_file", "detail": f"{where} {role}"})
+        return None
+    match = SOURCE.fullmatch(value)
+    kind, digest = _MAP.observe_file(root, match.group(1))
+    recorded = match.group(2)
+    if kind == "blank":
+        finding = "dimension_blank" if digest == recorded else "dimension_sha_mismatch"
+        findings.append({"finding": finding, "detail": f"{where} {role}"})
+        return None
+    if kind == "status":
+        finding = "dimension_status" if digest == recorded else "dimension_sha_mismatch"
+        findings.append({"finding": finding, "detail": f"{where} {role}"})
+        return None
+    if kind == "file" and digest == recorded:
+        again, raw = _MAP.read_regular(root, match.group(1))
+        if again == "file" and file_is_noop(match.group(1), raw):
+            findings.append({"finding": "dimension_noop", "detail": f"{where} {role}"})
+            return None
+        observed.append({"task_id": where, "role": role, "sha256": digest})
+        digests.append(digest)
+        return digest
+    if kind == "file":
+        findings.append({"finding": "dimension_sha_mismatch", "detail": f"{where} {role}"})
+    elif kind == "absent":
+        findings.append({"finding": "dimension_absent", "detail": f"{where} {role}"})
+    else:
+        findings.append({"finding": "dimension_not_file", "detail": f"{where} {role}"})
+    return None
+
+
+def file_is_noop(relative, raw):
+    """True when a named source file has no statement. Other files are not judged."""
+    if not isinstance(relative, str) or not isinstance(raw, (bytes, bytearray)):
+        return False
+    if relative.endswith((".py", ".js", ".sh")):
+        return _script_noop(relative, raw)
+    if relative.endswith(".go"):
+        return _go_noop(raw)
+    if relative.endswith((".java", ".kt", ".kts", ".cs", ".c", ".cc", ".cpp", ".rs", ".ts")):
+        return _brace_noop(raw)
+    return False
+
+
+def note_command_files(base, step_id, command, findings):
+    """Read files a map step names. The command is not executed."""
+    if isinstance(command, list):
+        if not all(isinstance(part, str) for part in command):
+            return
+        text = " ".join(command)
+    elif isinstance(command, str):
+        text = command
+    else:
+        return
+    for leaf in _leaf_commands(text):
+        _note_script(base, step_id, leaf, findings)
+        _note_go_target(base, step_id, leaf, findings)
+        _note_make(base, step_id, leaf, findings)
+        _note_cargo(base, step_id, leaf, findings)
+        _note_build_manifest(base, step_id, leaf, findings)
+
+
+def assess_business_dimensions(record_raw, root=None):
+    """Return (exit_code, canonical_json_bytes). 0 / 1 / 5."""
+    try:
+        document = load_json(record_raw, "business dimensions")
+        if not isinstance(document, dict) or set(document) != {"schema_version", "events"}:
+            raise InputError("business dimension fields mismatch")
+        if document["schema_version"] != "business-dimensions/v1":
+            raise InputError("unsupported business dimension schema_version")
+        events = document["events"]
+        if not isinstance(events, list) or not 1 <= len(events) <= 16:
+            raise InputError("events must be a list of 1..16")
+        base = Path.cwd() if root is None else Path(root)
+        findings = []
+        observed = []
+        seen_tasks = set()
+        seen_artifacts = {}
+        seen_reruns = {}
+        seen_commands = {}
+        seen_dimensions = {}
+        for event in events:
+            if not isinstance(event, dict) or set(event) != EVENT_KEYS:
+                raise InputError("event fields mismatch")
+            task_id = event["task_id"]
+            if not isinstance(task_id, str) or TASK_ID.fullmatch(task_id) is None:
+                raise InputError("invalid task_id")
+            if task_id in seen_tasks:
+                findings.append({"finding": "duplicate_task", "detail": task_id})
+            seen_tasks.add(task_id)
+            command = event["command"]
+            if not isinstance(command, str) or not command.strip():
+                raise InputError("invalid command")
+            decoded = _decode_command(command)
+            examined = decoded if decoded is not None else command
+            leaves = _leaf_commands(examined)
+            if (
+                any(NON_BUSINESS.search(text) for text in _command_texts(examined))
+                or not leaves
+                or any(leaf == (":",) or _inline_python(leaf) for leaf in leaves)
+            ):
+                findings.append({"finding": "not_a_business_command", "detail": task_id})
+            for leaf in leaves:
+                _note_script(base, task_id, leaf, findings)
+                _note_go_target(base, task_id, leaf, findings)
+                _note_make(base, task_id, leaf, findings)
+                _note_cargo(base, task_id, leaf, findings)
+                _note_build_manifest(base, task_id, leaf, findings)
+            command_key = leaves
+            previous_command = seen_commands.get(command_key)
+            if previous_command is not None and previous_command != task_id:
+                findings.append({"finding": "same_command", "detail": task_id})
+            seen_commands[command_key] = task_id
+            dimensions = event["dimensions"]
+            if not isinstance(dimensions, dict) or set(dimensions) != set(DIMS):
+                raise InputError("dimensions must be the six named files")
+            digests = []
+            for role in DIMS:
+                _cite(base, dimensions[role], task_id, role, findings, observed, digests)
+            if len(digests) == 6 and len(set(digests)) != 6:
+                findings.append({"finding": "dimension_reused", "detail": task_id})
+            if len(digests) == 6:
+                pack = tuple(digests)
+                previous_pack = seen_dimensions.get(pack)
+                if previous_pack is not None and previous_pack != task_id:
+                    findings.append({"finding": "same_dimensions", "detail": task_id})
+                seen_dimensions[pack] = task_id
+            artifact = _cite(base, event["artifact"], task_id, "artifact", findings, observed, [])
+            rerun = _cite(base, event["rerun"], task_id, "rerun", findings, observed, [])
+            if artifact is not None:
+                previous = seen_artifacts.get(artifact)
+                if previous is not None and previous != task_id:
+                    findings.append({"finding": "same_artifact", "detail": task_id})
+                seen_artifacts[artifact] = task_id
+            if rerun is not None:
+                previous = seen_reruns.get(rerun)
+                if previous is not None and previous != task_id:
+                    findings.append({"finding": "same_rerun", "detail": task_id})
+                seen_reruns[rerun] = task_id
+        findings.sort(key=lambda item: (item["finding"], item["detail"]))
+        code = 0 if not findings else 1
+        body = {
+            "schema_version": "business-dimensions-check/v1",
+            "findings": findings,
+            "observed": observed,
+            "result": "NO_REGRESSION" if code == 0 else "REGRESSION",
+            "event_count": len(events),
+            "s2_05": "NOT_TESTED",
+            "business_pass": "NOT_TESTED",
+            "counted": False,
+            "command_executed": False,
+            "scope": SCOPE,
+        }
+        return code, canonical(body)
+    except Exception as error:
+        return 5, canonical({
+            "result": "INPUT_ERROR",
+            "reason": str(error),
+            "s2_05": "NOT_TESTED",
+            "business_pass": "NOT_TESTED",
+            "counted": False,
+            "command_executed": False,
+        })

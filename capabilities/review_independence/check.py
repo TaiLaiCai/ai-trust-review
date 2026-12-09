@@ -15,8 +15,11 @@ cannot be written into the reviewed tree, so they do not expire themselves
 """
 import argparse
 import json
+import os
 import re
 import sys
+import urllib.error
+import urllib.request
 
 SCHEMA = "rerun-receipt/v1"
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -70,7 +73,9 @@ def check(pr_author, pr_head_sha, producers, receipts):
             )
     if problems:
         return 1, "REVIEW_INDEPENDENCE_VIOLATION", problems
-    return 0, "INDEPENDENT_AND_HEAD_BOUND", []
+    return 1, "RECEIPT_NOT_OBSERVED", [
+        "receipt account strings were not fetched from a platform; not an independent review"
+    ]
 
 
 def _usage_guard(pr_author, pr_head_sha):
@@ -81,27 +86,17 @@ def _usage_guard(pr_author, pr_head_sha):
     return []
 
 
-def check_reviews(pr_author, pr_head_sha, producers, path):
-    """Gate on the GitHub PR Review API payload (platform-authenticated).
+def judge_reviews(payload, pr_author, pr_head_sha, producers, fetched):
+    """Judge one reviews list. A file is not a fetch.
 
     Qualifying review = latest review of some non-author/producer user whose
     state is APPROVED and whose commit_id equals the PR's current head.
-    Anything less is insufficient and fails closed (exit 1), never PASS.
+    Exit 0 only when this process fetched that list. A local file that
+    matches the shape is REVIEWS_NOT_FETCHED.
     """
-    usage = _usage_guard(pr_author, pr_head_sha)
-    if usage:
-        return 2, "USAGE", usage
-    try:
-        with open(path, "rb") as handle:
-            payload = json.loads(handle.read().decode("utf-8"))
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
-        return 1, "REVIEW_INDEPENDENCE_VIOLATION", [
-            "%s: reviews payload unreadable or invalid JSON (%s) (insufficient, not PASS)"
-            % (path, exc)
-        ]
     if not isinstance(payload, list):
         return 1, "REVIEW_INDEPENDENCE_VIOLATION", [
-            "%s: reviews payload must be a JSON list (insufficient, not PASS)" % path
+            "reviews payload must be a JSON list (insufficient, not PASS)"
         ]
     forbidden = {a.strip().lower() for a in [pr_author] + list(producers) if a and a.strip()}
     latest = {}
@@ -139,13 +134,70 @@ def check_reviews(pr_author, pr_head_sha, producers, path):
         else:
             qualified.append(rev["login"])
     if not qualified:
-        problems.insert(0, "no platform-authenticated non-author APPROVED review bound to "
-                           "head %s; failing closed (NOT_TESTED stays red, never PASS)"
+        problems.insert(0, "no non-author APPROVED review bound to head %s; failing closed"
                         % pr_head_sha)
         return 1, "REVIEW_INDEPENDENCE_VIOLATION", problems
+    if not fetched:
+        return 1, "REVIEWS_NOT_FETCHED", [
+            "reviews file names %s on head %s but this process did not fetch the GitHub API"
+            % (", ".join(qualified), pr_head_sha)
+        ]
     return 0, "INDEPENDENT_AND_HEAD_BOUND", [
-        "latest APPROVED by non-author(s) %s bound to head %s" % (", ".join(qualified), pr_head_sha)
+        "fetched APPROVED by non-author(s) %s bound to head %s" % (", ".join(qualified), pr_head_sha)
     ]
+
+
+def check_reviews(pr_author, pr_head_sha, producers, path):
+    """Read a local reviews file. A matching file is not a fetch."""
+    usage = _usage_guard(pr_author, pr_head_sha)
+    if usage:
+        return 2, "USAGE", usage
+    try:
+        with open(path, "rb") as handle:
+            payload = json.loads(handle.read().decode("utf-8"))
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        return 1, "REVIEW_INDEPENDENCE_VIOLATION", [
+            "%s: reviews payload unreadable or invalid JSON (%s) (insufficient, not PASS)"
+            % (path, exc)
+        ]
+    return judge_reviews(payload, pr_author, pr_head_sha, producers, fetched=False)
+
+
+def fetch_reviews(repo, number, token):
+    if not isinstance(repo, str) or re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) is None:
+        raise ValueError("repo must be owner/name")
+    if type(number) is not int or number < 1:
+        raise ValueError("pull number must be a positive integer")
+    if not isinstance(token, str) or not token.strip():
+        raise ValueError("missing token")
+    url = "https://api.github.com/repos/%s/pulls/%d/reviews?per_page=100" % (repo, number)
+    request = urllib.request.Request(url, headers={
+        "Authorization": "Bearer " + token.strip(),
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "ai-trust-review",
+    })
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            body = response.read(2 * 1024 * 1024 + 1)
+    except urllib.error.URLError as exc:
+        raise ValueError(type(exc).__name__) from None
+    if len(body) > 2 * 1024 * 1024:
+        raise ValueError("reviews response too large")
+    return json.loads(body.decode("utf-8"))
+
+
+def check_reviews_live(pr_author, pr_head_sha, producers, repo, number, token):
+    """Fetch the pull request reviews, then judge that response."""
+    usage = _usage_guard(pr_author, pr_head_sha)
+    if usage:
+        return 2, "USAGE", usage
+    try:
+        payload = fetch_reviews(repo, number, token)
+    except (ValueError, json.JSONDecodeError, UnicodeError) as exc:
+        return 1, "REVIEW_INDEPENDENCE_VIOLATION", [
+            "github reviews fetch failed (%s); failing closed" % exc
+        ]
+    return judge_reviews(payload, pr_author, pr_head_sha, producers, fetched=True)
 
 
 def main(argv=None):
@@ -159,22 +211,36 @@ def main(argv=None):
                      help="additional producer identity (repeatable)")
     run.add_argument("--receipt", action="append", required=True,
                      help="rerun-receipt/v1 JSON file (repeatable)")
-    rev = sub.add_parser("reviews", help="gate on the GitHub PR Review API payload")
+    rev = sub.add_parser("reviews", help="judge a local reviews JSON file; a file is not a fetch")
     rev.add_argument("--pr-author", required=True)
     rev.add_argument("--pr-head-sha", required=True)
     rev.add_argument("--producer", action="append", default=[],
                      help="additional producer identity (repeatable)")
     rev.add_argument("--reviews-file", required=True,
-                     help="JSON list from GET /repos/{repo}/pulls/{n}/reviews")
+                     help="JSON list; this does not fetch GitHub")
+    live = sub.add_parser("reviews-live", help="fetch GitHub pull reviews, then judge them")
+    live.add_argument("--pr-author", required=True)
+    live.add_argument("--pr-head-sha", required=True)
+    live.add_argument("--producer", action="append", default=[],
+                      help="additional producer identity (repeatable)")
+    live.add_argument("--repo", required=True, help="owner/name")
+    live.add_argument("--pull", required=True, type=int)
     args = parser.parse_args(argv)
     if args.version:
         print("review-independence/v1")
         return 0
     if not args.cmd:
         parser.error("the following arguments are required: cmd")
-    code, verdict, findings = check(args.pr_author, args.pr_head_sha, args.producer, args.receipt) \
-        if args.cmd == "check" else check_reviews(args.pr_author, args.pr_head_sha,
-                                                  args.producer, args.reviews_file)
+    if args.cmd == "check":
+        code, verdict, findings = check(args.pr_author, args.pr_head_sha, args.producer, args.receipt)
+    elif args.cmd == "reviews":
+        code, verdict, findings = check_reviews(args.pr_author, args.pr_head_sha,
+                                                args.producer, args.reviews_file)
+    else:
+        code, verdict, findings = check_reviews_live(
+            args.pr_author, args.pr_head_sha, args.producer, args.repo, args.pull,
+            os.environ.get("GH_TOKEN", ""),
+        )
     print(json.dumps({"verdict": verdict, "findings": findings}, ensure_ascii=False, indent=2))
     return code
 

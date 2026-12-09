@@ -12,7 +12,8 @@ typed. A config or export that names a different company, instance or build
 than the platform does is an INPUT_ERROR, never a verdict about a sender.
 
 Exit codes:
-  0 AUTHENTICATED         machine fields bind a known sender; every check passed
+  0 AUTHENTICATED         this process fetched the message and the machine fields bind
+  1 EXPORT_NOT_FETCHED    a local export file is not a platform readback
   2 usage error           argparse
   3 REJECTED_*            unauthenticated sender, fake approval, unknown unit member
   4 MISADDRESSED          the platform recipient is not this adapter's identity
@@ -21,10 +22,13 @@ Exit codes:
 """
 import argparse
 import hashlib
+import importlib.util
 import json
+import os
 import re
 import sys
 import unicodedata
+from pathlib import Path
 
 VERSION = "v1"
 MAX_BYTES = 1024 * 1024
@@ -499,7 +503,7 @@ def _reject(verdict, reason, **extra):
     return result
 
 
-def verify(cfg, export, self_name, unit_id, export_sha256):
+def verify(cfg, export, self_name, unit_id, export_sha256, fetched=False):
     """Decide one platform message. Returns (exit_code, result)."""
     if export["adapter"] != cfg["adapter"]:
         raise InputError("export adapter differs from config adapter")
@@ -541,6 +545,14 @@ def verify(cfg, export, self_name, unit_id, export_sha256):
     # 1. The sender comes from platform machine fields only.
     if message["deleted_at"] is not None:
         return 3, out("REJECTED_UNAUTHENTICATED", "message is deleted",
+                      sender=None, recipient=None)
+    if message["on_behalf_of_user_id"] is not None:
+        return 3, out("REJECTED_UNAUTHENTICATED",
+                      "on-behalf sender is not the registered bot",
+                      sender=None, recipient=None)
+    if message["author_agent_id"] is not None and message["author_user_id"] is not None:
+        return 3, out("REJECTED_UNAUTHENTICATED",
+                      "platform named two sender ids",
                       sender=None, recipient=None)
     if message["author_type"] == "agent":
         platform_id = message["author_agent_id"]
@@ -659,15 +671,46 @@ def verify(cfg, export, self_name, unit_id, export_sha256):
 
     evidence_ref = (f"{cfg['adapter']}://{cfg['instance_id']}/{cfg['company_id']}"
                     f"/issues/{issue['id']}/comments/{message['id']}")
-    return 0, out("AUTHENTICATED", None,
-                  sender=sender, sender_kind=kind, sender_platform_id=platform_id,
+    fields = dict(sender=sender, sender_kind=kind, sender_platform_id=platform_id,
                   recipient=recipient, recipient_platform_id=recipient_platform_id,
                   on_behalf_of=message["on_behalf_of_user_id"],
                   capability_scope=unit["capability_scope"],
                   consistency=consistency,
-                  evidence_ref=evidence_ref, evidence_sha256=export_sha256,
+                  evidence_ref=evidence_ref, evidence_sha256=export_sha256)
+    if not fetched:
+        return 1, out("EXPORT_NOT_FETCHED",
+                      "export file was not fetched by this process", **fields)
+    return 0, out("AUTHENTICATED", None, **fields,
                   attestation={"adapter": cfg["adapter"], "sender": sender,
                                "evidence_ref": evidence_ref})
+
+
+def _paperclip():
+    path = Path(__file__).with_name("fetch_paperclip.py")
+    spec = importlib.util.spec_from_file_location("fetch_paperclip", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def verify_live(cfg, self_name, unit_id, issue_id, comment_id, base_url, api_key, result=None):
+    """Fetch one comment, then judge that response."""
+    if not isinstance(api_key, str) or not api_key.strip():
+        return 1, {"verdict": "EXPORT_NOT_FETCHED", "scope": SCOPE,
+                   "reason": "PAPERCLIP_API_KEY is absent"}
+    try:
+        paper = _paperclip()
+        platform_build = paper.fetch_platform_build(base_url, api_key)
+        issue = paper.fetch_issue(base_url, api_key, issue_id)
+        comment = paper.fetch_comment(base_url, api_key, issue_id, comment_id)
+        export = paper.build_export(issue, comment, cfg["adapter"], cfg["instance_id"],
+                                    platform_build, cfg["company_id"], result)
+        raw = json.dumps(export, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        loaded = load_export(raw)
+    except (InputError, OSError, UnicodeError, json.JSONDecodeError, RuntimeError) as error:
+        return 5, {"verdict": "INPUT_ERROR", "scope": SCOPE,
+                   "reason": "platform fetch failed (%s)" % type(error).__name__}
+    return verify(cfg, loaded, self_name, unit_id, hashlib.sha256(raw).hexdigest(), fetched=True)
 
 
 def self_fingerprint():
@@ -689,13 +732,21 @@ def main(argv=None):
     parser.add_argument("--version", action="store_true",
                         help="print version and full sha256 of this file, then exit 0")
     subs = parser.add_subparsers(dest="cmd")
-    for name, help_text in (("verify", "verify a platform message and print the verdict"),
-                             ("attest", "print only the gate-compatible attestation")):
+    for name, help_text in (("verify", "judge a local export; a file is not a fetch"),
+                             ("attest", "print an attestation only after a fetch")):
         sub = subs.add_parser(name, help=help_text)
         sub.add_argument("--config", required=True, help="identity config JSON")
-        sub.add_argument("--export", required=True, help="platform message export JSON")
+        sub.add_argument("--export", required=True, help="local export JSON; this does not fetch")
         sub.add_argument("--self", required=True, dest="me", help="identity this run serves")
         sub.add_argument("--unit", required=True, help="unit_id being attested")
+    live = subs.add_parser("verify-live", help="fetch one Paperclip comment, then judge it")
+    live.add_argument("--config", required=True)
+    live.add_argument("--self", required=True, dest="me")
+    live.add_argument("--unit", required=True)
+    live.add_argument("--issue-id", required=True)
+    live.add_argument("--comment-id", required=True)
+    live.add_argument("--base-url", default=os.environ.get("PAPERCLIP_API_URL",
+                                                           "http://127.0.0.1:3100/api"))
     args = parser.parse_args(argv)
     if args.version:
         print(self_fingerprint())
@@ -705,15 +756,19 @@ def main(argv=None):
         return 2
     try:
         cfg = load_config(_read(args.config))
-        raw = _read(args.export)
-        if len(raw) > MAX_BYTES:
-            raise InputError("export exceeds size limit")
-        export = load_export(raw)
-        export_sha = hashlib.sha256(raw).hexdigest()
         me = cfg["alias"].get(_subject(args.me))
         if me is None:
             raise InputError(f"--self {args.me!r} is not a known identity")
-        code, result = verify(cfg, export, me, args.unit, export_sha)
+        if args.cmd == "verify-live":
+            code, result = verify_live(cfg, me, args.unit, args.issue_id, args.comment_id,
+                                       args.base_url, os.environ.get("PAPERCLIP_API_KEY", ""))
+        else:
+            raw = _read(args.export)
+            if len(raw) > MAX_BYTES:
+                raise InputError("export exceeds size limit")
+            export = load_export(raw)
+            export_sha = hashlib.sha256(raw).hexdigest()
+            code, result = verify(cfg, export, me, args.unit, export_sha, fetched=False)
     except InputError as error:
         code, result = 5, {"verdict": "INPUT_ERROR", "reason": str(error), "scope": SCOPE}
     except UnicodeDecodeError:

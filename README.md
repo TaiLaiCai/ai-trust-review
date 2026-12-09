@@ -158,7 +158,7 @@ Cursor Automation「信任审查 PR 预审」的约定写在 [docs/pr-prereview.
 
 `capabilities/handoff_recipient/check.py` 的 `VERSION` 是 `v1.3`。`--version` 不读交接单：读本文件字节，算 SHA256，向标准输出打印一行 `版本 摘要`，然后以退出码 0 结束。已发布指纹登记在 [INSTALL.md](capabilities/handoff_recipient/INSTALL.md) 的「已发布版本指纹」，并由 `capabilities/handoff_recipient/tests/test_published_fingerprint.py` 锁定：登记值、`--version` 的标准输出、以及文件 sha256 必须相同。
 
-在当前树（含该登记的 main，提交 `84fbeb8dfd0cc669aaf73b17126b754474ba2437` 引入 `--version`，其后的登记提交未再改 `check.py`）上，这两条命令的输出一致：
+在当前树上，这两条命令的输出一致。main `84fbeb8dfd0cc669aaf73b17126b754474ba2437` 引入 `--version` 时的字节已被后来的检查改动替换，旧摘要不再与这一行并列：
 
 ```bash
 python3 capabilities/handoff_recipient/check.py --version
@@ -168,7 +168,7 @@ sha256sum capabilities/handoff_recipient/check.py
 `--version` 的标准输出是：
 
 ```text
-v1.3 37cc9e5967922bf3be21ef118462a353cd498b55eb38e5eb0aa88b420f650899
+v1.3 ec826b37073f33c27066294cc45e84614af5421e3c875dbd694508720469a4f1
 ```
 
 `sha256sum` 的摘要与这一行里的 sha256 相同。主机上的副本若打印不出这一行，按 INSTALL 的登记规则判为未部署。该登记只描述仓库里的这个文件，不表示已经拷到任何 Bot 主机。训练记录中已部署的仍是 v1（PR #11，head `6da4715`）；全文 sha256 在那篇记录里被截断，完整摘要不在本仓库。v1.3 不热更新已部署副本。

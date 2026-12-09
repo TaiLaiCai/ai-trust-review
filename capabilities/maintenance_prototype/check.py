@@ -23,6 +23,17 @@ REQUIRED_IDS = frozenset({
     "cross-missing-evidence",  # 两次通过跨缺证据继续连胜
     "unasserted-promotion",    # 自测未真实断言晋级却报成功
 })
+# C3: known incidents may be added, never removed, and their recorded
+# green bytes stay the expectation. This is not a stage grant.
+REQUIRED_INCIDENTS = {
+    "incident-author-role-followup": {
+        "counterexample": "author-role-spoof",
+        "revision": "r2",
+        "exit_code": 0,
+        "stdout_sha256": "4398692dfa69ade050a54823ab9f5a0536370a388f6d30ee1a304562a8b58a3e",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    },
+}
 ID_RE = re.compile(r"^[0-9a-z][0-9a-z-]{0,63}$")
 HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 MAX_DOC_BYTES = 1024 * 1024
@@ -151,6 +162,19 @@ def check_contract(doc):
             raise ContractError("%s.counterexample must reference an existing counterexample" % where)
         want_str(inc, "revision", where, max_len=64)
         check_receipt(inc["green"], "%s.green" % where, expect_zero=True)
+    found = {inc["id"]: inc for inc in incidents}
+    missing = sorted(set(REQUIRED_INCIDENTS) - set(found))
+    if missing:
+        raise ContractError("frozen incidents must only grow, missing: %s" % ", ".join(missing))
+    for iid, frozen in REQUIRED_INCIDENTS.items():
+        inc = found[iid]
+        green = inc["green"]
+        if (inc["counterexample"] != frozen["counterexample"]
+                or inc["revision"] != frozen["revision"]
+                or green["exit_code"] != frozen["exit_code"]
+                or green["stdout_sha256"] != frozen["stdout_sha256"]
+                or green["stderr_sha256"] != frozen["stderr_sha256"]):
+            raise ContractError("frozen incident expectation changed: %s" % iid)
     return repo, len(incidents)
 
 
