@@ -143,6 +143,29 @@ class BusinessDimensionsTest(unittest.TestCase):
         self.assertEqual(loaded["s2_05"], "NOT_TESTED")
         self.assertFalse(loaded["counted"])
 
+    def test_the_same_command_under_another_task_id_is_not_counted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first = event(root, "pack-1", "python3  tools/pack.py")
+            second = event(root, "pack-2", "python3 tools/pack.py")
+            code, loaded = parsed([first, second], root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "same_command", "detail": "pack-2"}, loaded["findings"])
+        self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+        self.assertFalse(loaded["counted"])
+        self.assertFalse(loaded["command_executed"])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code, loaded = parsed([
+                event(root, "pack-1", "python3 tools/pack.py", {"artifact": "pack\n", "rerun": "pack-rerun\n"}),
+                event(root, "pack-2", "python3 tools/note.py", {"artifact": "note\n", "rerun": "note-rerun\n"}),
+            ], root)
+        self.assertEqual(code, 0)
+        self.assertEqual(loaded["findings"], [])
+        self.assertEqual(loaded["event_count"], 2)
+        self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+        self.assertFalse(loaded["counted"])
+
     def test_one_file_cannot_fill_every_dimension(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

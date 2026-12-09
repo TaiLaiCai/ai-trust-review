@@ -4,7 +4,8 @@ Each dimension, the artifact, and the rerun cite a regular file. The file
 is read and not executed. A word such as PASS is not that file. A hash,
 install, lint, unit-test, refusal, or self-reported identity command is not
 a business run. The same task, artifact, or rerun cannot be counted again
-under another id. This does not see a platform event. s2_05 stays
+under another id. The same command text under another id is the same task.
+This does not see a platform event. s2_05 stays
 NOT_TESTED. Exit 0 is not three real tasks and is not a stage change.
 """
 import importlib.util
@@ -33,7 +34,8 @@ SCOPE = (
     "executed; a PASS word is not a file; a hash, install, lint, unit test "
     "(including go test, cargo test, make test, pnpm test, mypy, black --check, echo, and true), "
     "refusal, or identity command is not a business run; the same task, "
-    "artifact, or rerun is not counted twice; s2_05 is NOT_TESTED; exit 0 "
+    "artifact, or rerun is not counted twice; the same command text under "
+    "another id is the same task; s2_05 is NOT_TESTED; exit 0 "
     "is not three real tasks and not a stage change"
 )
 
@@ -90,6 +92,7 @@ def assess_business_dimensions(record_raw, root=None):
         seen_tasks = set()
         seen_artifacts = {}
         seen_reruns = {}
+        seen_commands = {}
         for event in events:
             if not isinstance(event, dict) or set(event) != EVENT_KEYS:
                 raise InputError("event fields mismatch")
@@ -104,6 +107,11 @@ def assess_business_dimensions(record_raw, root=None):
                 raise InputError("invalid command")
             if NON_BUSINESS.search(command):
                 findings.append({"finding": "not_a_business_command", "detail": task_id})
+            command_key = " ".join(command.split())
+            previous_command = seen_commands.get(command_key)
+            if previous_command is not None and previous_command != task_id:
+                findings.append({"finding": "same_command", "detail": task_id})
+            seen_commands[command_key] = task_id
             dimensions = event["dimensions"]
             if not isinstance(dimensions, dict) or set(dimensions) != set(DIMS):
                 raise InputError("dimensions must be the six named files")
