@@ -27,6 +27,14 @@ python3 -m unittest discover -s capabilities/evidence_package/tests -v
 python3 capabilities/evidence_package/bind.py --repo . --commit <40hex> --ci-head <40hex> --manifest manifest.json
 ```
 
+## 编码传输
+
+[encoded_transfer.py](encoded_transfer.py) 读取 `encoded-transfer/v1`：base64 载荷、声明的字节数和声明的 SHA256。训练者对解码后的字节重算长度和 SHA256，不采用载荷里印出的摘要。解码字节与原文件相同且声明与重算一致则退出 0。声明与重算不一致记 `declared_digest_mismatch`。非空白片段相同但字节不同记 `chat_reflow`，不能按聊天排版拼回原日志。截断或非法 base64 记 `truncated_or_invalid_encoding`。载荷是数据，不执行。`independent_readback` 与 `s2_06` 恒为 `NOT_TESTED`。
+
+```bash
+python3 capabilities/evidence_package/encoded_transfer.py --original FILE --transfer transfer.json
+```
+
 ## 地图与回滚
 
 功能地图见 [feature-map.json](feature-map.json)，覆盖契约解析、描述符边界、真实摘要核验、资源预算、只读与CLI。
