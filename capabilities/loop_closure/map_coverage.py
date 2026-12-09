@@ -146,6 +146,26 @@ def observe_file(root, relative):
         os.close(fd)
 
 
+def record_measured(base, step_id, source, findings, measured):
+    """Record one measured-source file, or a finding. The file is not executed."""
+    if not evidence_text(source):
+        findings.append({"finding": "missing_measured_source", "detail": step_id})
+        return
+    match = SOURCE.fullmatch(source)
+    if match is None:
+        findings.append({"finding": "measured_source_not_file", "detail": step_id})
+        return
+    kind, file_digest = observe_file(base, match.group(1))
+    if kind == "file" and file_digest == match.group(2):
+        measured.append({"id": step_id, "sha256": file_digest})
+    elif kind == "file":
+        findings.append({"finding": "measured_source_sha_mismatch", "detail": step_id})
+    elif kind == "absent":
+        findings.append({"finding": "measured_source_absent", "detail": step_id})
+    else:
+        findings.append({"finding": "measured_source_not_file", "detail": step_id})
+
+
 def evidence_text(value):
     """Measured-source text is not an identity. Spaces inside it are allowed.
 
@@ -251,23 +271,7 @@ def assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None, root=Non
             })
         measured = []
         for step in document["steps"]:
-            source = step["measured_source"]
-            if not evidence_text(source):
-                findings.append({"finding": "missing_measured_source", "detail": step["id"]})
-                continue
-            match = SOURCE.fullmatch(source)
-            if match is None:
-                findings.append({"finding": "measured_source_not_file", "detail": step["id"]})
-                continue
-            kind, file_digest = observe_file(base, match.group(1))
-            if kind == "file" and file_digest == match.group(2):
-                measured.append({"id": step["id"], "sha256": file_digest})
-            elif kind == "file":
-                findings.append({"finding": "measured_source_sha_mismatch", "detail": step["id"]})
-            elif kind == "absent":
-                findings.append({"finding": "measured_source_absent", "detail": step["id"]})
-            else:
-                findings.append({"finding": "measured_source_not_file", "detail": step["id"]})
+            record_measured(base, step["id"], step["measured_source"], findings, measured)
         if digest != expected_map_sha256 or receipt["map_sha256"] != digest:
             findings.append({
                 "finding": "stale_map_sha",
@@ -295,12 +299,13 @@ def assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None, root=Non
 
 
 CAPABILITY_SCOPE = (
-    "capability feature-map coverage only; a NOT_TESTED verifier stays a finding; "
-    "exit 0 is not loop closure, not a history ratchet result, and not a stage change"
+    "capability feature-map coverage; a measured source is a file that was read "
+    "and not executed; a NOT_TESTED verifier stays a finding; exit 0 is not loop "
+    "closure, not a history ratchet result, and not a stage change"
 )
 
 
-def assess_capability_map(map_raw, receipt_raw=None, expected_map_sha256=None, aliases=None):
+def assess_capability_map(map_raw, receipt_raw=None, expected_map_sha256=None, aliases=None, root=None):
     """Check one on-disk feature map. Extra keys are allowed. Exit 0 is not closure.
 
     `measured_source` or `actual_source` counts as the measured-source field.
@@ -313,6 +318,7 @@ def assess_capability_map(map_raw, receipt_raw=None, expected_map_sha256=None, a
         if not isinstance(document, dict):
             raise InputError("map must be an object")
         table = alias_table(aliases)
+        base = Path.cwd() if root is None else Path(root)
         findings = []
         author_value = document["author"] if "author" in document else document.get("producer")
         if not isinstance(author_value, str):
@@ -343,6 +349,7 @@ def assess_capability_map(map_raw, receipt_raw=None, expected_map_sha256=None, a
             })
         steps = document.get("steps")
         map_ids = set()
+        measured = []
         if not isinstance(steps, list) or not steps:
             findings.append({"finding": "empty_steps", "detail": "feature map has no steps"})
         else:
@@ -359,8 +366,7 @@ def assess_capability_map(map_raw, receipt_raw=None, expected_map_sha256=None, a
                 if not isinstance(expected, str) or not expected.strip():
                     findings.append({"finding": "missing_expected", "detail": step_id})
                 source = step["measured_source"] if "measured_source" in step else step.get("actual_source")
-                if not evidence_text(source):
-                    findings.append({"finding": "missing_measured_source", "detail": step_id})
+                record_measured(base, step_id, source, findings, measured)
         digest = hashlib.sha256(map_raw).hexdigest()
         if expected_map_sha256 is None:
             findings.append({"finding": "stale_map_sha", "detail": f"trusted map sha256 absent for {digest}"})
@@ -390,6 +396,7 @@ def assess_capability_map(map_raw, receipt_raw=None, expected_map_sha256=None, a
         body = {
             "schema_version": "capability-map-check/v1",
             "map_sha256": digest,
+            "measured": measured,
             "findings": findings,
             "result": "NO_REGRESSION" if code == 0 else "REGRESSION",
             "scope": CAPABILITY_SCOPE,

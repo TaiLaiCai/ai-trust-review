@@ -188,7 +188,7 @@ class MapCoverageTests(unittest.TestCase):
 
 class CapabilityMapTests(unittest.TestCase):
     def test_complete_capability_map_is_not_called_closed(self):
-        source = "stdout sha256 " + "ab" * 32
+        source = EVIDENCE + " " + FILE_SHA
         document = {
             "capability": "example/v1",
             "producer": "生产方",
@@ -199,14 +199,15 @@ class CapabilityMapTests(unittest.TestCase):
         raw = encode(document)
         digest = hashlib.sha256(raw).hexdigest()
         receipt = {"schema_version": "loop-map-receipt/v1", "map_sha256": digest, "steps": [{"id": "s1"}]}
-        code, out = m.assess_capability_map(raw, encode(receipt), digest, ALIASES)
+        code, out = m.assess_capability_map(raw, encode(receipt), digest, ALIASES, root=REPO)
         parsed = json.loads(out)
         self.assertEqual(code, 0)
         self.assertEqual(parsed["result"], "NO_REGRESSION")
+        self.assertEqual(parsed["measured"], [{"id": "s1", "sha256": FILE_SHA}])
         self.assertNotIn("CLOSED", parsed["result"])
 
     def test_non_reproduced_status_fails_when_receipt_and_sha_align(self):
-        source = "stdout sha256 " + "ab" * 32
+        source = EVIDENCE + " " + FILE_SHA
         for status in ("NOT_TESTED", "not_tested", "FAILED", "BLOCKED", "PASS"):
             document = {
                 "capability": "example/v1",
@@ -219,11 +220,29 @@ class CapabilityMapTests(unittest.TestCase):
             digest = hashlib.sha256(raw).hexdigest()
             receipt = {"schema_version": "loop-map-receipt/v1", "map_sha256": digest,
                        "steps": [{"id": "s1"}]}
-            code, out = m.assess_capability_map(raw, encode(receipt), digest, ALIASES)
+            code, out = m.assess_capability_map(raw, encode(receipt), digest, ALIASES, root=REPO)
             parsed = json.loads(out)
             self.assertEqual(code, 1, status)
             self.assertEqual([item["finding"] for item in parsed["findings"]],
                              ["verifier_not_independent"], status)
+
+    def test_a_prose_capability_source_is_not_the_file(self):
+        document = {
+            "capability": "example/v1",
+            "producer": "生产方",
+            "steps": [{"id": "s1", "command": "python3 -m unittest", "expected": "exit 0",
+                       "measured_source": "stdout sha256 " + "ab" * 32}],
+            "independent_verification": {"status": "REPRODUCED", "verifier": "验收方", "head_sha": "abc"},
+        }
+        raw = encode(document)
+        digest = hashlib.sha256(raw).hexdigest()
+        receipt = {"schema_version": "loop-map-receipt/v1", "map_sha256": digest, "steps": [{"id": "s1"}]}
+        code, out = m.assess_capability_map(raw, encode(receipt), digest, ALIASES, root=REPO)
+        parsed = json.loads(out)
+        self.assertEqual(code, 1)
+        self.assertIn("measured_source_not_file", names((code, out)))
+        self.assertEqual(parsed["measured"], [])
+        self.assertNotIn("CLOSED", parsed["result"])
 
     def test_not_tested_status_cannot_exit_zero(self):
         document = {
