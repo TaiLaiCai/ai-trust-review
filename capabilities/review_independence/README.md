@@ -41,7 +41,13 @@ python3 -m unittest discover -s capabilities/review_independence/tests -v
 
 ## 边界与 NOT_TESTED
 
-- 本作业只是 CI 作业，且不在规则集必需检查里。GitHub ruleset `main`（id 26351164）2026-11-12 只读读回的必需检查是六项（`repository-contracts`、`capability-tests`、`event-gate`、`loop-history-v2`、`handoff-conventions`、`handoff-recipient-v11`）；把 `review-independence` 列为必需是主人/编排者的收尾动作，本能力不改设置 API，ruleset 生效读回 NOT_TESTED。
+- 本作业只是 CI 作业，且不在规则集必需检查里。冻结的六项是 2026-11-12 对 ruleset `main`（id 26351164）的只读读回：`repository-contracts`、`capability-tests`、`event-gate`、`loop-history-v2`、`handoff-conventions`、`handoff-recipient-v11`。把 `review-independence` 列为必需仍是主人的收尾动作。本能力不调用设置 API。
+
+[ruleset_readback.py](ruleset_readback.py) 读取一份 GitHub ruleset 文档。上下文与这六项不同，记 `ruleset_drift`。`strict_required_status_checks_policy` 不为 true，记 `checks_not_required_on_latest_head`。`required_approving_review_count` 小于 1，记 `approving_review_not_required`。`ruleset_written` 恒为 false。退出 0 不授予阶段，`s2_judgment` 恒为 `NOT_TESTED`。上下文字符串不执行。
+
+```bash
+python3 capabilities/review_independence/ruleset_readback.py ruleset.json
+```
 - 原外部审查发现的处置（2026-11 修订，均 fail-closed）：（1）P2 回执 `runner.account` 可自写、无回执时作业绿 → 已改为平台 review 主门禁：无可信非作者 APPROVED 绑定当前 head 即红；`check` 回执路径保留但降为补充证据。（2）P1 树内回执自身过期 → 主门禁改用平台 review（树外、经 GitHub API），树内回执按设计过期变红，不产生假绿。（3）`reviews` 门禁只认 APPROVED 与 `commit_id` 绑定，不验证回执内容真伪（那属于 rerun_receipt 的 verify），不提供 OS 隔离，不构成批准。
 - 「合入前 Pi 与 Hermes 都审完」是 AGENTS.md 的文档约定（主人补充规则，2026-11-09）；机器强制部分是平台 review 门禁与回执检查两项，本工具不核验角色清单之外的内容。
 - 独立验收 NOT_TESTED：需另一主体（如执行·Hermes）在新 head 上复跑本套件与夹具断言。
