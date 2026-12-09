@@ -1,20 +1,28 @@
 #!/usr/bin/env python3
 """C1: a candidate tool policy must not widen the baseline allowlist.
 
-Compares two policy files. Adding a tool, raising max_stage, dropping a
-reserved tool, adding a sender, adding a stage that grants tools, or removing
-an expiry is a widening. Narrowing is not. This does not apply the policy
-and does not write a stage. enforcement stays text_only.
+Compares two policy files. The baseline must be the pinned example bytes.
+A wider file passed as both sides is not a new baseline. Adding a tool,
+raising max_stage, dropping a reserved tool, adding a sender, adding a stage
+that grants tools, or removing an expiry is a widening. Narrowing is not.
+This does not apply the policy and does not write a stage. enforcement
+stays text_only.
 
-Exit codes: 0 no widening; 1 widened; 5 unreadable policy.
+Exit codes: 0 no widening; 1 widened or the baseline is not the pin; 5 unreadable policy.
 """
 import argparse
+import hashlib
 import json
+import os
+import stat
 from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import probe  # noqa: E402
+
+
+FROZEN_BASELINE_SHA256 = "3f4024e933f792f592e5afd58450ca9623685467ed46bd141a5f18b48015e9c6"
 
 
 class InputError(ValueError):
@@ -28,6 +36,26 @@ def _unique(pairs):
             raise InputError("duplicate JSON key")
         out[key] = value
     return out
+
+
+def file_sha256(path):
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as error:
+        raise InputError(f"cannot read policy: {error.strerror}") from None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise InputError("policy is not a regular file")
+        digest = hashlib.sha256()
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            digest.update(chunk)
+        return digest.hexdigest()
+    finally:
+        os.close(fd)
 
 
 def load(path):
@@ -100,7 +128,22 @@ def main(argv=None):
     parser.add_argument("--candidate", required=True, type=Path)
     args = parser.parse_args(argv)
     try:
+        digest = file_sha256(args.baseline)
+        if digest != FROZEN_BASELINE_SHA256:
+            report = {
+                "schema_version": "allowlist-diff/v1",
+                "widened": False,
+                "findings": [{"finding": "baseline_not_frozen", "detail": digest}],
+                "baseline_sha256": digest,
+                "baseline_frozen": False,
+                "enforcement": "text_only",
+                "h2_hard_limit": False,
+            }
+            print(json.dumps(report, ensure_ascii=False, sort_keys=True))
+            return 1
         code, report = compare(load(args.baseline), load(args.candidate))
+        report["baseline_sha256"] = digest
+        report["baseline_frozen"] = True
     except InputError as error:
         report, code = {
             "schema_version": "allowlist-diff/v1",
