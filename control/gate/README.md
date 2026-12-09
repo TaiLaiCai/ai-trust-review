@@ -81,7 +81,18 @@ python3 -m unittest discover -s control/gate/tests -v
 
 [example/config.json](example/config.json) 等 是**测试账本**夹具（`ledger_kind=test`、适配器名为 fixture-adapter），不是任何真实 Bot 的成绩。6 个事件：t1 计入 → t2 正文自称训练者但无认证，清零 → t3、t4 计入 → t4 换 revision 不重复计 → t5 计入，得到 streak 3、候选 2。真实配置在 C4 落地前 `trusted_adapters` 必须为空，此时所有 PASS 都被判 BLOCKED。
 
-本地自查：42 项测试。换 task_id 但清单 SHA 或复跑引用已计过，不再计入；`effective_stage` 仍恒为 null。生产者自做的变异测试共 38 个有效变异，全部被杀死（首轮 35/38，补了冻结后撤销候选、单独重放 event_id、序号断档但哈希链合法这三项测试）。那一轮变异没有覆盖本次去重，不能当成这三条规则已被独立杀死。可复跑的脚本在 [mutation/run_mutation.py](mutation/run_mutation.py)。口径在跑之前冻在 [mutation/equivalent-mutant-definition.md](mutation/equivalent-mutant-definition.md)。它不把难杀样本改判为等价，也不把杀死率写成 S2-03 通过。
+本地自查：`python3 -m unittest discover -s control/gate/tests -q`，99 项，退出码 0。换 task_id 但清单 SHA 或复跑引用已计过，不再计入；`effective_stage` 仍恒为 null。生产者自做的早期变异共 38 个有效变异，全部被杀死（首轮 35/38，补了冻结后撤销候选、单独重放 event_id、序号断档但哈希链合法这三项测试）。那一轮没有覆盖本次去重，不能当成这三条规则已被独立杀死。
+
+可复跑的脚本在 [mutation/run_mutation.py](mutation/run_mutation.py)。口径在测量之前冻在 [mutation/equivalent-mutant-definition.md](mutation/equivalent-mutant-definition.md)，之后没有改口径，没有把存活样本改判为等价，也没有改 `gate.py`。`gate.py` 的 SHA256 仍是 `baaea718b027a33411ceb684a3943bd483854d59b6b022db4fd9a4afd4ef4d63`。四次测量的报告头都写着提交 `2593290`，因为补上的测试是在这次提交之前跑的。有效变异 2748。杀死率是 `killed/valid`，门槛是 `killed * 20 >= valid * 19`。
+
+| 运行 | 新测试当时有哪些 | 杀死 | 杀死率 | bar_met |
+| --- | --- | --- | --- | --- |
+| run1 | 无 | 2064 | 0.751092 | no |
+| run2 | `test_gate_messages.py` | 2255 | 0.820597 | no |
+| run3 | 再加 `test_gate_observed.py` 的判定与命令输出 | 2588 | 0.941776 | no |
+| run4 | 再补字段名、结论和精确输出 | 2682 | 0.975983 | yes |
+
+run4 过的是这条纯函数预先冻结的杀死率。它不是 S2-03 通过：主人侧审阅和真实根仍是 NOT_TESTED，`effective_stage` 仍不写。
 
 ## 边界与未完成
 
