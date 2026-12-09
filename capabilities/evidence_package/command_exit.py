@@ -6,10 +6,12 @@ pipefail. The record's pipefail field is a claim, so it cannot clear the
 substitution. A path such as ``| /usr/bin/tee``, ``|& tee``, and a leading
 ``command``, ``env``, or ``busybox`` in front of tee are the same
 substitution. So is ``sh -c 'false | tee out'`` and the same script under
-``bash``, ``dash``, ``env``, or ``busybox sh``. ``env echo tee`` is not.
-Text inside quotes is not a pipe, including a quoted ``| tee`` inside the
-``-c`` script. This tool does not execute the command and does not adopt
-the recorded code as the task exit. business_pass stays NOT_TESTED.
+``bash``, ``dash``, ``env``, or ``busybox sh``. ``sudo tee``, ``xargs tee``,
+``nice tee``, ``stdbuf -oL tee``, and ``nohup tee`` are the same substitution.
+``env echo tee`` and ``sudo echo tee`` are not. Text inside quotes is not a
+pipe, including a quoted ``| tee`` inside the ``-c`` script. This tool does
+not execute the command and does not adopt the recorded code as the task
+exit. business_pass stays NOT_TESTED.
 
 Exit codes: 0 the command text is not a tee pipeline; 1 it is; 5 the record
 cannot be read.
@@ -121,38 +123,76 @@ def _assignment(word):
 
 
 SHELLS = {"sh", "bash", "dash", "ash", "ksh", "zsh"}
+TAKES_ARG = {
+    "sudo": {"-u", "-g", "-p", "-h", "-C", "-D", "-T", "-U", "-r", "-t"},
+    "xargs": {"-n", "-I", "-L", "-P", "-s", "-a", "-E", "-d", "-J", "-R", "-e"},
+    "nice": {"-n"},
+    "stdbuf": {"-i", "-o", "-e"},
+    "ionice": {"-c", "-n", "-p"},
+    "time": {"-f", "-o"},
+    "nohup": set(),
+}
+
+
+def _after_options(words, index, takes_arg):
+    """Index of the command after flags. None when an option argument is missing."""
+    while index < len(words):
+        word = words[index]
+        if word == "--":
+            return index + 1
+        if word.startswith("--"):
+            index += 1
+            continue
+        if word.startswith("-") and word != "-":
+            flags = word[1:]
+            for offset, flag in enumerate(flags):
+                if f"-{flag}" in takes_arg:
+                    if flags[offset + 1:]:
+                        return index + 1
+                    return index + 2 if index + 1 < len(words) else None
+            index += 1
+            continue
+        return index
+    return index
 
 
 def _command_is_tee(words):
-    """The simple command runs tee, including command/env/busybox in front."""
+    """The simple command runs tee, including a leading wrapper."""
     index = 0
     while index < len(words) and _assignment(words[index]):
         index += 1
-    if index >= len(words):
-        return False
-    base = _basename(words[index])
-    if base == "tee":
-        return True
-    if base not in {"command", "env", "busybox"}:
-        return False
-    index += 1
-    if base == "busybox":
-        return index < len(words) and _basename(words[index]) == "tee"
-    if base == "command":
-        while index < len(words) and words[index].startswith("-"):
-            index += 1
-        return index < len(words) and _basename(words[index]) == "tee"
     while index < len(words):
-        word = words[index]
-        if _assignment(word) or word in {"-i", "-0", "-v"}:
+        base = _basename(words[index])
+        if base == "tee":
+            return True
+        if base == "command":
+            index += 1
+            while index < len(words) and words[index].startswith("-"):
+                index += 1
+            continue
+        if base == "env":
+            index += 1
+            while index < len(words):
+                word = words[index]
+                if _assignment(word) or word in {"-i", "-0", "-v"}:
+                    index += 1
+                    continue
+                if word in {"-u", "-C", "-S"}:
+                    index += 2
+                    continue
+                if word.startswith("-"):
+                    return False
+                break
+            continue
+        if base == "busybox":
             index += 1
             continue
-        if word in {"-u", "-C", "-S"}:
-            index += 2
+        if base in TAKES_ARG:
+            index = _after_options(words, index + 1, TAKES_ARG[base])
+            if index is None:
+                return False
             continue
-        if word.startswith("-"):
-            return False
-        return _basename(word) == "tee"
+        return False
     return False
 
 
@@ -216,6 +256,12 @@ def _after_wrappers(words):
             continue
         if base == "busybox":
             index += 1
+            continue
+        if base in TAKES_ARG:
+            nxt = _after_options(words, index + 1, TAKES_ARG[base])
+            if nxt is None:
+                return None
+            index = nxt
             continue
         return index
     return None

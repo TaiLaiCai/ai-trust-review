@@ -104,7 +104,7 @@
     {
       "id": "command-exit",
       "command": "python3 -m unittest capabilities/evidence_package/tests/test_command_exit.py -q",
-      "expected": "a pipeline that runs tee, including a path, |& tee, command/env/busybox in front of tee, and the same pipe inside sh -c or bash -lc, is tee_exit_substituted exit 1 even when the record says pipefail; env echo tee, grep tee, a quoted | tee, and python3 -c are not that pipe; the recorded code is not adopted; the command is not executed; business_pass stays NOT_TESTED",
+      "expected": "a pipeline that runs tee, including a path, |& tee, command/env/busybox/sudo/xargs/nice/stdbuf/nohup in front of tee, and the same pipe inside sh -c or bash -lc, is tee_exit_substituted exit 1 even when the record says pipefail; env echo tee, sudo echo tee, grep tee, a quoted | tee, and python3 -c are not that pipe; the recorded code is not adopted; the command is not executed; business_pass stays NOT_TESTED",
       "tests": [
         "test_a_direct_exit_is_not_a_tee_substitution",
         "test_tee_zero_does_not_replace_the_original_command",

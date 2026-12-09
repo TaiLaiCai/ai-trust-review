@@ -99,6 +99,14 @@ class CommandExitTests(unittest.TestCase):
             f"touch {marker} | env FOO=1 tee {self.root / 'out.txt'}",
             f"touch {marker} | env -u PATH tee {self.root / 'out.txt'}",
             f"touch {marker} | busybox tee {self.root / 'out.txt'}",
+            f"touch {marker} | sudo tee {self.root / 'out.txt'}",
+            f"touch {marker} | sudo -n tee {self.root / 'out.txt'}",
+            f"touch {marker} | sudo -u root tee {self.root / 'out.txt'}",
+            f"touch {marker} | xargs tee {self.root / 'out.txt'}",
+            f"touch {marker} | xargs -n 1 tee {self.root / 'out.txt'}",
+            f"touch {marker} | nice tee {self.root / 'out.txt'}",
+            f"touch {marker} | stdbuf -oL tee {self.root / 'out.txt'}",
+            f"touch {marker} | nohup tee {self.root / 'out.txt'}",
         )
         for command in commands:
             code, report = command_exit.assess(self.write(record(command, 0)))
@@ -107,6 +115,9 @@ class CommandExitTests(unittest.TestCase):
             self.assertFalse(report["command_executed"])
             self.assertFalse(marker.exists())
         code, report = command_exit.assess(self.write(record("printf ok | env echo tee", 0)))
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+        code, report = command_exit.assess(self.write(record("printf ok | sudo echo tee", 0)))
         self.assertEqual(code, 0)
         self.assertIsNone(report["finding"])
         code, report = command_exit.assess(self.write(record("printf ok | grep tee", 0)))

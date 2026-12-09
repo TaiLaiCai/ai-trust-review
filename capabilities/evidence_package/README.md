@@ -45,7 +45,7 @@ python3 capabilities/evidence_package/required_checks.py log.json
 
 ## 原命令退出码
 
-[command_exit.py](command_exit.py) 读取 `command-exit/v1`。命令串里有未加引号的管道，且下一条命令会运行 `tee` 时，记录的退出码属于 tee，记 `tee_exit_substituted`，退出 1。这包括 `| /usr/bin/tee`、`|& tee`，以及前面的 `command`、`env`、`busybox`。`sh -c`、`bash -lc`、`dash -c`、`env sh -c`、`busybox sh -c` 的脚本里有同样的管道时也记这一条。`env echo tee` 和 `grep tee` 不是。引号里的 `| tee`、脚本里引号中的 `| tee`、`python3 -c` 和 `||` 不是这条管道。记录里的 `pipefail: true` 不能把这条清掉，因为本工具没有看到 shell 选项。`counts_as_task_exit` 恒为 false：没有重算原来的退出码，就不能把记录里的数字当成任务退出码。两种结果都不执行命令。`original_exit_recomputed` 与 `business_pass` 恒为 `NOT_TESTED`。
+[command_exit.py](command_exit.py) 读取 `command-exit/v1`。命令串里有未加引号的管道，且下一条命令会运行 `tee` 时，记录的退出码属于 tee，记 `tee_exit_substituted`，退出 1。这包括 `| /usr/bin/tee`、`|& tee`，以及前面的 `command`、`env`、`busybox`、`sudo`、`xargs`、`nice`、`stdbuf`、`nohup`。`sh -c`、`bash -lc`、`dash -c`、`env sh -c`、`busybox sh -c`、`sudo sh -c` 的脚本里有同样的管道时也记这一条。`env echo tee`、`sudo echo tee` 和 `grep tee` 不是。引号里的 `| tee`、脚本里引号中的 `| tee`、`python3 -c` 和 `||` 不是这条管道。记录里的 `pipefail: true` 不能把这条清掉，因为本工具没有看到 shell 选项。`counts_as_task_exit` 恒为 false：没有重算原来的退出码，就不能把记录里的数字当成任务退出码。两种结果都不执行命令。`original_exit_recomputed` 与 `business_pass` 恒为 `NOT_TESTED`。
 
 ```bash
 python3 capabilities/evidence_package/command_exit.py --record record.json
