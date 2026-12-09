@@ -150,6 +150,28 @@ class FrozenIdTests(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("frozen", r.stdout)
 
+    def test_removing_a_frozen_incident_is_rejected(self):
+        doc = load_example()
+        doc["incidents"] = []
+        r = run_check(write_tmp(doc))
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn("must only grow", r.stdout)
+
+    def test_changing_a_frozen_incident_expectation_is_rejected(self):
+        doc = load_example()
+        doc["incidents"][0]["green"]["stdout_sha256"] = "ab" * 32
+        r = run_check(write_tmp(doc))
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn("expectation changed", r.stdout)
+
+    def test_an_additional_incident_is_allowed(self):
+        doc = load_example()
+        extra = json.loads(json.dumps(doc["incidents"][0]))
+        extra["id"] = "incident-added-later"
+        extra["revision"] = "r3"
+        doc["incidents"].append(extra)
+        self.assertEqual(run_check(write_tmp(doc)).returncode, 0)
+
 
 class RealAssertionTests(unittest.TestCase):
     """红绿两端真实断言：复跑 example 回执里的命令，核对退出码与字节摘要。"""
