@@ -95,6 +95,7 @@ class BusinessDimensionsTest(unittest.TestCase):
             "echo done", "printf ok", "true", "false", "command echo done",
             "sh -c 'echo done'", "bash -lc 'true'", "sudo sh -c 'false'",
             "env sh -c 'printf ok'", "sh -c \"sh -c 'echo done'\"",
+            "sh -c ':'", "bash -lc ':'", "sudo sh -c ':'",
         ):
             with tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -109,6 +110,13 @@ class BusinessDimensionsTest(unittest.TestCase):
                 )
                 self.assertFalse(loaded["command_executed"])
                 self.assertFalse(marker.exists())
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code, loaded = parsed([event(root, "empty-1", "sh -c ''")], root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "not_a_business_command", "detail": "empty-1"}, loaded["findings"])
+        self.assertFalse(loaded["command_executed"])
+        self.assertEqual(loaded["s2_05"], "NOT_TESTED")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             code, loaded = parsed([event(root, "build-1", "go build ./cmd")], root)
@@ -186,6 +194,47 @@ class BusinessDimensionsTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(loaded["findings"], [])
         self.assertEqual(loaded["event_count"], 2)
+        self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+        self.assertFalse(loaded["counted"])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def pack(prefix):
+                return {role: f"{prefix}-{role}\n" for role in (
+                    "source", "uncertainty", "boundary", "handoff", "evidence", "challenge",
+                    "artifact", "rerun",
+                )}
+
+            code, loaded = parsed([
+                event(root, "pack-1", "python3 tools/pack.py", pack("pack")),
+                event(root, "pack-2", "sh -c 'python3  tools/pack.py'", pack("wrap")),
+            ], root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "same_command", "detail": "pack-2"}, loaded["findings"])
+        self.assertFalse(loaded["command_executed"])
+        self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+        for wrapped in (
+            "bash -lc 'python3 tools/pack.py'",
+            "sudo sh -c 'python3 tools/pack.py'",
+            "sh -c \"sh -c 'python3 tools/pack.py'\"",
+        ):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                code, loaded = parsed([
+                    event(root, "pack-1", "python3 tools/pack.py", pack("pack")),
+                    event(root, "pack-2", wrapped, pack("wrap")),
+                ], root)
+            self.assertEqual(code, 1, wrapped)
+            self.assertIn({"finding": "same_command", "detail": "pack-2"}, loaded["findings"])
+            self.assertFalse(loaded["command_executed"])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code, loaded = parsed([
+                event(root, "pack-1", "sh -c 'python3 tools/pack.py'", pack("pack")),
+                event(root, "pack-2", "bash -lc 'python3 tools/note.py'", pack("note")),
+            ], root)
+        self.assertEqual(code, 0)
+        self.assertEqual(loaded["findings"], [])
         self.assertEqual(loaded["s2_05"], "NOT_TESTED")
         self.assertFalse(loaded["counted"])
 

@@ -7,7 +7,10 @@ a business run. The same words inside a shell ``-c`` script, including
 ``sh -c``, ``bash -lc``, and ``sudo sh -c``, are the same command. The
 script is read as text and is not executed. The same task, artifact, or
 rerun cannot be counted again under another id. The same command text
-under another id is the same task. The same six dimension bytes under
+under another id is the same task. A shell ``-c`` wrapper is peeled off
+before that comparison, so ``sh -c 'python3 tools/pack.py'`` is the same
+command as ``python3 tools/pack.py``. An empty script or a ``:`` command
+is not a business run. The same six dimension bytes under
 another id are the same task.
 This does not see a platform event. s2_05 stays
 NOT_TESTED. Exit 0 is not three real tasks and is not a stage change.
@@ -38,9 +41,11 @@ SCOPE = (
     "executed; a PASS word is not a file; a hash, install, lint, unit test "
     "(including go test, cargo test, make test, pnpm test, mypy, black --check, echo, and true, "
     "including those words inside a shell -c script), "
+    "an empty shell script, or a colon builtin, "
     "refusal, or identity command is not a business run; the same task, "
     "artifact, or rerun is not counted twice; the same command text under "
-    "another id is the same task; the same six dimension bytes under another "
+    "another id is the same task, including when one side is only a shell -c "
+    "wrapper; the same six dimension bytes under another "
     "id are the same task; s2_05 is NOT_TESTED; exit 0 "
     "is not three real tasks and not a stage change"
 )
@@ -70,6 +75,41 @@ def _load_exit():
 
 
 _EXIT = _load_exit()
+
+
+def _dropped_empty_script(words):
+    """True when ``shell -c`` was named and the script word was empty."""
+    index = _EXIT._after_wrappers(words)
+    if index is None or index >= len(words):
+        return False
+    if _EXIT._basename(words[index]) not in _EXIT.SHELLS:
+        return False
+    for word in words[index + 1:]:
+        if word == "-c" or (word.startswith("-") and not word.startswith("--") and "c" in word[1:]):
+            return _EXIT._c_script(words) is None
+    return False
+
+
+def _leaf_commands(command):
+    """Simple commands after shell ``-c`` scripts are peeled off. Nothing is executed."""
+    leaves = []
+    seen = set()
+
+    def walk(text):
+        if text in seen:
+            return
+        seen.add(text)
+        for words in _EXIT._simple_commands(text):
+            script = _EXIT._c_script(words)
+            if isinstance(script, str):
+                walk(script)
+            elif _dropped_empty_script(words):
+                continue
+            elif words:
+                leaves.append(" ".join(words))
+
+    walk(command)
+    return tuple(leaves)
 
 
 def _command_texts(command):
@@ -139,9 +179,14 @@ def assess_business_dimensions(record_raw, root=None):
             command = event["command"]
             if not isinstance(command, str) or not command.strip():
                 raise InputError("invalid command")
-            if any(NON_BUSINESS.search(text) for text in _command_texts(command)):
+            leaves = _leaf_commands(command)
+            if (
+                any(NON_BUSINESS.search(text) for text in _command_texts(command))
+                or not leaves
+                or any(leaf == ":" for leaf in leaves)
+            ):
                 findings.append({"finding": "not_a_business_command", "detail": task_id})
-            command_key = " ".join(command.split())
+            command_key = leaves
             previous_command = seen_commands.get(command_key)
             if previous_command is not None and previous_command != task_id:
                 findings.append({"finding": "same_command", "detail": task_id})
