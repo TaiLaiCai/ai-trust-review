@@ -204,6 +204,21 @@
       ]
     },
     {
+      "id": "final-report",
+      "command": "python3 -m unittest capabilities/loop_closure/tests/test_final_report.py -q",
+      "expected": "the five review fields stay separate; a work-mode stage, a non-business streak, an upgrade claim, or NA exits 1; exit 0 grants no stage",
+      "tests": [
+        "test_separate_fields_do_not_grant_a_stage",
+        "test_work_mode_does_not_fill_evidence_stage",
+        "test_a_config_pass_cannot_count",
+        "test_a_business_boolean_is_not_a_qualified_event",
+        "test_upgrade_and_na_are_not_verdicts",
+        "test_stage_three_is_above_the_ceiling",
+        "test_report_text_is_not_executed",
+        "test_symlink_is_not_followed"
+      ]
+    },
+    {
       "id": "fingerprint",
       "command": "python3 capabilities/loop_closure/detect.py --version",
       "expected": "exit 0 printing v1 plus full sha256 of detect.py, locked by test",

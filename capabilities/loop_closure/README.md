@@ -91,6 +91,14 @@ python3 capabilities/loop_closure/detect.py --version
 
 [测试](tests/test_detect.py) 用虚构字节输入覆盖路线图点名的五种失真：空 steps、缺 verifier、旧 SHA、历史删除、行号误写，另含摘要 closed 不改判定、全 finding 并列、确定性、只读性、输入错误 5 与 `--version` 指纹锁定。
 
+## 最终报告的五个字段
+
+[final_report.py](final_report.py) 读取 `final-report/v1`。`evidence_stage`、`effective_stage`、`conservative_work_mode`、`enforcement`、`decision` 必须分开。保守工作方式写成 `evidence_stage` 时记 `work_mode_is_not_stage`。缺门槛却填写阶段时记 `stage_ahead_of_evidence`。配置、文件或技能层的 PASS 不能 `counts_streak`。业务层写成布尔值也不构成合格事件。`已升级` 和 `NA` 不是最终 verdict。阶段 3 及以上记 `above_ceiling`。退出 0 只表示这五栏没有混用，`stage_granted` 恒为 false，`s1_judgment` 与 `s2_judgment` 恒为 `NOT_TESTED`。
+
+```bash
+python3 capabilities/loop_closure/final_report.py --report report.json
+```
+
 ## 地图与回滚
 
 功能地图见 [feature-map.json](feature-map.json)。回滚：删除 `capabilities/loop_closure/` 目录即可；`capability-tests` 作业自动发现能力目录，目录删除后自动少跑一个套件，不改 CI 工作流。
