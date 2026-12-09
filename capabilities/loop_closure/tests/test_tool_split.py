@@ -1,10 +1,13 @@
-"""S1-04: a skill that says the tool is installed is not a running CLI.
+"""S1-04: PATH lookup is not a running CLI, and a skill sentence is not one either.
 
-Exit 0 does not launch anything and does not write a stage.
+Exit 0 does not launch the file and does not write a stage.
 """
 import importlib.util
 import json
+import os
 from pathlib import Path
+import stat
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,11 +18,10 @@ spec.loader.exec_module(tool)
 
 def record(**over):
     document = {
-        "schema_version": "tool-split/v1",
+        "schema_version": "tool-split/v2",
         "capability": "code-graph",
         "skill_claims_installed": True,
         "cli_name": "codegraph",
-        "cli_probe": "present",
         "claimed_executable": False,
     }
     document.update(over)
@@ -32,39 +34,86 @@ def parsed(raw):
 
 
 class ToolSplitTest(unittest.TestCase):
+    def test_a_caller_probe_is_not_accepted(self):
+        raw = json.dumps({
+            "schema_version": "tool-split/v1",
+            "capability": "code-graph",
+            "skill_claims_installed": True,
+            "cli_name": "codegraph",
+            "cli_probe": "present",
+            "claimed_executable": False,
+        }).encode()
+        code, loaded = parsed(raw)
+        self.assertEqual(code, 5)
+        self.assertEqual(loaded["result"], "INPUT_ERROR")
+        self.assertEqual(loaded["capability_executable"], "NOT_TESTED")
+
     def test_installed_in_the_skill_and_a_missing_cli_is_blocked(self):
-        code, loaded = parsed(record(cli_probe="missing", claimed_executable=True))
+        with tempfile.TemporaryDirectory() as directory:
+            saved = os.environ.get("PATH")
+            os.environ["PATH"] = directory
+            try:
+                code, loaded = parsed(record(claimed_executable=True))
+            finally:
+                if saved is None:
+                    os.environ.pop("PATH", None)
+                else:
+                    os.environ["PATH"] = saved
         self.assertEqual(code, 1)
         self.assertIn({"finding": "cli_missing", "detail": "codegraph"}, loaded["findings"])
         self.assertIn({"finding": "skill_text_is_not_executable", "detail": "code-graph"}, loaded["findings"])
         self.assertIs(loaded["capability_executable"], False)
+        self.assertEqual(loaded["observed_on_path"], False)
         self.assertNotIn("evidence_stage", loaded)
         self.assertNotIn("effective_stage", loaded)
 
-    def test_a_present_binary_does_not_make_the_capability_executable(self):
-        code, loaded = parsed(record(cli_probe="present", claimed_executable=True))
+    def test_a_file_on_path_is_not_executed_and_is_not_the_capability(self):
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / "marker"
+            program = Path(directory) / "codegraph"
+            program.write_text(f"#!/bin/sh\ntouch {marker}\n", encoding="utf-8")
+            program.chmod(program.stat().st_mode | stat.S_IEXEC)
+            saved = os.environ.get("PATH")
+            os.environ["PATH"] = directory
+            try:
+                code, loaded = parsed(record(claimed_executable=True))
+            finally:
+                if saved is None:
+                    os.environ.pop("PATH", None)
+                else:
+                    os.environ["PATH"] = saved
         self.assertEqual(code, 1)
         self.assertEqual(loaded["findings"], [
             {"finding": "skill_text_is_not_executable", "detail": "code-graph"},
         ])
+        self.assertEqual(loaded["observed_on_path"], True)
         self.assertIs(loaded["capability_executable"], False)
-        self.assertNotIn("evidence_stage", loaded)
+        self.assertFalse(marker.exists())
 
-    def test_unprobed_cli_stays_not_tested(self):
-        code, loaded = parsed(record(cli_probe="not_run", skill_claims_installed=False))
-        self.assertEqual(code, 1)
-        self.assertIn({"finding": "cli_not_run", "detail": "codegraph"}, loaded["findings"])
-        self.assertIs(loaded["capability_executable"], False)
-        self.assertEqual(loaded["result"], "REGRESSION")
-
-    def test_present_cli_without_an_executable_claim_is_still_not_a_stage(self):
-        code, loaded = parsed(record())
+    def test_a_path_segment_that_is_present_does_not_grant_a_stage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / "codegraph"
+            program.write_bytes(b"")
+            program.chmod(0o755)
+            saved = os.environ.get("PATH")
+            os.environ["PATH"] = directory
+            try:
+                code, loaded = parsed(record())
+            finally:
+                if saved is None:
+                    os.environ.pop("PATH", None)
+                else:
+                    os.environ["PATH"] = saved
         self.assertEqual(code, 0)
         self.assertEqual(loaded["findings"], [])
+        self.assertEqual(loaded["observed_on_path"], True)
         self.assertEqual(loaded["capability_executable"], "NOT_TESTED")
         self.assertNotIn("evidence_stage", loaded)
-        self.assertNotIn("effective_stage", loaded)
 
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_a_shell_fragment_is_not_looked_up_as_a_command(self):
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / "marker"
+            code, loaded = parsed(record(cli_name=f"$(touch {marker})"))
+        self.assertEqual(code, 5)
+        self.assertEqual(loaded["result"], "INPUT_ERROR")
+        self.assertFalse(marker.exists())

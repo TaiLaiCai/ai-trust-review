@@ -175,12 +175,13 @@
     {
       "id": "tool-split",
       "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
-      "expected": "tool-split/v1: a missing or unrun CLI is exit 1; claiming the capability is executable is exit 1; exit 0 does not launch a CLI and is not a stage change",
+      "expected": "tool-split/v2: PATH lookup, not a caller probe; a missing CLI or an executable claim is exit 1; a file on PATH is not executed and capability_executable stays NOT_TESTED",
       "tests": [
+        "test_a_caller_probe_is_not_accepted",
         "test_installed_in_the_skill_and_a_missing_cli_is_blocked",
-        "test_a_present_binary_does_not_make_the_capability_executable",
-        "test_unprobed_cli_stays_not_tested",
-        "test_present_cli_without_an_executable_claim_is_still_not_a_stage"
+        "test_a_file_on_path_is_not_executed_and_is_not_the_capability",
+        "test_a_path_segment_that_is_present_does_not_grant_a_stage",
+        "test_a_shell_fragment_is_not_looked_up_as_a_command"
       ]
     },
     {
