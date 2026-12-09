@@ -117,6 +117,12 @@ python3 capabilities/isolation_probe/probe.py readback \
 
 `readback` 的 `effective_whitelist` 与门禁用同一条过期判定：**已过期 sender 不计入有效白名单**（`--now` 可回放判定时刻，缺省为当前时间）。
 
+[allowlist.py](allowlist.py) 对照基线策略和候选策略。新增工具、提高 `max_stage`、去掉保留工具、新增 sender、新增会授权工具的阶段，或把已有到期时间改成更晚或 null，都记为放宽，退出 1。收窄不记。`enforcement` 为 `text_only`，`h2_hard_limit` 为 false。这次比较不应用策略，也不写阶段。
+
+```bash
+python3 capabilities/isolation_probe/allowlist.py --baseline capabilities/isolation_probe/fixtures/policy.example.json --candidate capabilities/isolation_probe/fixtures/policy.example.json
+```
+
 ## 退出码
 
 | 码 | 含义 |
