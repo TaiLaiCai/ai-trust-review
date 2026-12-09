@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,6 +15,14 @@ m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 
 ALIASES = {"生产方": ["producer", "Producer"], "验收方": ["reviewer"]}
+
+
+def commit_in_checkout():
+    proc = subprocess.run(
+        ["git", "-C", str(REPO), "rev-parse", "--verify", "HEAD"],
+        check=True, capture_output=True, text=True,
+    )
+    return proc.stdout.strip()
 
 
 def encode(value):
@@ -197,7 +206,7 @@ class CapabilityMapTests(unittest.TestCase):
             "independent_verification": {
                 "status": "REPRODUCED",
                 "verifier": "验收方",
-                "head_sha": "1526ea1bc733612dba4f814ecb220ea2330e0646",
+                "head_sha": commit_in_checkout(),
             },
         }
         raw = encode(document)

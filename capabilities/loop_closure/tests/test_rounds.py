@@ -5,6 +5,7 @@ Exit 0 does not mean the challenges ran and does not write a stage.
 import importlib.util
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 
@@ -14,7 +15,10 @@ spec = importlib.util.spec_from_file_location("rounds", ROOT / "rounds.py")
 rounds = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rounds)
 
-HEAD = "1526ea1bc733612dba4f814ecb220ea2330e0646"
+HEAD = subprocess.run(
+    ["git", "-C", str(REPO), "rev-parse", "--verify", "HEAD"],
+    check=True, capture_output=True, text=True,
+).stdout.strip()
 
 
 def encode(value):

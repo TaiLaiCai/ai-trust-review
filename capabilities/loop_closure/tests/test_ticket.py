@@ -6,6 +6,7 @@ reports executed_red_green as NOT_TESTED and does not write a stage.
 import importlib.util
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 
@@ -18,7 +19,10 @@ spec.loader.exec_module(ticket)
 REG = "capabilities/loop_closure/tests/test_ticket.py::test_open_ticket_is_not_a_stage_change"
 RED = {"exit_code": 1, "output_sha256": "a" * 64}
 GREEN = {"exit_code": 0, "output_sha256": "b" * 64}
-HEAD = "1526ea1bc733612dba4f814ecb220ea2330e0646"
+HEAD = subprocess.run(
+    ["git", "-C", str(REPO), "rev-parse", "--verify", "HEAD"],
+    check=True, capture_output=True, text=True,
+).stdout.strip()
 
 
 def encode(value):

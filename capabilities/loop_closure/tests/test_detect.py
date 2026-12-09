@@ -195,7 +195,10 @@ class DetectTests(unittest.TestCase):
     def test_a_matching_sha_that_is_not_a_commit_is_not_the_head(self):
         code, raw = run(report([step()]))
         self.assertIn("head_not_in_repo", findings((code, raw)))
-        real = "1526ea1bc733612dba4f814ecb220ea2330e0646"
+        real = subprocess.run(
+            ["git", "-C", str(ROOT.parents[1]), "rev-parse", "--verify", "HEAD"],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
         excerpt = "# 单 Bot 阶段 2 先导审查进度（2026-11-02）"
         cited = step(
             path="docs/reviews/2026-11-02-worker-stage2-pilot.md",
