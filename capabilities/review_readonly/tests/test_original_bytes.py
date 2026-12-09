@@ -33,6 +33,19 @@ class OriginalBytesTests(unittest.TestCase):
         self.assertNotIn("evidence_stage", report)
         self.assertNotIn("effective_stage", report)
 
+    def test_blank_files_are_not_a_delivery(self):
+        for raw in (b"", b" \n\t"):
+            self.source.write_bytes(raw)
+            copy = self.root / "copy.txt"
+            copy.write_bytes(raw)
+            code, report = original.assess(self.source, copy)
+            self.assertEqual(code, 1, raw)
+            self.assertEqual(report["finding"], "blank_bytes")
+            self.assertTrue(report["same_bytes"])
+            self.assertEqual(report["independent_readback"], "NOT_TESTED")
+            self.assertFalse(report["files_modified"])
+            self.assertNotIn("evidence_stage", report)
+
     def test_cat_n_prefixes_are_line_numbers_written_back(self):
         numbered = self.root / "numbered.txt"
         numbered.write_bytes(b"     1\talpha\n     2\tbeta\n")

@@ -29,7 +29,7 @@ python3 capabilities/evidence_package/bind.py --repo . --commit <40hex> --ci-hea
 
 ## 编码传输
 
-[encoded_transfer.py](encoded_transfer.py) 读取 `encoded-transfer/v1`：base64 载荷、声明的字节数和声明的 SHA256。训练者对解码后的字节重算长度和 SHA256，不采用载荷里印出的摘要。解码字节与原文件相同且声明与重算一致则退出 0。声明与重算不一致记 `declared_digest_mismatch`。非空白片段相同但字节不同记 `chat_reflow`，不能按聊天排版拼回原日志。截断或非法 base64 记 `truncated_or_invalid_encoding`。载荷是数据，不执行。`independent_readback` 与 `s2_06` 恒为 `NOT_TESTED`。
+[encoded_transfer.py](encoded_transfer.py) 读取 `encoded-transfer/v1`：base64 载荷、声明的字节数和声明的 SHA256。训练者对解码后的字节重算长度和 SHA256，不采用载荷里印出的摘要。解码字节与原文件相同、声明与重算一致、且两边都不是空或纯空白，才退出 0。空或纯空白记 `blank_transfer`。声明与重算不一致记 `declared_digest_mismatch`。非空白片段相同但字节不同记 `chat_reflow`，不能按聊天排版拼回原日志。截断或非法 base64 记 `truncated_or_invalid_encoding`。载荷是数据，不执行。`independent_readback` 与 `s2_06` 恒为 `NOT_TESTED`。
 
 ```bash
 python3 capabilities/evidence_package/encoded_transfer.py --original FILE --transfer transfer.json

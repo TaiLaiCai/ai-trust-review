@@ -8,8 +8,9 @@ reflow, not the original log. An undecodable payload is a truncated or
 invalid transfer. The payload is data: it is not executed, and neither file
 is modified. This process is not an independent reader.
 
-Exit codes: 0 decoded bytes and the declared count and digest match the
-original; 1 they do not; 5 a path or the transfer shape cannot be read.
+Exit codes: 0 decoded bytes and the declared count and digest match a
+non-empty original; 1 they do not, or both sides are empty or whitespace;
+5 a path or the transfer shape cannot be read.
 """
 import argparse
 import base64
@@ -121,6 +122,8 @@ def assess(original_path, transfer_path):
         finding = "chat_reflow" if same_tokens and TOKEN.findall(original) else "bytes_differ"
     elif not declared_ok:
         finding = "declared_digest_mismatch"
+    elif not decoded.strip():
+        finding = "blank_transfer"
     else:
         finding = None
     return (0 if finding is None else 1), _report(same, len(decoded), recomputed, declared_ok, finding)

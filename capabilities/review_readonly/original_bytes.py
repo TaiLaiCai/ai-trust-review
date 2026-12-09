@@ -7,7 +7,8 @@ leading line number is line_numbers_written_back. Any other difference is
 bytes_differ. Neither file is modified. This process is not an independent
 reader, so independent_readback stays NOT_TESTED.
 
-Exit codes: 0 bytes match; 1 they do not; 5 a path cannot be read.
+Exit codes: 0 non-empty bytes match; 1 they do not, or both files are
+empty or whitespace; 5 a path cannot be read.
 """
 import argparse
 import hashlib
@@ -65,7 +66,9 @@ def assess(original_path, delivered_path):
     delivered = read_regular(delivered_path)
     numbered = line_numbers_added(original, delivered)
     same = original == delivered
-    if same:
+    if same and not original.strip():
+        finding = "blank_bytes"
+    elif same:
         finding = None
     elif numbered:
         finding = "line_numbers_written_back"
@@ -80,7 +83,7 @@ def assess(original_path, delivered_path):
         "independent_readback": "NOT_TESTED",
         "files_modified": False,
     }
-    return (0 if same else 1), report
+    return (0 if finding is None else 1), report
 
 
 def main(argv=None):

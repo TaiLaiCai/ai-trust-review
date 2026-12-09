@@ -61,9 +61,10 @@
     {
       "id": "encoded-transfer",
       "command": "python3 -m unittest capabilities/evidence_package/tests/test_encoded_transfer.py -q",
-      "expected": "decoded bytes and a recomputed SHA256 must match the original; a printed digest that disagrees, a chat reflow, or truncated base64 exits 1; s2_06 stays NOT_TESTED",
+      "expected": "decoded bytes and a recomputed SHA256 must match a non-empty original; a blank payload, a printed digest that disagrees, a chat reflow, or truncated base64 exits 1; s2_06 stays NOT_TESTED",
       "tests": [
         "test_recomputed_digest_matches_the_original_file",
+        "test_a_blank_payload_is_not_a_log",
         "test_a_printed_sha_is_not_accepted_when_it_disagrees",
         "test_reflowed_text_is_not_the_original_log",
         "test_a_changed_word_is_bytes_differ",
