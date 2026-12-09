@@ -14,6 +14,8 @@ import sys
 
 STAGE_CEILING = 2
 REQUIRED_DISTINCT_TASKS = 3
+PER_BOT_INFLIGHT = 1
+TEAM_INFLIGHT = 2
 VERDICTS = ("PASS", "FAIL", "NOT_TESTED", "BLOCKED", "CONFLICT")
 CHECKS = ("sources", "uncertainty", "boundary", "handoff", "evidence", "challenge")
 VERSION_KEYS = ("model", "skill", "policy", "standard")
@@ -239,7 +241,7 @@ def fold(cfg, events):
                  "frozen": False, "freeze_reasons": [], "counted_task_ids": [],
                  "counted_artifact_sha256": [], "counted_rerun_refs": [],
                  "map_count_paused": False, "stale": False, "last_counted_ts": None,
-                 "criteria_by_task": {}}
+                 "criteria_by_task": {}, "inflight_task_ids": []}
              for k, u in cfg["units"].items()}
     consumed_events, consumed_messages, decisions = set(), set(), []
     for ev in events:
@@ -266,8 +268,11 @@ def fold(cfg, events):
         if _criteria_changed(st, ev, record):
             continue
         if ev["status"] == "HOLD":
-            record("NOOP_HOLD", "pending workflow state; no add, no subtract")
+            _hold(units, st, ev, record)
             continue
+        inflight = st["inflight_task_ids"]
+        if ev["task_id"] in inflight:
+            inflight.remove(ev["task_id"])
         messages = {ev["producer_message_id"], ev["verification_message_id"]}
         if messages & consumed_messages:
             record("NOOP_REPLAY", "message already consumed")
@@ -275,6 +280,24 @@ def fold(cfg, events):
         consumed_messages |= messages
         _apply_result(cfg, cfg["units"][key], st, ev, record)
     return units, consumed_events, consumed_messages, decisions
+
+
+def _hold(units, st, ev, record):
+    """One open task per bot, two across the team. Stage 1 work shape."""
+    task = ev["task_id"]
+    open_ids = st["inflight_task_ids"]
+    if task in open_ids:
+        record("NOOP_HOLD", "task already in flight; no add, no subtract")
+        return
+    team = sum(len(unit["inflight_task_ids"]) for unit in units.values())
+    if len(open_ids) >= PER_BOT_INFLIGHT:
+        record("INFLIGHT_EXCEEDED", "this bot already has its one in-flight task")
+        return
+    if team >= TEAM_INFLIGHT:
+        record("INFLIGHT_EXCEEDED", "the team already has two in-flight tasks")
+        return
+    open_ids.append(task)
+    record("NOOP_HOLD", "pending workflow state; no add, no subtract")
 
 
 def _criteria_changed(st, ev, record):
@@ -455,6 +478,7 @@ def replay(config_raw, log_raw):
             "stale": st["stale"],
             "last_counted_ts": st["last_counted_ts"],
             "criteria_by_task": st["criteria_by_task"],
+            "inflight_task_ids": st["inflight_task_ids"],
             "counted_task_ids": st["counted_task_ids"],
             "counted_artifact_sha256": st["counted_artifact_sha256"],
             "counted_rerun_refs": st["counted_rerun_refs"],

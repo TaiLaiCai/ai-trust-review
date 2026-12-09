@@ -237,6 +237,38 @@ class StreakRules(unittest.TestCase):
         self.assertEqual(effects, ["COUNTED", "RESET", "COUNTED"])
         self.assertEqual(u["window"], [{"task_id": "t2", "real_business_run": False}])
 
+    def _hold(self, log, task, **over):
+        log.result(task, status="HOLD", outer_verdict=None, receipt_verdict=None, **over)
+
+    def test_one_bot_cannot_hold_two_tasks(self):
+        log = Log()
+        self._hold(log, "t1")
+        self._hold(log, "t2")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["NOOP_HOLD", "INFLIGHT_EXCEEDED"])
+        self.assertEqual(u["inflight_task_ids"], ["t1"])
+        self.assertEqual(u["streak"], 0)
+        self.assertIsNone(u["effective_stage"])
+
+    def test_team_inflight_stops_at_two(self):
+        cfg = copy.deepcopy(CONFIG)
+        cfg["identities"]["bot.third"] = []
+        for bot in ("bot.other", "bot.third"):
+            cfg["units"].append({"bot_id": bot, "capability_scope": "status-summary",
+                                 "versions": dict(V1), "producer": bot,
+                                 "allowed_verifiers": ["bot.trainer"]})
+        log = Log()
+        self._hold(log, "t1")
+        self._hold(log, "t2", bot_id="bot.other", producer="bot.other")
+        self._hold(log, "t3", bot_id="bot.third", producer="bot.third")
+        state = state_of(log, json.dumps(cfg, ensure_ascii=False).encode())
+        effects = [item["effect"] for item in state["decisions"]]
+        self.assertEqual(effects, ["NOOP_HOLD", "NOOP_HOLD", "INFLIGHT_EXCEEDED"])
+        self.assertEqual(state["units"]["bot.worker::status-summary"]["inflight_task_ids"], ["t1"])
+        self.assertEqual(state["units"]["bot.other::status-summary"]["inflight_task_ids"], ["t2"])
+        self.assertEqual(state["units"]["bot.third::status-summary"]["inflight_task_ids"], [])
+        self.assertIsNone(state["units"]["bot.worker::status-summary"]["effective_stage"])
+
     def test_hold_neither_adds_nor_subtracts_and_keeps_message_available(self):
         log = Log()
         log.result("t1")

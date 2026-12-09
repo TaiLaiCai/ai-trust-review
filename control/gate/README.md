@@ -20,6 +20,7 @@ Issue #2 中 C2（门控规则）与 C5（审计重放）的最小纯函数实�
 |---|---|---|
 | event_id 已消费 | NOOP_REPLAY | 不变 |
 | 单元未登记 | REJECTED | 不变 |
+| HOLD，且该 Bot 已有在途单，或全团队已有两单 | INFLIGHT_EXCEEDED | 不变 |
 | HOLD | NOOP_HOLD（不消费消息 ID） | 不变 |
 | producer/verification 消息已消费 | NOOP_REPLAY | 不变 |
 | 版本与单元当前版本不符 | REJECTED | 不变 |
