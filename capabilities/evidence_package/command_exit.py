@@ -9,7 +9,9 @@ substitution. So is ``sh -c 'false | tee out'`` and the same script under
 ``bash``, ``dash``, ``env``, or ``busybox sh``. ``sudo tee``, ``xargs tee``,
 ``nice tee``, ``stdbuf -oL tee``, and ``nohup tee`` are the same substitution.
 ``env echo tee`` and ``sudo echo tee`` are not. Text inside quotes is not a
-pipe, including a quoted ``| tee`` inside the ``-c`` script. This tool does
+pipe, including a quoted ``| tee`` inside the ``-c`` script. A base64, hex,
+percent-encoded, or HTML form of the whole command or of a ``-c`` script is
+read as text and is not executed. This tool does
 not execute the command and does not adopt the recorded code as the task
 exit. business_pass stays NOT_TESTED.
 
@@ -17,7 +19,11 @@ Exit codes: 0 the command text is not a tee pipeline; 1 it is; 5 the record
 cannot be read.
 """
 import argparse
+import base64
+import html
 import json
+import re
+import urllib.parse
 import os
 from pathlib import Path
 import stat
@@ -327,8 +333,59 @@ def _simple_commands(command):
     yield _simple_words(command, start)
 
 
-def tee_pipeline(command):
+def _utf8(raw):
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return None
+    if not text.strip():
+        return None
+    if any(not (ch.isprintable() or ch in "\n\t\r") for ch in text):
+        return None
+    return text
+
+
+def _whole_decoded(text):
+    """Encodings of the whole command. The text is not executed."""
+    found = []
+
+    def add(value):
+        if isinstance(value, str) and value and value != text and value not in found:
+            found.append(value)
+
+    add(html.unescape(text))
+    add(urllib.parse.unquote(urllib.parse.unquote(text)))
+    stripped = text.strip()
+    compact = "".join(stripped.split())
+    if (
+        re.fullmatch(r"[A-Za-z0-9+/=\s]+", stripped)
+        and re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", compact)
+        and len(compact) >= 8
+        and len(compact) % 4 == 0
+    ):
+        try:
+            add(_utf8(base64.b64decode(compact, validate=True)))
+        except (ValueError, TypeError):
+            pass
+    if (
+        re.fullmatch(r"[0-9a-fA-F\s]+", stripped)
+        and len(compact) >= 8
+        and len(compact) % 2 == 0
+    ):
+        try:
+            add(_utf8(bytes.fromhex(compact)))
+        except ValueError:
+            pass
+    return found
+
+
+def tee_pipeline(command, _seen=None):
     """True when an unquoted pipe's next command runs tee, including a path."""
+    if _seen is None:
+        _seen = set()
+    if command in _seen:
+        return False
+    _seen.add(command)
     i = 0
     n = len(command)
     quote = None
@@ -360,7 +417,10 @@ def tee_pipeline(command):
         i += 1
     for words in _simple_commands(command):
         script = _c_script(words)
-        if script is not None and tee_pipeline(script):
+        if script is not None and tee_pipeline(script, _seen):
+            return True
+    for decoded in _whole_decoded(command):
+        if tee_pipeline(decoded, _seen):
             return True
     return False
 

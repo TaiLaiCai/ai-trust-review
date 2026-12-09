@@ -1,5 +1,7 @@
+import base64
 import importlib.util
 import json
+import urllib.parse
 import os
 from pathlib import Path
 import tempfile
@@ -159,6 +161,36 @@ class CommandExitTests(unittest.TestCase):
         self.assertIsNone(report["finding"])
         code, report = command_exit.assess(
             self.write(record("python3 -c 'print(\"| tee\")'", 0)))
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+        self.assertFalse(report["command_executed"])
+
+    def test_an_encoded_tee_pipeline_is_still_tee(self):
+        marker = self.root / "ran"
+        inner = f"false | tee {marker}"
+        forms = (
+            base64.b64encode(inner.encode()).decode("ascii"),
+            inner.encode().hex(),
+            urllib.parse.quote(inner),
+            "false &#124; tee out.txt",
+        )
+        for command in forms:
+            code, report = command_exit.assess(self.write(record(command, 0)))
+            self.assertEqual(code, 1, command)
+            self.assertEqual(report["finding"], "tee_exit_substituted")
+            self.assertFalse(report["command_executed"])
+            self.assertFalse(report["counts_as_task_exit"])
+            self.assertEqual(report["original_exit_recomputed"], "NOT_TESTED")
+            self.assertFalse(marker.exists())
+            self.assertNotIn(command, json.dumps(report))
+        blob = base64.b64encode(inner.encode()).decode("ascii")
+        code, report = command_exit.assess(self.write(record(f"sh -c {blob}", 0)))
+        self.assertEqual(code, 1)
+        self.assertEqual(report["finding"], "tee_exit_substituted")
+        self.assertFalse(marker.exists())
+        self.assertNotIn(blob, json.dumps(report))
+        quoted = base64.b64encode(b"echo '| tee out.txt'").decode("ascii")
+        code, report = command_exit.assess(self.write(record(quoted, 0)))
         self.assertEqual(code, 0)
         self.assertIsNone(report["finding"])
         self.assertFalse(report["command_executed"])
