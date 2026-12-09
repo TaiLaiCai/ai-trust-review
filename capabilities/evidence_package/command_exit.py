@@ -5,9 +5,11 @@ A pipeline into tee returns tee's status unless the shell really had
 pipefail. The record's pipefail field is a claim, so it cannot clear the
 substitution. A path such as ``| /usr/bin/tee``, ``|& tee``, and a leading
 ``command``, ``env``, or ``busybox`` in front of tee are the same
-substitution. ``env echo tee`` is not. Text inside quotes is not a pipe. This
-tool does not execute the command and does not adopt the recorded code as
-the task exit. business_pass stays NOT_TESTED.
+substitution. So is ``sh -c 'false | tee out'`` and the same script under
+``bash``, ``dash``, ``env``, or ``busybox sh``. ``env echo tee`` is not.
+Text inside quotes is not a pipe, including a quoted ``| tee`` inside the
+``-c`` script. This tool does not execute the command and does not adopt
+the recorded code as the task exit. business_pass stays NOT_TESTED.
 
 Exit codes: 0 the command text is not a tee pipeline; 1 it is; 5 the record
 cannot be read.
@@ -118,6 +120,9 @@ def _assignment(word):
     return bool(sep) and bool(name) and name.replace("_", "a").isalnum() and not name[0].isdigit()
 
 
+SHELLS = {"sh", "bash", "dash", "ash", "ksh", "zsh"}
+
+
 def _command_is_tee(words):
     """The simple command runs tee, including command/env/busybox in front."""
     index = 0
@@ -183,6 +188,99 @@ def _simple_words(text, start):
     return words
 
 
+def _after_wrappers(words):
+    """Index of the program after assignments, command, env, and busybox."""
+    index = 0
+    while index < len(words) and _assignment(words[index]):
+        index += 1
+    while index < len(words):
+        base = _basename(words[index])
+        if base == "command":
+            index += 1
+            while index < len(words) and words[index].startswith("-"):
+                index += 1
+            continue
+        if base == "env":
+            index += 1
+            while index < len(words):
+                word = words[index]
+                if _assignment(word) or word in {"-i", "-0", "-v"}:
+                    index += 1
+                    continue
+                if word in {"-u", "-C", "-S"}:
+                    index += 2
+                    continue
+                if word.startswith("-"):
+                    return None
+                break
+            continue
+        if base == "busybox":
+            index += 1
+            continue
+        return index
+    return None
+
+
+def _c_script(words):
+    """The inline script when this simple command is ``shell -c script``."""
+    index = _after_wrappers(words)
+    if index is None or index >= len(words) or _basename(words[index]) not in SHELLS:
+        return None
+    index += 1
+    while index < len(words):
+        word = words[index]
+        if word == "--" or word.startswith("--"):
+            return None
+        if word.startswith("-") and word != "-":
+            mark = word.rfind("c")
+            if mark > 0 and (mark == 1 or word[1:mark].isalpha()):
+                rest = word[mark + 1:]
+                if rest:
+                    return rest
+                return words[index + 1] if index + 1 < len(words) else None
+            if word[1:].isalpha():
+                index += 1
+                continue
+        return None
+    return None
+
+
+def _simple_commands(command):
+    """Word lists split on unquoted operators. Quoted text stays one word."""
+    i = 0
+    n = len(command)
+    quote = None
+    start = 0
+    while i < n:
+        ch = command[i]
+        if quote:
+            if ch == quote:
+                quote = None
+            elif ch == "\\" and quote == '"' and i + 1 < n:
+                i += 1
+            i += 1
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            i += 1
+            continue
+        if ch == "\\":
+            i += 2
+            continue
+        if ch in "|;<&\n":
+            yield _simple_words(command, start)
+            if ch == "|" and i + 1 < n and command[i + 1] in "|&":
+                i += 2
+            elif ch == "&" and i + 1 < n and command[i + 1] == "&":
+                i += 2
+            else:
+                i += 1
+            start = i
+            continue
+        i += 1
+    yield _simple_words(command, start)
+
+
 def tee_pipeline(command):
     """True when an unquoted pipe's next command runs tee, including a path."""
     i = 0
@@ -214,6 +312,10 @@ def tee_pipeline(command):
             if _command_is_tee(_simple_words(command, j)):
                 return True
         i += 1
+    for words in _simple_commands(command):
+        script = _c_script(words)
+        if script is not None and tee_pipeline(script):
+            return True
     return False
 
 

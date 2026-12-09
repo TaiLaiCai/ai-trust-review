@@ -122,6 +122,36 @@ class CommandExitTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIsNone(report["finding"])
 
+    def test_a_shell_c_script_that_pipes_to_tee_is_still_tee(self):
+        marker = self.root / "ran"
+        commands = (
+            f"sh -c 'touch {marker} | tee out.txt'",
+            f'bash -c "touch {marker} | tee out.txt"',
+            f"bash -lc 'touch {marker} | /usr/bin/tee out.txt'",
+            f"dash -c 'touch {marker} | command tee out.txt'",
+            f"env sh -c 'touch {marker} | tee out.txt'",
+            f"busybox sh -c 'touch {marker} | tee out.txt'",
+            f"command -p bash -c 'touch {marker} | tee out.txt'",
+        )
+        for command in commands:
+            code, report = command_exit.assess(self.write(record(command, 0)))
+            self.assertEqual(code, 1, command)
+            self.assertEqual(report["finding"], "tee_exit_substituted")
+            self.assertFalse(report["counts_as_task_exit"])
+            self.assertFalse(report["command_executed"])
+            self.assertEqual(report["original_exit_recomputed"], "NOT_TESTED")
+            self.assertEqual(report["business_pass"], "NOT_TESTED")
+            self.assertFalse(marker.exists())
+        code, report = command_exit.assess(
+            self.write(record("sh -c 'echo \"| tee out.txt\"'", 0)))
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+        code, report = command_exit.assess(
+            self.write(record("python3 -c 'print(\"| tee\")'", 0)))
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+        self.assertFalse(report["command_executed"])
+
     def test_symlink_is_not_followed(self):
         outside = self.root / "outside.json"
         outside.write_text(json.dumps(record("true", 0)), encoding="utf-8")
