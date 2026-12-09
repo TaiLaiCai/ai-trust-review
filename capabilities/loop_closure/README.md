@@ -43,6 +43,8 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 
 登记列固定为 `id`、`closed`、`fix_kind`、`test_registration`、`old_impl_sha256`、`new_impl_sha256`、`registered_by`、`closed_at`，顺序也必须一致。HTML 注释、`display:none` / `hidden`、或只剩 Cf 的表头/单元格记 `hidden_table_column`，不能靠剥标签后当成这一列已经存在。缺列或乱序记 `registry_columns_mismatch`。
 
+`old_impl_sha256` 与 `new_impl_sha256` 必须是 `相对路径<空格>64位sha256`，并且等于该普通文件的字节摘要。只有一串十六进制记 `impl_bytes_not_observed`。文件不在记 `impl_file_absent`，摘要不符记 `impl_sha_mismatch`。两份读到的摘要相同仍记 `impl_sha_not_distinct`。文件不执行。
+
 测试登记为空、只有 Cf，或 `::` 右侧为空 → `empty_test_name`。文件里没有对应的函数定义，或文件不在 → `missing_test_name`。注释或字符串里的 `def` 不算。`fix_kind=soft` 保持 soft，不改写成 hard。`old_impl_red_green` 恒为 `NOT_TESTED`：本函数不跑旧实现，也不把退出 0 写成红绿已核对。
 
 时间只接受 `YYYY-MM-DDTHH:MM[:SS]±HH:MM`。`Z` 结尾退出 5。退出码同样是 0 / 1 / 5，退出 0 不是闭环闭合。

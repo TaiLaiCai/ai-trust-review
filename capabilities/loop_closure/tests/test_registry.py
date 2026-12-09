@@ -1,3 +1,4 @@
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -43,8 +44,17 @@ def table(headers, rows):
     return "\n".join([line(headers), sep, *[line(row) for row in rows]]) + "\n"
 
 
-def valid_row(test=REG, ts=TS, eid="C-1"):
-    return [eid, "true", "hard", test, OLD, NEW, "apo", ts]
+def impl_ref(relative):
+    digest = hashlib.sha256((REPO / relative).read_bytes()).hexdigest()
+    return f"{relative} {digest}"
+
+
+OLD_FILE = "capabilities/loop_closure/registry.py"
+NEW_FILE = "capabilities/loop_closure/ticket.py"
+
+
+def valid_row(test=REG, ts=TS, eid="C-1", old=None, new=None):
+    return [eid, "true", "hard", test, OLD if old is None else old, NEW if new is None else new, "apo", ts]
 
 
 def parsed(result):
@@ -94,17 +104,37 @@ class IndexTests(unittest.TestCase):
         self.assertIn("missing_test_name", findings((code, raw)))
 
     def test_index_clear_keeps_red_green_not_tested(self):
-        code, raw = r.assess_index(index([entry()]), REPO)
+        code, raw = r.assess_index(index([entry(old=impl_ref(OLD_FILE), new=impl_ref(NEW_FILE))]), REPO)
         body = json.loads(raw)
         self.assertEqual(code, 0)
         self.assertEqual(body["result"], "NO_REGRESSION")
         self.assertNotIn("CLOSED", body["result"])
         self.assertEqual(body["old_impl_red_green"], "NOT_TESTED")
         self.assertEqual(body["entries"], [{"id": "C-1", "closed": True, "fix_kind": "hard"}])
+        self.assertEqual([item["role"] for item in body["implementations"]], ["old_impl_sha256", "new_impl_sha256"])
         self.assertIn("NOT_TESTED", body["scope"])
 
+    def test_a_bare_impl_digest_is_not_the_file(self):
+        code, raw = r.assess_index(index([entry()]), REPO)
+        self.assertEqual(code, 1)
+        self.assertEqual(findings((code, raw)).count("impl_bytes_not_observed"), 2)
+        self.assertEqual(parsed((code, raw))["old_impl_red_green"], "NOT_TESTED")
+        self.assertNotEqual(parsed((code, raw))["result"], "NO_REGRESSION")
+
+    def test_impl_file_must_match_the_recorded_digest(self):
+        wrong = f"{OLD_FILE} {'c' * 64}"
+        missing = f"capabilities/loop_closure/missing-impl.py {'d' * 64}"
+        code, raw = r.assess_index(index([entry(old=wrong, new=impl_ref(NEW_FILE))]), REPO)
+        self.assertIn("impl_sha_mismatch", findings((code, raw)))
+        code, raw = r.assess_index(index([entry(old=missing, new=impl_ref(NEW_FILE))]), REPO)
+        self.assertIn("impl_file_absent", findings((code, raw)))
+        self.assertEqual(parsed((code, raw))["old_impl_red_green"], "NOT_TESTED")
+
     def test_soft_fix_is_not_rewritten_to_hard(self):
-        code, raw = r.assess_index(index([entry(fix="soft", closed=True)]), REPO)
+        code, raw = r.assess_index(
+            index([entry(fix="soft", closed=True, old=impl_ref(OLD_FILE), new=impl_ref(NEW_FILE))]),
+            REPO,
+        )
         body = json.loads(raw)
         self.assertEqual(code, 0)
         self.assertEqual(body["entries"][0]["fix_kind"], "soft")
@@ -146,7 +176,10 @@ class IndexTests(unittest.TestCase):
 
 class TableTests(unittest.TestCase):
     def test_exact_columns_pass(self):
-        code, raw = r.assess_registry_table(table(COLUMNS, [valid_row()]), REPO)
+        code, raw = r.assess_registry_table(
+            table(COLUMNS, [valid_row(old=impl_ref(OLD_FILE), new=impl_ref(NEW_FILE))]),
+            REPO,
+        )
         body = json.loads(raw)
         self.assertEqual(code, 0)
         self.assertEqual(body["result"], "NO_REGRESSION")
@@ -217,8 +250,12 @@ class TableTests(unittest.TestCase):
     def test_fullwidth_header_still_matches_column(self):
         headers = list(COLUMNS)
         headers[3] = "\uff54est_registration"
-        code, raw = r.assess_registry_table(table(headers, [valid_row()]), REPO)
+        code, raw = r.assess_registry_table(
+            table(headers, [valid_row(old=impl_ref(OLD_FILE), new=impl_ref(NEW_FILE))]),
+            REPO,
+        )
         self.assertEqual((code, parsed((code, raw))["result"]), (0, "NO_REGRESSION"))
+        self.assertEqual(parsed((code, raw))["implementations"][0]["role"], "old_impl_sha256")
 
     def test_bad_table_is_input_error_not_regression(self):
         self.assertEqual(r.assess_registry_table("", REPO)[0], 5)

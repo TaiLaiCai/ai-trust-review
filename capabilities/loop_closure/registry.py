@@ -5,6 +5,8 @@ bytes are not that file. The file is not executed. Exit 0 means this call
 found no column or test-name finding. It does not mean a correction was red
 then green, and it does not mean a loop is closed.
 
+old_impl_sha256 and new_impl_sha256 are a relative path plus the SHA256 of
+that regular file. A bare digest is not the file. The file is not executed.
 old_impl_red_green is always NOT_TESTED. This module does not run an old
 implementation and does not invent that result.
 """
@@ -42,13 +44,17 @@ REQUIRED_COLUMNS = (
 )
 ENTRY_KEYS = set(REQUIRED_COLUMNS)
 INDEX_SCOPE = (
-    "correction index columns; the registration file is read and not executed; "
-    "caller source bytes are refused; old-implementation red/green is NOT_TESTED; "
-    "CI execution is not checked; exit 0 is not loop closure and not a stage change"
+    "correction index columns; the registration file and each implementation "
+    "file are read and not executed; a bare implementation digest is not the "
+    "file; caller source bytes are refused; old-implementation red/green is "
+    "NOT_TESTED; CI execution is not checked; exit 0 is not loop closure and "
+    "not a stage change"
 )
 TABLE_SCOPE = (
-    "registry column structure; the registration file is read and not executed; "
-    "a hidden column is a finding; exit 0 is not loop closure and not a stage change"
+    "registry column structure; the registration file and each implementation "
+    "file are read and not executed; a bare implementation digest is not the "
+    "file; a hidden column is a finding; exit 0 is not loop closure and not a "
+    "stage change"
 )
 
 
@@ -138,6 +144,30 @@ def concealed_label(raw):
     return label or "unnamed"
 
 
+def observe_impl(root, value, where, label, findings, observed):
+    """Return the digest to compare, or raise InputError. The file is not executed."""
+    if not isinstance(value, str):
+        raise InputError(f"invalid {label}")
+    if HEX.fullmatch(value):
+        findings.append({"finding": "impl_bytes_not_observed", "detail": f"{where} {label}"})
+        return value
+    match = _MAP.SOURCE.fullmatch(value)
+    if match is None:
+        raise InputError(f"invalid {label}")
+    kind, file_digest = _MAP.observe_file(root, match.group(1))
+    recorded = match.group(2)
+    if kind == "file" and file_digest == recorded:
+        observed.append({"id": where, "role": label, "sha256": file_digest})
+        return file_digest
+    if kind == "file":
+        findings.append({"finding": "impl_sha_mismatch", "detail": f"{where} {label}"})
+    elif kind == "absent":
+        findings.append({"finding": "impl_file_absent", "detail": f"{where} {label}"})
+    else:
+        findings.append({"finding": "impl_bytes_not_observed", "detail": f"{where} {label}"})
+    return recorded
+
+
 def check_registration(value, root, findings, where):
     text = value.strip() if isinstance(value, str) else ""
     if "::" not in text or not normalize_name(text):
@@ -187,7 +217,7 @@ def assess_index(index_raw, root):
         entries = document["entries"]
         if not isinstance(entries, list):
             raise InputError("entries must be a list")
-        findings, listed, seen, previous = [], [], set(), None
+        findings, listed, seen, observed, previous = [], [], set(), [], None
         for entry in entries:
             if not isinstance(entry, dict) or set(entry) != ENTRY_KEYS:
                 raise InputError("entry fields mismatch")
@@ -202,16 +232,15 @@ def assess_index(index_raw, root):
                 raise InputError("fix_kind must be hard or soft")
             if not isinstance(entry["test_registration"], str):
                 raise InputError("invalid test_registration")
-            for key in ("old_impl_sha256", "new_impl_sha256"):
-                if not isinstance(entry[key], str) or not HEX.fullmatch(entry[key]):
-                    raise InputError(f"invalid {key}")
+            old = observe_impl(known, entry["old_impl_sha256"], entry["id"], "old_impl_sha256", findings, observed)
+            new = observe_impl(known, entry["new_impl_sha256"], entry["id"], "new_impl_sha256", findings, observed)
             if not isinstance(entry["registered_by"], str) or not normalize_name(entry["registered_by"]):
                 raise InputError("invalid registered_by")
             moment = timestamp(entry["closed_at"])
             if previous is not None and moment <= previous:
                 raise InputError("correction timestamps not strictly increasing")
             previous = moment
-            if entry["old_impl_sha256"] == entry["new_impl_sha256"]:
+            if old == new:
                 findings.append({"finding": "impl_sha_not_distinct", "detail": entry["id"]})
             check_registration(entry["test_registration"], known, findings, entry["id"])
             listed.append({"id": entry["id"], "closed": entry["closed"], "fix_kind": entry["fix_kind"]})
@@ -220,7 +249,7 @@ def assess_index(index_raw, root):
             "correction-index-check/v1",
             findings,
             INDEX_SCOPE,
-            {"entries": listed, "old_impl_red_green": "NOT_TESTED"},
+            {"entries": listed, "implementations": observed, "old_impl_red_green": "NOT_TESTED"},
         )
     except Exception as error:
         return 5, canonical({
@@ -257,6 +286,7 @@ def assess_registry_table(table_text, root):
         if len(parsed[1]) != len(header):
             raise InputError("separator width mismatch")
         findings = []
+        observed = []
         visible = []
         for raw in header:
             if concealed(raw):
@@ -292,13 +322,18 @@ def assess_registry_table(table_text, root):
                     raise InputError("invalid fix_kind cell")
                 old = visible_text(row[columns["old_impl_sha256"]]).strip()
                 new = visible_text(row[columns["new_impl_sha256"]]).strip()
-                if not HEX.fullmatch(old) or not HEX.fullmatch(new):
-                    raise InputError("invalid impl sha256")
-                if old == new:
+                old_digest = observe_impl(known, old, f"row {number}", "old_impl_sha256", findings, observed)
+                new_digest = observe_impl(known, new, f"row {number}", "new_impl_sha256", findings, observed)
+                if old_digest == new_digest:
                     findings.append({"finding": "impl_sha_not_distinct", "detail": f"row {number}"})
                 if not normalize_name(visible_text(row[columns["registered_by"]])):
                     raise InputError("invalid registered_by")
                 timestamp(visible_text(row[columns["closed_at"]]).strip())
-        return finish("registry-table/v1", findings, TABLE_SCOPE, {"columns": [name for name in visible if name]})
+        return finish(
+            "registry-table/v1",
+            findings,
+            TABLE_SCOPE,
+            {"columns": [name for name in visible if name], "implementations": observed},
+        )
     except Exception as error:
         return 5, canonical({"result": "INPUT_ERROR", "reason": str(error)})
