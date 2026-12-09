@@ -35,6 +35,12 @@ snapshot 输出固定 `schema_version`、绝对 `root`、`files`（规范 POSIX 
 
 根目录最后一段、中间目录和文件均用 O_NOFOLLOW + 目录描述符打开；只读普通文件，FIFO 用 NONBLOCK 打开后拒绝，避免挂住。根的祖先目录由调用方信任；路径本身不是授权来源。读取时检测文件大小/时间戳变化；输入须保持静止。
 
+[target_path.py](target_path.py) 只看完整相对路径。父目录存在、最后一段不存在时，`status` 是 `absent`，`conflict` 为 false。冲突只发生在这一段本身已经存在、而且种类不对（要目录却是文件，或要文件却是目录）。前缀是文件时记 `not_a_directory`，不算目标冲突。符号链接不跟随。`s1_04` 恒为 `NOT_TESTED`。
+
+```bash
+python3 capabilities/review_readonly/target_path.py --root . --path capabilities/review_readonly --expect dir
+```
+
 ## 信任假设
 
 防伪不来自本工具私藏的密钥。它只做两件事：核对调用方传入的 `--baseline-sha256` 与基线文件原字节是否一致，再把基线里的路径与当前字节比较。
