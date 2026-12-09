@@ -3,10 +3,11 @@
 
 A pipeline into tee returns tee's status unless the shell really had
 pipefail. The record's pipefail field is a claim, so it cannot clear the
-substitution. A path such as ``| /usr/bin/tee`` and a ``|& tee`` pipe are
-the same substitution. Text inside quotes is not a pipe. This tool does
-not execute the command and does not adopt the recorded code as the task
-exit. business_pass stays NOT_TESTED.
+substitution. A path such as ``| /usr/bin/tee``, ``|& tee``, and a leading
+``command``, ``env``, or ``busybox`` in front of tee are the same
+substitution. ``env echo tee`` is not. Text inside quotes is not a pipe. This
+tool does not execute the command and does not adopt the recorded code as
+the task exit. business_pass stays NOT_TESTED.
 
 Exit codes: 0 the command text is not a tee pipeline; 1 it is; 5 the record
 cannot be read.
@@ -108,14 +109,82 @@ def _word(text, start):
     return "".join(out), i
 
 
-def _tee_command(word):
-    if not word:
+def _basename(word):
+    return word.rsplit("/", 1)[-1] if word else ""
+
+
+def _assignment(word):
+    name, sep, _value = word.partition("=")
+    return bool(sep) and bool(name) and name.replace("_", "a").isalnum() and not name[0].isdigit()
+
+
+def _command_is_tee(words):
+    """The simple command runs tee, including command/env/busybox in front."""
+    index = 0
+    while index < len(words) and _assignment(words[index]):
+        index += 1
+    if index >= len(words):
         return False
-    return word.rsplit("/", 1)[-1] == "tee"
+    base = _basename(words[index])
+    if base == "tee":
+        return True
+    if base not in {"command", "env", "busybox"}:
+        return False
+    index += 1
+    if base == "busybox":
+        return index < len(words) and _basename(words[index]) == "tee"
+    if base == "command":
+        while index < len(words) and words[index].startswith("-"):
+            index += 1
+        return index < len(words) and _basename(words[index]) == "tee"
+    while index < len(words):
+        word = words[index]
+        if _assignment(word) or word in {"-i", "-0", "-v"}:
+            index += 1
+            continue
+        if word in {"-u", "-C", "-S"}:
+            index += 2
+            continue
+        if word.startswith("-"):
+            return False
+        return _basename(word) == "tee"
+    return False
+
+
+def _simple_words(text, start):
+    """Words of one simple command. Redirections are not command words."""
+    words = []
+    i = start
+    n = len(text)
+    while i < n:
+        while i < n and text[i].isspace():
+            i += 1
+        if i >= n or text[i] in "|;<&\n":
+            break
+        if text[i] == ">":
+            while i < n and text[i] in ">|":
+                i += 1
+            while i < n and text[i].isspace():
+                i += 1
+            _skipped, i = _word(text, i)
+            continue
+        word, nxt = _word(text, i)
+        if word.isdigit() and nxt < n and text[nxt] in "<>":
+            i = nxt
+            while i < n and text[i] in "<>|":
+                i += 1
+            while i < n and text[i].isspace():
+                i += 1
+            _skipped, i = _word(text, i)
+            continue
+        if word:
+            words.append(word)
+        i = nxt
+    return words
 
 
 def tee_pipeline(command):
-    """True when an unquoted pipe's next command is tee, including a path."""
+    """True when an unquoted pipe's next command runs tee, including a path."""
     i = 0
     n = len(command)
     quote = None
@@ -142,10 +211,7 @@ def tee_pipeline(command):
             j = i + 1
             if j < n and command[j] == "&":
                 j += 1
-            while j < n and command[j].isspace():
-                j += 1
-            word, _ = _word(command, j)
-            if _tee_command(word):
+            if _command_is_tee(_simple_words(command, j)):
                 return True
         i += 1
     return False

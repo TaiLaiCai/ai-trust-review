@@ -90,6 +90,29 @@ class CommandExitTests(unittest.TestCase):
             self.assertFalse(report["counts_as_task_exit"])
             self.assertFalse(marker.exists())
 
+    def test_a_wrapper_in_front_of_tee_is_still_tee(self):
+        marker = self.root / "ran"
+        commands = (
+            f"touch {marker} | command tee {self.root / 'out.txt'}",
+            f"touch {marker} | command -p tee {self.root / 'out.txt'}",
+            f"touch {marker} | env tee {self.root / 'out.txt'}",
+            f"touch {marker} | env FOO=1 tee {self.root / 'out.txt'}",
+            f"touch {marker} | env -u PATH tee {self.root / 'out.txt'}",
+            f"touch {marker} | busybox tee {self.root / 'out.txt'}",
+        )
+        for command in commands:
+            code, report = command_exit.assess(self.write(record(command, 0)))
+            self.assertEqual(code, 1, command)
+            self.assertEqual(report["finding"], "tee_exit_substituted")
+            self.assertFalse(report["command_executed"])
+            self.assertFalse(marker.exists())
+        code, report = command_exit.assess(self.write(record("printf ok | env echo tee", 0)))
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+        code, report = command_exit.assess(self.write(record("printf ok | grep tee", 0)))
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+
     def test_a_quoted_tee_or_or_list_is_not_a_pipe(self):
         code, report = command_exit.assess(self.write(record("echo '| tee out.txt'", 0)))
         self.assertEqual(code, 0)
