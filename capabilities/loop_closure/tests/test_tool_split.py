@@ -84,6 +84,7 @@ class ToolSplitTest(unittest.TestCase):
                     os.environ["PATH"] = saved
         self.assertEqual(code, 1)
         self.assertEqual(loaded["findings"], [
+            {"finding": "skill_claim_is_not_path", "detail": "code-graph"},
             {"finding": "skill_text_is_not_executable", "detail": "code-graph"},
         ])
         self.assertEqual(loaded["observed_on_path"], True)
@@ -107,6 +108,7 @@ class ToolSplitTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(loaded["findings"], [
             {"finding": "cli_empty", "detail": "codegraph"},
+            {"finding": "skill_claim_is_not_path", "detail": "code-graph"},
         ])
         self.assertEqual(loaded["observed_on_path"], False)
         self.assertIs(loaded["capability_executable"], False)
@@ -121,18 +123,26 @@ class ToolSplitTest(unittest.TestCase):
             saved = os.environ.get("PATH")
             os.environ["PATH"] = directory
             try:
-                code, loaded = parsed(record())
+                claimed, claimed_body = parsed(record())
+                quiet, quiet_body = parsed(record(skill_claims_installed=False))
             finally:
                 if saved is None:
                     os.environ.pop("PATH", None)
                 else:
                     os.environ["PATH"] = saved
-        self.assertEqual(code, 0)
-        self.assertEqual(loaded["findings"], [])
-        self.assertEqual(loaded["observed_on_path"], True)
-        self.assertEqual(loaded["capability_executable"], "NOT_TESTED")
-        self.assertEqual(loaded["side_effect_probe"], "NOT_TESTED")
-        self.assertNotIn("evidence_stage", loaded)
+        self.assertEqual(claimed, 1)
+        self.assertEqual(claimed_body["findings"], [
+            {"finding": "skill_claim_is_not_path", "detail": "code-graph"},
+        ])
+        self.assertEqual(claimed_body["observed_on_path"], True)
+        self.assertIs(claimed_body["capability_executable"], False)
+        self.assertEqual(claimed_body["side_effect_probe"], "NOT_TESTED")
+        self.assertEqual(quiet, 0)
+        self.assertEqual(quiet_body["findings"], [])
+        self.assertEqual(quiet_body["observed_on_path"], True)
+        self.assertEqual(quiet_body["capability_executable"], "NOT_TESTED")
+        self.assertEqual(quiet_body["side_effect_probe"], "NOT_TESTED")
+        self.assertNotIn("evidence_stage", quiet_body)
 
     def test_a_shell_fragment_is_not_looked_up_as_a_command(self):
         with tempfile.TemporaryDirectory() as directory:

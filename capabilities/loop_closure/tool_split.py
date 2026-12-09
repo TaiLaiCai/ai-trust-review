@@ -21,8 +21,9 @@ KEYS = frozenset({
     "claimed_executable",
 })
 SCOPE = (
-    "PATH lookup only; the file is not executed; a skill sentence is not a CLI; "
-    "exit 0 is not a stage change and does not make the capability executable"
+    "PATH lookup only; the file is not executed; a skill sentence that claims "
+    "the tool is installed is not that lookup; exit 0 is not a stage change "
+    "and does not make the capability executable"
 )
 
 
@@ -86,6 +87,11 @@ def assess_tool_split(record_raw):
             findings.append({"finding": "cli_missing", "detail": document["cli_name"]})
         elif presence == "empty":
             findings.append({"finding": "cli_empty", "detail": document["cli_name"]})
+        if document["skill_claims_installed"]:
+            findings.append({
+                "finding": "skill_claim_is_not_path",
+                "detail": document["capability"],
+            })
         if document["claimed_executable"]:
             findings.append({
                 "finding": "skill_text_is_not_executable",
