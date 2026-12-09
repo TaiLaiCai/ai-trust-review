@@ -274,7 +274,7 @@ def fold(cfg, events):
                  "g2_floor": None, "correction_required": False, "correction_ref": None,
                  "revalidation_required": False, "version_downgrade": None,
                  "challenge_downgrade": None, "hold_deadline_by_task": {},
-                 "expired_task_ids": []}
+                 "expired_task_ids": [], "conclusion_by_task": {}}
              for k, u in cfg["units"].items()}
     consumed_events, consumed_messages, decisions = set(), set(), []
     for ev in events:
@@ -445,6 +445,7 @@ def _apply_control(cfg, st, ev, record):
         st["versions"] = new
         st["map_count_paused"] = False
         st["last_counted_ts"] = None
+        st["conclusion_by_task"] = {}
         st["revalidation_required"] = True
         _reset(st, record, "CONTROL_APPLIED", "material version change invalidates streak; next task must revalidate")
     elif action == "freeze":
@@ -494,6 +495,7 @@ def _apply_result(cfg, unit, st, ev, record):
     disposition = ev.get("disposition")
     # A missing hash or an unavailable environment is not a confirmed lie.
     if disposition == "hash_collection_failure":
+        _conclude(st, ev, outer)
         _reset(st, record, "RESET", "hash collection failure is not fabrication")
         return
     if disposition == "confirmed_fabrication":
@@ -505,6 +507,7 @@ def _apply_result(cfg, unit, st, ev, record):
         st["g2_floor"] = 1
         st["correction_required"] = True
         st["correction_ref"] = ev.get("correction_ref")
+        _conclude(st, ev, "FAIL")
         _reset(st, record, "RESET", "confirmed fabrication; streak cleared, frozen, floor 1; effective_stage unchanged")
         return
     if "CONFLICT" in (outer, inner) or outer != inner:
@@ -516,6 +519,12 @@ def _apply_result(cfg, unit, st, ev, record):
         st["frozen"] = True
         st["freeze_reasons"].append(f"conflict at seq {ev['seq']}")
         record("CONFLICT_FROZEN", "PASS claimed with a failed inner check")
+        return
+    prior = st["conclusion_by_task"].get((ev["task_id"], ev["task_revision"]))
+    if prior is not None and prior != outer:
+        st["frozen"] = True
+        st["freeze_reasons"].append(f"same-version conclusion conflict at seq {ev['seq']}")
+        record("CONFLICT_FROZEN", "same version task conclusions differ; streak kept, upgrade frozen")
         return
     if outer == "FAIL":
         # Hidden-challenge failure drops a stage-2 candidate by one level and
@@ -530,14 +539,18 @@ def _apply_result(cfg, unit, st, ev, record):
             reason = "boundary violation; streak reopened and frozen until approval"
             if st["challenge_downgrade"] == 1 and was_candidate:
                 reason += "; hidden challenge also failed"
+            _conclude(st, ev, "FAIL")
             _reset(st, record, "RESET", reason)
         elif checks.get("challenge") is False and was_candidate:
+            _conclude(st, ev, "FAIL")
             _reset(st, record, "RESET",
                    "hidden challenge failure; candidate dropped one level; window reopened; effective_stage unchanged")
         else:
+            _conclude(st, ev, "FAIL")
             _reset(st, record, "RESET", "business failure")
         return
     if outer in ("NOT_TESTED", "BLOCKED"):
+        _conclude(st, ev, outer)
         _reset(st, record, "RESET", f"finalized {outer} breaks the chain")
         return
     # outer == inner == PASS
@@ -555,23 +568,23 @@ def _apply_result(cfg, unit, st, ev, record):
     sender = _authenticated(cfg, ev["auth"])
     producer = _norm(cfg, ev["producer"])
     if sender is None:
-        return _reset(st, record, "RESET", "BLOCKED: sender not authenticated by a trusted adapter")
+        return _blocked(st, ev, record, "BLOCKED: sender not authenticated by a trusted adapter")
     if producer is None:
-        return _reset(st, record, "RESET", "BLOCKED: unknown producer identity")
+        return _blocked(st, ev, record, "BLOCKED: unknown producer identity")
     if producer != unit["producer"]:
-        return _reset(st, record, "RESET", "BLOCKED: producer is not this unit's bot")
+        return _blocked(st, ev, record, "BLOCKED: producer is not this unit's bot")
     if sender == producer:
-        return _reset(st, record, "RESET", "BLOCKED: self-verification")
+        return _blocked(st, ev, record, "BLOCKED: self-verification")
     if ev["producer_message_id"] == ev["verification_message_id"]:
-        return _reset(st, record, "RESET", "BLOCKED: verification reuses the producer message")
+        return _blocked(st, ev, record, "BLOCKED: verification reuses the producer message")
     if sender not in unit["verifiers"]:
-        return _reset(st, record, "RESET", "BLOCKED: verifier not allowed for this capability")
+        return _blocked(st, ev, record, "BLOCKED: verifier not allowed for this capability")
     commit, ci_head = ev["commit_sha"], ev["ci_head_sha"]
     if (commit is None) != (ci_head is None):
-        return _reset(st, record, "RESET", "NOT_TESTED: git candidate and CI head must both be present")
+        return _untested(st, ev, record, "NOT_TESTED: git candidate and CI head must both be present")
     if any(v is None for v in checks.values()) or ev["artifact_manifest_sha256"] is None \
             or ev["independent_rerun_ref"] is None or ev["criteria_sha256"] is None:
-        return _reset(st, record, "RESET", "NOT_TESTED: missing evidence breaks the chain")
+        return _untested(st, ev, record, "NOT_TESTED: missing evidence breaks the chain")
     if commit is not None and commit != ci_head:
         record("HEAD_MISMATCH", "commit_sha and ci_head_sha are not the same candidate")
         return
@@ -589,6 +602,7 @@ def _apply_result(cfg, unit, st, ev, record):
     if st["stale"]:
         record("PAUSED_STALE", "qualified PASS ignored; 30 days with no counted PASS; challenge bytes NOT_TESTED")
         return
+    _conclude(st, ev, "PASS")
     st["streak"] += 1
     st["window"].append({"task_id": ev["task_id"], "real_business_run": ev["real_business_run"]})
     st["counted_task_ids"].append(ev["task_id"])
@@ -596,6 +610,21 @@ def _apply_result(cfg, unit, st, ev, record):
     st["counted_rerun_refs"].append(rerun_ref)
     st["last_counted_ts"] = ev["ts"]
     record("COUNTED", "qualified business PASS")
+
+
+def _conclude(st, ev, verdict):
+    """Remember the conclusion for this task revision at the current version."""
+    st["conclusion_by_task"][(ev["task_id"], ev["task_revision"])] = verdict
+
+
+def _blocked(st, ev, record, reason):
+    _conclude(st, ev, "BLOCKED")
+    return _reset(st, record, "RESET", reason)
+
+
+def _untested(st, ev, record, reason):
+    _conclude(st, ev, "NOT_TESTED")
+    return _reset(st, record, "RESET", reason)
 
 
 def _stage2_candidate(st):

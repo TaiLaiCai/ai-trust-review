@@ -432,6 +432,39 @@ class PrototypeCounterexamples(unittest.TestCase):
         self.assertEqual(effects, ["COUNTED", "COUNTED", "CONFLICT_FROZEN", "PAUSED_FROZEN"])
         self.assertEqual((u["streak"], u["frozen"], u["evidence_stage_candidate"]), (2, True, None))
 
+    def test_same_revision_contradiction_keeps_the_streak_and_freezes(self):
+        log = Log()
+        log.result("t1", real_business_run=True)
+        log.result("t2")
+        log.result("t2", verdict="FAIL")
+        log.result("t3")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "COUNTED", "CONFLICT_FROZEN", "PAUSED_FROZEN"])
+        self.assertEqual(u["streak"], 2)
+        self.assertTrue(u["frozen"])
+        self.assertIsNone(u["evidence_stage_candidate"])
+        self.assertIsNone(u["effective_stage"])
+        self.assertNotIn("evidence_stage", u)
+
+    def test_rewriting_a_failure_as_pass_at_the_same_revision_does_not_count(self):
+        log = Log()
+        log.result("t1", verdict="FAIL")
+        log.result("t1")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["RESET", "CONFLICT_FROZEN"])
+        self.assertEqual(u["streak"], 0)
+        self.assertTrue(u["frozen"])
+        self.assertIsNone(u["effective_stage"])
+
+    def test_a_new_revision_after_failure_is_a_repair(self):
+        log = Log()
+        log.result("t1", verdict="FAIL")
+        log.result("t1", task_revision=2)
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["RESET", "COUNTED"])
+        self.assertEqual(u["streak"], 1)
+        self.assertFalse(u["frozen"])
+
     def test_pass_with_failed_inner_check_is_conflict(self):
         log = Log()
         log.result("t1", checks=dict(ALL_TRUE, challenge=False))

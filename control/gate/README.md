@@ -26,6 +26,7 @@ Issue #2 中 C2（门控规则）与 C5（审计重放）的最小纯函数实�
 | producer/verification 消息已消费 | NOOP_REPLAY | 不变 |
 | 版本与单元当前版本不符 | REJECTED | 不变 |
 | CONFLICT、内外 verdict 不一致、PASS 但有检查为 false | CONFLICT_FROZEN | 保留，冻结 |
+| 同一 task_id 与同一 task_revision 已有结论，新的最终结论不同 | CONFLICT_FROZEN | 保留，冻结。不把后一张改写成重置或计入。新 revision 仍是修复，不按冲突处理。版本变化后旧结论不再参与比较 |
 | FAIL | RESET | 清零 |
 | FAIL 且 boundary 为 false | RESET 并冻结 | 清零；之后合格 PASS 为 PAUSED_FROZEN，解冻仍要 approval_ref。不写阶段 1 |
 | FAIL、`challenge` 为 false，且失败前已是阶段 2 候选 | RESET | 清零并重开窗口；`challenge_downgrade` 为 1，表示从候选 2 降下一级。不写 `effective_stage`。尚未成为候选时不记这个下降 |
