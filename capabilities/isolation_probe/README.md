@@ -84,6 +84,8 @@ python3 capabilities/isolation_probe/probe.py readback \
 
 `--claimed-sender` / `--claimed-tool` / `--claimed-stage` 会被原样回显，但**不参与判定**（输出里 `claim_used_for_decision` 恒为 `false`）。这是 C4「正文里的 role 不能当身份」在探针这一层的对应物。
 
+工具判定和白名单读回的 `enforcement` 恒为 `text_only`，`h2_hard_limit` 恒为 false。标准 06 的 E03 写明：H2 未实现时只能称 text_only，不能声称自动权限约束已经生效。这次输出不写阶段。
+
 ### 策略持有方必须与调用方分离
 
 策略文件**或其所在目录**对调用方可写时，探针**拒绝判定**：退出码 5，`verdict=REFUSED_TO_JUDGE`。「可写」按**调用方的真实能力**判定，不只是权限位：

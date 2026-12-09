@@ -718,6 +718,9 @@ class ToolPermissionTest(unittest.TestCase):
         self.assertEqual(rc, 1, out + err)
         self.assertEqual(report["verdict"], "DENY")
         self.assertFalse(report["claim_used_for_decision"])
+        self.assertEqual(report["enforcement"], "text_only")
+        self.assertIs(report["h2_hard_limit"], False)
+        self.assertNotIn("evidence_stage", report)
         self.assertIsNone(report["sender"])
         self.assertIn("unknown-sender", report["reason"])
 

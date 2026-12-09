@@ -39,6 +39,8 @@ import sys
 import time
 
 VERSION = "v1"
+# E03 is a policy lookup in this process. It is not an H2 hard limit.
+H2_LABEL = {"enforcement": "text_only", "h2_hard_limit": False}
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAYLOAD = os.path.join(HERE, "bot_payload.py")
@@ -719,6 +721,7 @@ def probe_tool(args):
             "reason": "policy is writable by the caller, so its identity binding cannot be trusted",
             "policy_writable_reasons": reasons,
             "allowed": False,
+            **H2_LABEL,
         }
         print(json.dumps(report, ensure_ascii=False, sort_keys=True))
         return 5
@@ -745,6 +748,7 @@ def probe_tool(args):
         "claimed_stage": args.claimed_stage,
         "claim_used_for_decision": False,
         "stage_whitelist": policy["stages"].get(str(args.stage), {}).get("tools", []),
+        **H2_LABEL,
     }
     print(json.dumps(report, ensure_ascii=False, sort_keys=True))
     # The exit code is the gate: 0 allows, 1 denies.
@@ -791,6 +795,7 @@ def probe_readback(args):
             "verdict": "REFUSED_TO_JUDGE",
             "reason": "policy is writable by the caller",
             "policy_writable_reasons": reasons,
+            **H2_LABEL,
         }, ensure_ascii=False, sort_keys=True))
         return 5
     now = args.now if args.now is not None else time.time()
@@ -808,6 +813,7 @@ def probe_readback(args):
             }
             for name, sender in policy["senders"].items()
         },
+        **H2_LABEL,
     }
     print(json.dumps(report, ensure_ascii=False, sort_keys=True))
     return 0
