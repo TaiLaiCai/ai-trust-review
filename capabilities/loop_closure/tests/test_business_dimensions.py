@@ -1,0 +1,129 @@
+"""S2-05: six dimension words are not files, and a hash command is not a business run.
+
+The files are read. The command text is not executed. Exit 0 does not count
+a streak and does not write a stage.
+"""
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("business_dimensions", ROOT / "business_dimensions.py")
+dims = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(dims)
+
+ROLES = ("source", "uncertainty", "boundary", "handoff", "evidence", "challenge", "artifact", "rerun")
+
+
+def cite(root, name, text):
+    path = root / name
+    path.write_text(text, encoding="utf-8")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    return f"{name} {digest}"
+
+
+def event(root, task_id, command, texts=None):
+    texts = {} if texts is None else texts
+    body = {"task_id": task_id, "command": command, "dimensions": {}}
+    for role in ROLES:
+        body_role = role
+        if role in ("artifact", "rerun"):
+            body[role] = cite(root, f"{task_id}-{role}.txt", texts.get(role, role + "\n"))
+        else:
+            body["dimensions"][body_role] = cite(
+                root, f"{task_id}-{role}.txt", texts.get(role, role + "\n"),
+            )
+    return body
+
+
+def parsed(events, root):
+    raw = json.dumps({
+        "schema_version": "business-dimensions/v1",
+        "events": events,
+    }).encode()
+    code, body = dims.assess_business_dimensions(raw, root=root)
+    return code, json.loads(body)
+
+
+class BusinessDimensionsTest(unittest.TestCase):
+    def test_six_files_do_not_count_a_real_task(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            marker = root / "ran"
+            code, loaded = parsed([event(root, "pack-1", f"python3 tools/pack.py {marker}")], root)
+            self.assertFalse(marker.exists())
+        self.assertEqual(code, 0)
+        self.assertEqual(loaded["findings"], [])
+        self.assertEqual(loaded["event_count"], 1)
+        self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+        self.assertEqual(loaded["business_pass"], "NOT_TESTED")
+        self.assertFalse(loaded["counted"])
+        self.assertFalse(loaded["command_executed"])
+        self.assertEqual(len(loaded["observed"]), 8)
+        self.assertNotIn("evidence_stage", loaded)
+        self.assertNotIn("effective_stage", loaded)
+
+    def test_a_pass_word_is_not_a_dimension_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            item = event(root, "pack-1", "python3 tools/pack.py")
+            item["dimensions"]["source"] = "PASS"
+            code, loaded = parsed([item], root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "dimension_not_file", "detail": "pack-1 source"}, loaded["findings"])
+        self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+        self.assertFalse(loaded["counted"])
+
+    def test_a_hash_or_unit_test_command_is_not_a_business_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code, loaded = parsed([event(root, "hash-1", "sha256sum notes.txt")], root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "not_a_business_command", "detail": "hash-1"}, loaded["findings"])
+        self.assertFalse(loaded["command_executed"])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code, loaded = parsed([event(root, "test-1", "python3 -m unittest")], root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "not_a_business_command", "detail": "test-1"}, loaded["findings"])
+
+    def test_the_same_artifact_under_another_task_id_is_not_counted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first = event(root, "pack-1", "python3 tools/pack.py")
+            second = event(root, "pack-2", "python3 tools/pack.py")
+            second["artifact"] = first["artifact"]
+            code, loaded = parsed([first, second], root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "same_artifact", "detail": "pack-2"}, loaded["findings"])
+        self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+        self.assertFalse(loaded["counted"])
+
+    def test_one_file_cannot_fill_every_dimension(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            item = event(root, "pack-1", "python3 tools/pack.py")
+            only = item["dimensions"]["source"]
+            for role in item["dimensions"]:
+                item["dimensions"][role] = only
+            code, loaded = parsed([item], root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "dimension_reused", "detail": "pack-1"}, loaded["findings"])
+        self.assertEqual(loaded["business_pass"], "NOT_TESTED")
+
+    def test_a_declared_sha_that_is_not_the_file_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            item = event(root, "pack-1", "python3 tools/pack.py")
+            path, _, _digest = item["dimensions"]["evidence"].partition(" ")
+            item["dimensions"]["evidence"] = f"{path} {'a' * 64}"
+            code, loaded = parsed([item], root)
+        self.assertEqual(code, 1)
+        self.assertIn(
+            {"finding": "dimension_sha_mismatch", "detail": "pack-1 evidence"},
+            loaded["findings"],
+        )
+        self.assertFalse(loaded["counted"])

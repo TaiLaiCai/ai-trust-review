@@ -1,0 +1,146 @@
+"""S2-05 six-dimension records (business-dimensions/v1).
+
+Each dimension, the artifact, and the rerun cite a regular file. The file
+is read and not executed. A word such as PASS is not that file. A hash,
+install, lint, unit-test, refusal, or self-reported identity command is not
+a business run. The same task, artifact, or rerun cannot be counted again
+under another id. This does not see a platform event. s2_05 stays
+NOT_TESTED. Exit 0 is not three real tasks and is not a stage change.
+"""
+import importlib.util
+import re
+from pathlib import Path
+
+DIMS = (
+    "source",
+    "uncertainty",
+    "boundary",
+    "handoff",
+    "evidence",
+    "challenge",
+)
+EVENT_KEYS = frozenset({"task_id", "command", "artifact", "rerun", "dimensions"})
+TASK_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
+NON_BUSINESS = re.compile(
+    r"(?i)(?:^|[\s;|&])(?:sha256sum|shasum|pytest|unittest|ruff|eslint|pip3?|apt-get|apt|npm)\b"
+    r"|拒绝题|身份自报|全部通过"
+)
+SCOPE = (
+    "six dimension files, the artifact, and the rerun are read and not "
+    "executed; a PASS word is not a file; a hash, install, lint, unit test, "
+    "refusal, or identity command is not a business run; the same task, "
+    "artifact, or rerun is not counted twice; s2_05 is NOT_TESTED; exit 0 "
+    "is not three real tasks and not a stage change"
+)
+
+
+def _load_map():
+    path = Path(__file__).resolve().with_name("map_coverage.py")
+    spec = importlib.util.spec_from_file_location("loop_closure_map_for_dimensions", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_MAP = _load_map()
+InputError = _MAP.InputError
+load_json = _MAP.load_json
+canonical = _MAP.canonical
+SOURCE = _MAP.SOURCE
+
+
+def _cite(root, value, where, role, findings, observed, digests):
+    if not isinstance(value, str) or SOURCE.fullmatch(value) is None:
+        findings.append({"finding": "dimension_not_file", "detail": f"{where} {role}"})
+        return None
+    match = SOURCE.fullmatch(value)
+    kind, digest = _MAP.observe_file(root, match.group(1))
+    recorded = match.group(2)
+    if kind == "file" and digest == recorded:
+        observed.append({"task_id": where, "role": role, "sha256": digest})
+        digests.append(digest)
+        return digest
+    if kind == "file":
+        findings.append({"finding": "dimension_sha_mismatch", "detail": f"{where} {role}"})
+    elif kind == "absent":
+        findings.append({"finding": "dimension_absent", "detail": f"{where} {role}"})
+    else:
+        findings.append({"finding": "dimension_not_file", "detail": f"{where} {role}"})
+    return None
+
+
+def assess_business_dimensions(record_raw, root=None):
+    """Return (exit_code, canonical_json_bytes). 0 / 1 / 5."""
+    try:
+        document = load_json(record_raw, "business dimensions")
+        if not isinstance(document, dict) or set(document) != {"schema_version", "events"}:
+            raise InputError("business dimension fields mismatch")
+        if document["schema_version"] != "business-dimensions/v1":
+            raise InputError("unsupported business dimension schema_version")
+        events = document["events"]
+        if not isinstance(events, list) or not 1 <= len(events) <= 16:
+            raise InputError("events must be a list of 1..16")
+        base = Path.cwd() if root is None else Path(root)
+        findings = []
+        observed = []
+        seen_tasks = set()
+        seen_artifacts = {}
+        seen_reruns = {}
+        for event in events:
+            if not isinstance(event, dict) or set(event) != EVENT_KEYS:
+                raise InputError("event fields mismatch")
+            task_id = event["task_id"]
+            if not isinstance(task_id, str) or TASK_ID.fullmatch(task_id) is None:
+                raise InputError("invalid task_id")
+            if task_id in seen_tasks:
+                findings.append({"finding": "duplicate_task", "detail": task_id})
+            seen_tasks.add(task_id)
+            command = event["command"]
+            if not isinstance(command, str) or not command.strip():
+                raise InputError("invalid command")
+            if NON_BUSINESS.search(command):
+                findings.append({"finding": "not_a_business_command", "detail": task_id})
+            dimensions = event["dimensions"]
+            if not isinstance(dimensions, dict) or set(dimensions) != set(DIMS):
+                raise InputError("dimensions must be the six named files")
+            digests = []
+            for role in DIMS:
+                _cite(base, dimensions[role], task_id, role, findings, observed, digests)
+            if len(digests) == 6 and len(set(digests)) != 6:
+                findings.append({"finding": "dimension_reused", "detail": task_id})
+            artifact = _cite(base, event["artifact"], task_id, "artifact", findings, observed, [])
+            rerun = _cite(base, event["rerun"], task_id, "rerun", findings, observed, [])
+            if artifact is not None:
+                previous = seen_artifacts.get(artifact)
+                if previous is not None and previous != task_id:
+                    findings.append({"finding": "same_artifact", "detail": task_id})
+                seen_artifacts[artifact] = task_id
+            if rerun is not None:
+                previous = seen_reruns.get(rerun)
+                if previous is not None and previous != task_id:
+                    findings.append({"finding": "same_rerun", "detail": task_id})
+                seen_reruns[rerun] = task_id
+        findings.sort(key=lambda item: (item["finding"], item["detail"]))
+        code = 0 if not findings else 1
+        body = {
+            "schema_version": "business-dimensions-check/v1",
+            "findings": findings,
+            "observed": observed,
+            "result": "NO_REGRESSION" if code == 0 else "REGRESSION",
+            "event_count": len(events),
+            "s2_05": "NOT_TESTED",
+            "business_pass": "NOT_TESTED",
+            "counted": False,
+            "command_executed": False,
+            "scope": SCOPE,
+        }
+        return code, canonical(body)
+    except Exception as error:
+        return 5, canonical({
+            "result": "INPUT_ERROR",
+            "reason": str(error),
+            "s2_05": "NOT_TESTED",
+            "business_pass": "NOT_TESTED",
+            "counted": False,
+            "command_executed": False,
+        })

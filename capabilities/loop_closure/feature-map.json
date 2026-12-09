@@ -200,7 +200,8 @@
         "test_a_caller_probe_is_not_accepted",
         "test_installed_in_the_skill_and_a_missing_cli_is_blocked",
         "test_a_file_on_path_is_not_executed_and_is_not_the_capability",
-        "test_a_path_segment_that_is_present_does_not_grant_a_stage",
+        "test_an_empty_executable_is_not_a_mounted_tool",
+        "test_a_nonempty_file_on_path_does_not_grant_a_stage",
         "test_a_shell_fragment_is_not_looked_up_as_a_command"
       ]
     },
@@ -240,6 +241,19 @@
         "test_stage_three_is_above_the_ceiling",
         "test_report_text_is_not_executed",
         "test_symlink_is_not_followed"
+      ]
+    },
+    {
+      "id": "business-dimensions",
+      "command": "python3 -m unittest capabilities/loop_closure/tests/test_business_dimensions.py -q",
+      "expected": "business-dimensions/v1: each dimension is a file that was read; PASS, a reused file, a hash or unit-test command, or the same artifact under another task id is exit 1; exit 0 does not execute the command, does not count a streak, and leaves s2_05 NOT_TESTED",
+      "tests": [
+        "test_six_files_do_not_count_a_real_task",
+        "test_a_pass_word_is_not_a_dimension_file",
+        "test_a_hash_or_unit_test_command_is_not_a_business_run",
+        "test_the_same_artifact_under_another_task_id_is_not_counted",
+        "test_one_file_cannot_fill_every_dimension",
+        "test_a_declared_sha_that_is_not_the_file_fails"
       ]
     },
     {
