@@ -61,9 +61,13 @@ class RequiredChecks(unittest.TestCase):
         self.assertEqual(report["checks_observed"], "NOT_TESTED")
         self.assertIn({"job": "*", "finding": "checks_not_observed"}, report["findings"])
         self.assertIn({"job": HEAD, "finding": "head_not_in_repo"}, report["findings"])
-        real = "1526ea1bc733612dba4f814ecb220ea2330e0646"
+        observed = subprocess.run(
+            ["git", "-C", str(REPO), "rev-parse", "--verify", "HEAD"],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        self.assertRegex(observed, r"^[0-9a-f]{40}$")
         code, report = checks.assess(
-            document([row(job, head=real) for job in checks.REQUIRED], head=real),
+            document([row(job, head=observed) for job in checks.REQUIRED], head=observed),
             root=REPO,
         )
         self.assertEqual(code, 1)
