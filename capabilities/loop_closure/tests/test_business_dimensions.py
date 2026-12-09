@@ -92,6 +92,7 @@ class BusinessDimensionsTest(unittest.TestCase):
         for command in (
             "go test ./...", "cargo test", "make test", "pnpm test", "tox",
             "mypy src", "pyright", "flake8 .", "cargo clippy", "black --check .",
+            "echo done", "printf ok", "true", "false", "command echo done",
         ):
             with tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -117,6 +118,14 @@ class BusinessDimensionsTest(unittest.TestCase):
             root = Path(directory)
             code, loaded = parsed(
                 [event(root, "pack-black", "python3 tools/black_report.py")], root,
+            )
+        self.assertEqual(code, 0)
+        self.assertEqual(loaded["findings"], [])
+        self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code, loaded = parsed(
+                [event(root, "pack-echo", "python3 tools/echo_report.py")], root,
             )
         self.assertEqual(code, 0)
         self.assertEqual(loaded["findings"], [])

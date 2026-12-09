@@ -22,7 +22,7 @@ DIMS = (
 EVENT_KEYS = frozenset({"task_id", "command", "artifact", "rerun", "dimensions"})
 TASK_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 NON_BUSINESS = re.compile(
-    r"(?i)(?:^|[\s;|&])(?:sha256sum|shasum|pytest|unittest|ruff|eslint|pip3?|apt-get|apt|npm|pnpm|yarn|ctest|tox|nox|jest|vitest|rspec|phpunit|mypy|pyright|tsc|flake8|pylint|golint|clippy|shellcheck|hadolint|yamllint)\b"
+    r"(?i)(?:^|[\s;|&])(?:sha256sum|shasum|pytest|unittest|ruff|eslint|pip3?|apt-get|apt|npm|pnpm|yarn|ctest|tox|nox|jest|vitest|rspec|phpunit|mypy|pyright|tsc|flake8|pylint|golint|clippy|shellcheck|hadolint|yamllint|echo|printf|true|false)\b"
     r"|\b(?:go|cargo|mvn|gradle|dotnet|bun)\s+test\b"
     r"|\bmake\s+(?:test|check|lint)\b"
     r"|\b(?:black|isort)\s+--check\b"
@@ -31,7 +31,7 @@ NON_BUSINESS = re.compile(
 SCOPE = (
     "six dimension files, the artifact, and the rerun are read and not "
     "executed; a PASS word is not a file; a hash, install, lint, unit test "
-    "(including go test, cargo test, make test, pnpm test, mypy, and black --check), "
+    "(including go test, cargo test, make test, pnpm test, mypy, black --check, echo, and true), "
     "refusal, or identity command is not a business run; the same task, "
     "artifact, or rerun is not counted twice; s2_05 is NOT_TESTED; exit 0 "
     "is not three real tasks and not a stage change"
