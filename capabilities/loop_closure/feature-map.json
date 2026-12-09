@@ -58,9 +58,10 @@
     {
       "id": "map-coverage",
       "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
-      "expected": "loop-map/v1: a measured source must be a non-empty file whose bytes match; prose, a blank file, a Cf-only file, a status-only file including Cf padding or fullwidth letters, a wrong sha, or the same bytes on another step is exit 1; two different non-empty files can exit 0 NO_REGRESSION and that is not loop closure",
+      "expected": "loop-map/v1: a measured source must be a non-empty file whose bytes match; prose, a blank file, a Cf-only file, a status-only file including Cf padding or fullwidth letters, a wrong sha, or the same bytes on another step is exit 1; two different non-empty files can exit 0 NO_REGRESSION and that is not loop closure; a step whose command or expected is exactly 已生效, including an encoded spelling, is step_claims_applied and is not closed",
       "tests": [
         "test_matching_map_is_no_regression_and_not_closed",
+        "test_a_step_that_says_applied_is_not_closed",
         "test_a_blank_measured_source_is_not_a_measurement",
         "test_a_status_word_is_not_a_measurement",
         "test_a_prose_measured_source_is_not_the_file",

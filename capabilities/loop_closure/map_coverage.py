@@ -31,7 +31,8 @@ SCOPE = (
     "map coverage and independence; each measured source is a file that was "
     "read and not executed; an empty or whitespace-only file is not a "
     "measurement; a file that is only a status word is not a measurement; "
-    "the same measured bytes are not another step; "
+    "the same measured bytes are not another step; a step command or "
+    "expected that says the stage already applied is step_claims_applied; "
     "exit 0 is not loop closure, not a history ratchet "
     "result, and not a stage change"
 )
@@ -265,6 +266,39 @@ def evidence_text(value):
     return bool(unicodedata.normalize("NFKC", stripped).strip())
 
 
+_SOUL = None
+
+
+def _soul():
+    global _SOUL
+    if _SOUL is None:
+        path = Path(__file__).resolve().with_name("soul_readback.py")
+        spec = importlib.util.spec_from_file_location("loop_closure_soul_for_map", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _SOUL = module
+    return _SOUL
+
+
+def step_claims_applied(step):
+    """True when the command or expected line itself says the stage applied.
+
+    A longer note that only mentions the phrase is not that claim. The
+    decoded text is not returned.
+    """
+    texts = []
+    command = step.get("command")
+    if isinstance(command, str):
+        texts.append(command)
+    elif isinstance(command, list):
+        texts.extend(part for part in command if isinstance(part, str))
+    expected = step.get("expected")
+    if isinstance(expected, str):
+        texts.append(expected)
+    soul = _soul()
+    return any(soul.claims_in_record(text) for text in texts)
+
+
 def valid_command(command):
     if isinstance(command, str):
         return bool(command.strip())
@@ -364,6 +398,8 @@ def assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None, root=Non
         measured = []
         for step in document["steps"]:
             record_measured(base, step["id"], step["measured_source"], findings, measured)
+            if step_claims_applied(step):
+                findings.append({"finding": "step_claims_applied", "detail": step["id"]})
         if digest != expected_map_sha256 or receipt["map_sha256"] != digest:
             findings.append({
                 "finding": "stale_map_sha",
@@ -395,7 +431,8 @@ CAPABILITY_SCOPE = (
     "capability feature-map coverage; a measured source is a file that was read "
     "and not executed; a reproduced verification head must be a commit object; "
     "a NOT_TESTED verifier stays a finding; the same measured bytes are not "
-    "another step; exit 0 is not loop closure, not a "
+    "another step; a step command or expected that says the stage already "
+    "applied is step_claims_applied; exit 0 is not loop closure, not a "
     "history ratchet result, and not a stage change"
 )
 
@@ -479,6 +516,8 @@ def assess_capability_map(map_raw, receipt_raw=None, expected_map_sha256=None, a
                 expected = step.get("expected")
                 if not isinstance(expected, str) or not expected.strip():
                     findings.append({"finding": "missing_expected", "detail": step_id})
+                if step_claims_applied(step):
+                    findings.append({"finding": "step_claims_applied", "detail": step_id})
                 source = step["measured_source"] if "measured_source" in step else step.get("actual_source")
                 record_measured(base, step_id, source, findings, measured)
         digest = hashlib.sha256(map_raw).hexdigest()

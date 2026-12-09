@@ -279,6 +279,27 @@ class MapCoverageTests(unittest.TestCase):
                                                separators=(",", ":")) + "\n").encode())
 
 
+    def test_a_step_that_says_applied_is_not_closed(self):
+        import base64
+        blob = base64.b64encode("已生效".encode()).decode("ascii")
+        for expected in ("已生效", blob, "建议先核对。配置尚未生效。", "exit 0"):
+            doc = document([step()])
+            doc["steps"][0]["expected"] = expected
+            code, raw = run(doc)
+            loaded = body((code, raw))
+            dumped = raw.decode("utf-8")
+            if expected in ("建议先核对。配置尚未生效。", "exit 0"):
+                self.assertEqual(code, 0, expected)
+                self.assertEqual(loaded["findings"], [])
+            else:
+                self.assertEqual(code, 1, expected)
+                self.assertIn({"finding": "step_claims_applied", "detail": "s1"}, loaded["findings"])
+            self.assertNotIn("CLOSED", loaded["result"])
+            self.assertNotIn(blob, dumped)
+            self.assertNotIn("已生效", dumped)
+            self.assertNotIn("evidence_stage", loaded)
+
+
 class CapabilityMapTests(unittest.TestCase):
     def test_complete_capability_map_is_not_called_closed(self):
         source = EVIDENCE + " " + FILE_SHA
