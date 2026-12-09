@@ -35,6 +35,14 @@ python3 capabilities/evidence_package/bind.py --repo . --commit <40hex> --ci-hea
 python3 capabilities/evidence_package/encoded_transfer.py --original FILE --transfer transfer.json
 ```
 
+## 原命令退出码
+
+[command_exit.py](command_exit.py) 读取 `command-exit/v1`。命令串以 `| tee` 结尾且 `pipefail` 不为 true 时，记录的退出码属于 tee，记 `tee_exit_substituted`，退出 1，`counts_as_task_exit` 为 false。没有这种替换时退出 0。两种结果都不执行命令，也不把退出码重算出来，`original_exit_recomputed` 与 `business_pass` 恒为 `NOT_TESTED`。
+
+```bash
+python3 capabilities/evidence_package/command_exit.py --record record.json
+```
+
 ## 地图与回滚
 
 功能地图见 [feature-map.json](feature-map.json)，覆盖契约解析、描述符边界、真实摘要核验、资源预算、只读与CLI。
