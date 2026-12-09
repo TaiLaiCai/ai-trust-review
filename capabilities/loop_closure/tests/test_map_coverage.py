@@ -194,7 +194,11 @@ class CapabilityMapTests(unittest.TestCase):
             "producer": "生产方",
             "steps": [{"id": "s1", "command": "python3 -m unittest", "expected": "exit 0",
                        "measured_source": source}],
-            "independent_verification": {"status": "REPRODUCED", "verifier": "验收方", "head_sha": "abc"},
+            "independent_verification": {
+                "status": "REPRODUCED",
+                "verifier": "验收方",
+                "head_sha": "1526ea1bc733612dba4f814ecb220ea2330e0646",
+            },
         }
         raw = encode(document)
         digest = hashlib.sha256(raw).hexdigest()
@@ -204,7 +208,25 @@ class CapabilityMapTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(parsed["result"], "NO_REGRESSION")
         self.assertEqual(parsed["measured"], [{"id": "s1", "sha256": FILE_SHA}])
+        self.assertNotIn("head_not_in_repo", names((code, out)))
         self.assertNotIn("CLOSED", parsed["result"])
+
+    def test_a_reproduced_head_must_be_a_commit(self):
+        source = EVIDENCE + " " + FILE_SHA
+        document = {
+            "capability": "example/v1",
+            "producer": "生产方",
+            "steps": [{"id": "s1", "command": "python3 -m unittest", "expected": "exit 0",
+                       "measured_source": source}],
+            "independent_verification": {"status": "REPRODUCED", "verifier": "验收方", "head_sha": "abc"},
+        }
+        raw = encode(document)
+        digest = hashlib.sha256(raw).hexdigest()
+        receipt = {"schema_version": "loop-map-receipt/v1", "map_sha256": digest, "steps": [{"id": "s1"}]}
+        code, out = m.assess_capability_map(raw, encode(receipt), digest, ALIASES, root=REPO)
+        self.assertEqual(code, 1)
+        self.assertIn("head_not_in_repo", names((code, out)))
+        self.assertNotIn("CLOSED", json.loads(out)["result"])
 
     def test_non_reproduced_status_fails_when_receipt_and_sha_align(self):
         source = EVIDENCE + " " + FILE_SHA

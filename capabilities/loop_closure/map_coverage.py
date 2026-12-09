@@ -300,8 +300,9 @@ def assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None, root=Non
 
 CAPABILITY_SCOPE = (
     "capability feature-map coverage; a measured source is a file that was read "
-    "and not executed; a NOT_TESTED verifier stays a finding; exit 0 is not loop "
-    "closure, not a history ratchet result, and not a stage change"
+    "and not executed; a reproduced verification head must be a commit object; "
+    "a NOT_TESTED verifier stays a finding; exit 0 is not loop closure, not a "
+    "history ratchet result, and not a stage change"
 )
 
 
@@ -347,6 +348,14 @@ def assess_capability_map(map_raw, receipt_raw=None, expected_map_sha256=None, a
                 "finding": "author_alias_self_check",
                 "detail": f"author {author!r} and verifier {verifier!r} are the same identity",
             })
+        if reproduced:
+            head = block.get("head_sha") if isinstance(block, dict) else None
+            if (
+                not isinstance(head, str)
+                or not re.fullmatch(r"[0-9a-f]{40}", head)
+                or not _DETECT.commit_object(base, head)
+            ):
+                findings.append({"finding": "head_not_in_repo", "detail": "independent_verification"})
         steps = document.get("steps")
         map_ids = set()
         measured = []
