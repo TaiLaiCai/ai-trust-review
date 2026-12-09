@@ -7,6 +7,7 @@ import base64
 import hashlib
 import importlib.util
 import json
+import re
 from pathlib import Path
 import tempfile
 import unittest
@@ -26,7 +27,37 @@ def cite(root, name, text):
     return f"{name} {digest}"
 
 
+def plant_scripts(root, command):
+    texts = [command]
+    compact = "".join(command.split())
+    if re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", compact) and len(compact) >= 8 and len(compact) % 4 == 0:
+        try:
+            texts.append(base64.b64decode(compact, validate=True).decode("utf-8"))
+        except (ValueError, UnicodeError):
+            pass
+    if re.fullmatch(r"[0-9A-Fa-f]+", compact) and len(compact) >= 8 and len(compact) % 2 == 0:
+        try:
+            texts.append(bytes.fromhex(compact).decode("utf-8"))
+        except (ValueError, UnicodeError):
+            pass
+    for text in texts:
+        _plant_script_paths(root, text)
+
+
+def _plant_script_paths(root, command):
+    for match in re.findall(r"[\w./-]+\.(?:py|js|sh)", command):
+        if match.startswith("/") or ".." in match.split("/"):
+            continue
+        relative = match[2:] if match.startswith("./") else match
+        path = root.joinpath(*[part for part in relative.split("/") if part and part != "."])
+        if path.exists():
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("def main():\n    return 1\n", encoding="utf-8")
+
+
 def event(root, task_id, command, texts=None):
+    plant_scripts(root, command)
     texts = {} if texts is None else texts
     body = {"task_id": task_id, "command": command, "dimensions": {}}
     for role in ROLES:
@@ -66,6 +97,40 @@ class BusinessDimensionsTest(unittest.TestCase):
         self.assertEqual(len(loaded["observed"]), 8)
         self.assertNotIn("evidence_stage", loaded)
         self.assertNotIn("effective_stage", loaded)
+
+    def test_an_unread_script_is_not_a_business_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            marker = root / "ran"
+            item = event(root, "pack-1", f"python3 tools/pack.py {marker}")
+            (root / "tools" / "pack.py").unlink()
+            code, loaded = parsed([item], root)
+            self.assertEqual(code, 1)
+            self.assertIn({"finding": "command_script_absent", "detail": "pack-1"}, loaded["findings"])
+            self.assertFalse(marker.exists())
+            self.assertFalse(loaded["command_executed"])
+            self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+            for name, text, finding in (
+                ("blank.py", " \n", "command_script_blank"),
+                ("status.py", "PASS\n", "command_script_status"),
+            ):
+                script = root / "tools" / name
+                script.write_text(text, encoding="utf-8")
+                code, loaded = parsed([event(root, "pack-1", f"python3 tools/{name}")], root)
+                dumped = json.dumps(loaded, ensure_ascii=False)
+                self.assertEqual(code, 1, name)
+                self.assertIn({"finding": finding, "detail": "pack-1"}, loaded["findings"])
+                if name == "status.py":
+                    self.assertNotIn("已生效", dumped)
+                self.assertFalse(loaded["command_executed"])
+                self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+            script = root / "tools" / "real.py"
+            script.write_text("def main():\n    return 1\n", encoding="utf-8")
+            code, loaded = parsed([event(root, "pack-1", "python3 tools/real.py")], root)
+            self.assertEqual(code, 0, loaded)
+            self.assertEqual(loaded["findings"], [])
+            self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+            self.assertFalse(loaded["command_executed"])
 
     def test_a_blank_file_is_not_a_dimension(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -346,8 +411,9 @@ class BusinessDimensionsTest(unittest.TestCase):
                 event(root, "pack-1", "python3 /tmp/pack.py", pack("pack")),
                 event(root, "pack-2", "python3 tools/note.py", pack("note")),
             ], root)
-        self.assertEqual(code, 0)
-        self.assertEqual(loaded["findings"], [])
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "command_script_not_file", "detail": "pack-1"}, loaded["findings"])
+        self.assertNotIn("same_command", [item["finding"] for item in loaded["findings"]])
         self.assertEqual(loaded["s2_05"], "NOT_TESTED")
         self.assertFalse(loaded["counted"])
         self.assertFalse(loaded["command_executed"])

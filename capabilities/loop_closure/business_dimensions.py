@@ -49,7 +49,8 @@ SCOPE = (
     "including those words inside a shell -c script), "
     "an empty shell script, a colon builtin, python -c, node -e, perl -e, ruby -e, or php -r, "
     "refusal, or identity command is not a business run; the same task, "
-    "artifact, or rerun is not counted twice; the same command text under "
+    "artifact, or rerun is not counted twice; a python or node script that "
+    "was not read is not a business run; the same command text under "
     "another id is the same task, including when one side is only a shell -c, "
     "env, command, or sudo wrapper, a base64 or hex encoding of that command, "
     "or the same program under another path; "
@@ -161,6 +162,41 @@ def _inline_python(words):
     if flags is None:
         return False
     return any(_eval_flag(word, flag) for word in words[1:] for flag in flags)
+
+
+_INTERPRETERS = {"python", "python2", "python3", "node", "nodejs"}
+_SCRIPT_SUFFIX = (".py", ".js", ".sh")
+
+
+def _script_word(leaf):
+    """The script path a python or node leaf names. Nothing is executed."""
+    if not leaf or _EXIT._basename(leaf[0]) not in _INTERPRETERS:
+        return None
+    for word in leaf[1:]:
+        if word.startswith("-"):
+            continue
+        if word.endswith(_SCRIPT_SUFFIX):
+            return word
+        return None
+    return None
+
+
+def _note_script(base, task_id, leaf, findings):
+    word = _script_word(leaf)
+    if word is None:
+        return
+    kind, _digest = _MAP.observe_file(base, word)
+    if kind == "file":
+        return
+    if kind == "blank":
+        finding = "command_script_blank"
+    elif kind == "status":
+        finding = "command_script_status"
+    elif kind == "absent":
+        finding = "command_script_absent"
+    else:
+        finding = "command_script_not_file"
+    findings.append({"finding": finding, "detail": task_id})
 
 
 def _leaf_commands(command):
@@ -311,6 +347,8 @@ def assess_business_dimensions(record_raw, root=None):
                 or any(leaf == (":",) or _inline_python(leaf) for leaf in leaves)
             ):
                 findings.append({"finding": "not_a_business_command", "detail": task_id})
+            for leaf in leaves:
+                _note_script(base, task_id, leaf, findings)
             command_key = leaves
             previous_command = seen_commands.get(command_key)
             if previous_command is not None and previous_command != task_id:
