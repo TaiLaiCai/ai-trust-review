@@ -9,7 +9,9 @@ script is read as text and is not executed. The same task, artifact, or
 rerun cannot be counted again under another id. The same command text
 under another id is the same task. A shell ``-c`` wrapper is peeled off
 before that comparison, and so are ``env``, ``command``, ``sudo``, and a
-leading assignment, so ``env python3 tools/pack.py`` is the same command as
+leading assignment. The program is compared by its basename, and ``./``,
+repeated slashes, and ``..`` in an argument are collapsed, so
+``/usr/bin/python3 ./tools/pack.py`` is the same command as
 ``python3 tools/pack.py``. An empty script, a ``:`` command, or ``python -c``
 is not a business run. The same six dimension bytes under
 another id are the same task.
@@ -46,7 +48,8 @@ SCOPE = (
     "refusal, or identity command is not a business run; the same task, "
     "artifact, or rerun is not counted twice; the same command text under "
     "another id is the same task, including when one side is only a shell -c, "
-    "env, command, or sudo wrapper; the same six dimension bytes under another "
+    "env, command, or sudo wrapper, or the same program under another path; "
+    "the same six dimension bytes under another "
     "id are the same task; s2_05 is NOT_TESTED; exit 0 "
     "is not three real tasks and not a stage change"
 )
@@ -91,12 +94,39 @@ def _dropped_empty_script(words):
     return False
 
 
+def _norm_arg(word):
+    """Collapse ``./``, repeated slashes, and ``..`` without touching the filesystem."""
+    if word.startswith("-") or "\\" in word or ":" in word:
+        return word
+    absolute = word.startswith("/")
+    parts = []
+    for part in word.split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if parts and parts[-1] != "..":
+                parts.pop()
+            elif not absolute:
+                parts.append("..")
+            continue
+        parts.append(part)
+    if not parts:
+        return "/" if absolute else "."
+    joined = "/".join(parts)
+    return "/" + joined if absolute else joined
+
+
 def _program_words(words):
     """The program and its arguments after assignments and known wrappers."""
     index = _EXIT._after_wrappers(words)
     if index is None or index >= len(words):
-        return tuple(words)
-    return tuple(words[index:])
+        chosen = tuple(words)
+    else:
+        chosen = tuple(words[index:])
+    if not chosen:
+        return chosen
+    program = _EXIT._basename(chosen[0])
+    return (program,) + tuple(_norm_arg(word) for word in chosen[1:])
 
 
 def _inline_python(words):
