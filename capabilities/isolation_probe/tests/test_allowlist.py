@@ -1,6 +1,8 @@
 import importlib.util
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -61,6 +63,33 @@ class AllowlistTests(unittest.TestCase):
         details = {(item["finding"], item["detail"]) for item in report["findings"]}
         self.assertIn(("reserved_tool_removed", "promote"), details)
         self.assertIn(("expiry_removed", "执行·Grok"), details)
+
+    def test_a_wider_file_cannot_replace_the_frozen_baseline(self):
+        widened = json.loads(FIXTURE.read_text(encoding="utf-8"))
+        widened["stages"]["1"]["tools"].append("promote")
+        path = self.write("wide.json", widened)
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPT), "--baseline", str(path), "--candidate", str(path)],
+            capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(proc.returncode, 1)
+        report = json.loads(proc.stdout)
+        self.assertEqual(report["findings"][0]["finding"], "baseline_not_frozen")
+        self.assertIs(report["baseline_frozen"], False)
+        self.assertIs(report["h2_hard_limit"], False)
+        self.assertNotIn("evidence_stage", report)
+
+    def test_the_pinned_file_matches_itself(self):
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPT), "--baseline", str(FIXTURE), "--candidate", str(FIXTURE)],
+            capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        report = json.loads(proc.stdout)
+        self.assertIs(report["baseline_frozen"], True)
+        self.assertEqual(report["baseline_sha256"], allow.FROZEN_BASELINE_SHA256)
+        self.assertFalse(report["widened"])
+        self.assertIs(report["h2_hard_limit"], False)
 
     def test_removing_a_tool_is_not_widening(self):
         self.baseline["stages"]["2"]["tools"].remove("run_tests")
