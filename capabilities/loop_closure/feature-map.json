@@ -160,6 +160,17 @@
       ]
     },
     {
+      "id": "tool-split",
+      "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
+      "expected": "tool-split/v1: a missing or unrun CLI is exit 1; claiming the capability is executable is exit 1; exit 0 does not launch a CLI and is not a stage change",
+      "tests": [
+        "test_installed_in_the_skill_and_a_missing_cli_is_blocked",
+        "test_a_present_binary_does_not_make_the_capability_executable",
+        "test_unprobed_cli_stays_not_tested",
+        "test_present_cli_without_an_executable_claim_is_still_not_a_stage"
+      ]
+    },
+    {
       "id": "fingerprint",
       "command": "python3 capabilities/loop_closure/detect.py --version",
       "expected": "exit 0 printing v1 plus full sha256 of detect.py, locked by test",
