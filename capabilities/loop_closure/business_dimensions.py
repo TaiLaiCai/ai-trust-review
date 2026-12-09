@@ -12,12 +12,14 @@ before that comparison, and so are ``env``, ``command``, ``sudo``, and a
 leading assignment. The program is compared by its basename, and ``./``,
 repeated slashes, and ``..`` in an argument are collapsed, so
 ``/usr/bin/python3 ./tools/pack.py`` is the same command as
-``python3 tools/pack.py``. An empty script, a ``:`` command, or ``python -c``
-is not a business run. The same six dimension bytes under
+``python3 tools/pack.py``. A base64 or hex blob is decoded as text before
+that comparison and is not executed. An empty script, a ``:`` command, or
+``python -c`` is not a business run. The same six dimension bytes under
 another id are the same task.
 This does not see a platform event. s2_05 stays
 NOT_TESTED. Exit 0 is not three real tasks and is not a stage change.
 """
+import base64
 import importlib.util
 import re
 from pathlib import Path
@@ -48,7 +50,8 @@ SCOPE = (
     "refusal, or identity command is not a business run; the same task, "
     "artifact, or rerun is not counted twice; the same command text under "
     "another id is the same task, including when one side is only a shell -c, "
-    "env, command, or sudo wrapper, or the same program under another path; "
+    "env, command, or sudo wrapper, a base64 or hex encoding of that command, "
+    "or the same program under another path; "
     "the same six dimension bytes under another "
     "id are the same task; s2_05 is NOT_TESTED; exit 0 "
     "is not three real tasks and not a stage change"
@@ -178,6 +181,46 @@ def _command_texts(command):
                 pending.append(script)
 
 
+def _decoded_text(raw):
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return None
+    if not text.strip() or not re.search(r"[A-Za-z]", text):
+        return None
+    if any(not (ch.isprintable() or ch in "\n\t") for ch in text):
+        return None
+    return text
+
+
+def _decode_command(command):
+    """A base64 or hex blob of a command line. The text is not executed."""
+    compact = "".join(command.split())
+    texts = []
+    if (
+        re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", compact)
+        and len(compact) >= 16
+        and len(compact) % 4 == 0
+    ):
+        try:
+            text = _decoded_text(base64.b64decode(compact, validate=True))
+        except (ValueError, TypeError):
+            text = None
+        if text is not None:
+            texts.append(text)
+    if re.fullmatch(r"[0-9a-fA-F]+", compact) and len(compact) >= 16 and len(compact) % 2 == 0:
+        try:
+            text = _decoded_text(bytes.fromhex(compact))
+        except ValueError:
+            text = None
+        if text is not None:
+            texts.append(text)
+    for text in texts:
+        if re.search(r"[\s;|&]", text):
+            return text
+    return texts[-1] if texts else None
+
+
 def _cite(root, value, where, role, findings, observed, digests):
     if not isinstance(value, str) or SOURCE.fullmatch(value) is None:
         findings.append({"finding": "dimension_not_file", "detail": f"{where} {role}"})
@@ -233,9 +276,11 @@ def assess_business_dimensions(record_raw, root=None):
             command = event["command"]
             if not isinstance(command, str) or not command.strip():
                 raise InputError("invalid command")
-            leaves = _leaf_commands(command)
+            decoded = _decode_command(command)
+            examined = decoded if decoded is not None else command
+            leaves = _leaf_commands(examined)
             if (
-                any(NON_BUSINESS.search(text) for text in _command_texts(command))
+                any(NON_BUSINESS.search(text) for text in _command_texts(examined))
                 or not leaves
                 or any(leaf == (":",) or _inline_python(leaf) for leaf in leaves)
             ):

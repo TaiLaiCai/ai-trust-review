@@ -3,6 +3,7 @@
 The files are read. The command text is not executed. Exit 0 does not count
 a streak and does not write a stage.
 """
+import base64
 import hashlib
 import importlib.util
 import json
@@ -131,6 +132,21 @@ class BusinessDimensionsTest(unittest.TestCase):
         self.assertIn({"finding": "not_a_business_command", "detail": "empty-1"}, loaded["findings"])
         self.assertFalse(loaded["command_executed"])
         self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+        for inner in ("echo done", "true", "sh -c 'echo done'"):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                marker = root / "ran"
+                raw = f"{inner}; touch {marker}".encode()
+                for blob in (base64.b64encode(raw).decode("ascii"), raw.hex()):
+                    code, loaded = parsed([event(root, "enc-1", blob)], root)
+                    self.assertEqual(code, 1, blob)
+                    self.assertIn(
+                        {"finding": "not_a_business_command", "detail": "enc-1"},
+                        loaded["findings"],
+                    )
+                    self.assertFalse(loaded["command_executed"])
+                    self.assertFalse(marker.exists())
+                    self.assertNotIn(blob, json.dumps(loaded))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             code, loaded = parsed([event(root, "build-1", "go build ./cmd")], root)
@@ -301,6 +317,29 @@ class BusinessDimensionsTest(unittest.TestCase):
             code, loaded = parsed([
                 event(root, "pack-1", "python3 /tmp/pack.py", pack("pack")),
                 event(root, "pack-2", "python3 tools/note.py", pack("note")),
+            ], root)
+        self.assertEqual(code, 0)
+        self.assertEqual(loaded["findings"], [])
+        self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+        self.assertFalse(loaded["counted"])
+        self.assertFalse(loaded["command_executed"])
+        encoded_pack = base64.b64encode(b"python3 tools/pack.py").decode("ascii")
+        encoded_note = base64.b64encode(b"python3 tools/note.py").decode("ascii")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code, loaded = parsed([
+                event(root, "pack-1", "python3 tools/pack.py", pack("pack")),
+                event(root, "pack-2", encoded_pack, pack("wrap")),
+            ], root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "same_command", "detail": "pack-2"}, loaded["findings"])
+        self.assertFalse(loaded["command_executed"])
+        self.assertNotIn(encoded_pack, json.dumps(loaded))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code, loaded = parsed([
+                event(root, "pack-1", "python3 tools/pack.py", pack("pack")),
+                event(root, "pack-2", encoded_note, pack("note")),
             ], root)
         self.assertEqual(code, 0)
         self.assertEqual(loaded["findings"], [])
