@@ -323,6 +323,86 @@ def _note_cargo(base, task_id, leaf, findings):
     _record_named_file(base, task_id, manifest or "Cargo.toml", findings)
 
 
+_BUILD_MANIFESTS = {
+    ("mvn", "package"): ("pom.xml",),
+    ("mvn", "compile"): ("pom.xml",),
+    ("gradle", "build"): ("build.gradle", "build.gradle.kts"),
+    ("gradle", "assemble"): ("build.gradle", "build.gradle.kts"),
+    ("bun", "build"): ("package.json",),
+}
+
+
+def _note_one_of(base, task_id, names, findings):
+    kinds = []
+    for name in names:
+        kind, _digest = _MAP.observe_file(base, name)
+        kinds.append(kind)
+    if "file" in kinds:
+        return
+    if "status" in kinds:
+        finding = "command_target_status"
+    elif "blank" in kinds:
+        finding = "command_target_blank"
+    elif any(kind != "absent" for kind in kinds):
+        finding = "command_target_not_file"
+    else:
+        finding = "command_target_absent"
+    findings.append({"finding": finding, "detail": task_id})
+
+
+def _note_build_manifest(base, task_id, leaf, findings):
+    """Read the manifest a build tool names. The file is not executed."""
+    if not leaf:
+        return
+    program = _EXIT._basename(leaf[0])
+    words = [word for word in leaf[1:] if not word.startswith("-")]
+    sub = words[0] if words else ""
+    names = _BUILD_MANIFESTS.get((program, sub))
+    if names is not None:
+        _note_one_of(base, task_id, names, findings)
+        return
+    if program == "dotnet" and sub == "build":
+        named = [word for word in words[1:] if word.endswith(".csproj")]
+        if named:
+            _record_named_file(base, task_id, named[0], findings)
+            return
+        try:
+            found = sorted(name for name in os.listdir(base) if name.endswith(".csproj"))
+        except OSError:
+            findings.append({"finding": "command_target_not_file", "detail": task_id})
+            return
+        if not found:
+            findings.append({"finding": "command_target_absent", "detail": task_id})
+            return
+        _note_one_of(base, task_id, found, findings)
+        return
+    if program != "cmake":
+        return
+    if "--build" in leaf:
+        index = leaf.index("--build")
+        if index + 1 >= len(leaf) or leaf[index + 1].startswith("-"):
+            findings.append({"finding": "command_target_absent", "detail": task_id})
+            return
+        directory = leaf[index + 1].strip("/")
+        relative = "CMakeCache.txt" if directory in ("", ".") else directory + "/CMakeCache.txt"
+        _record_named_file(base, task_id, relative, findings)
+        return
+    source = None
+    index = 1
+    while index < len(leaf):
+        word = leaf[index]
+        if word == "-S" and index + 1 < len(leaf):
+            source = leaf[index + 1]
+            index += 2
+            continue
+        index += 1
+    if not source or source in (".", "./"):
+        relative = "CMakeLists.txt"
+    else:
+        relative = source.strip("/") + "/CMakeLists.txt"
+    _record_named_file(base, task_id, relative, findings)
+
+
 def _leaf_commands(command):
     """Simple commands after shell ``-c`` scripts and wrappers are peeled off."""
     leaves = []
@@ -476,6 +556,7 @@ def assess_business_dimensions(record_raw, root=None):
                 _note_go_target(base, task_id, leaf, findings)
                 _note_make(base, task_id, leaf, findings)
                 _note_cargo(base, task_id, leaf, findings)
+                _note_build_manifest(base, task_id, leaf, findings)
             command_key = leaves
             previous_command = seen_commands.get(command_key)
             if previous_command is not None and previous_command != task_id:

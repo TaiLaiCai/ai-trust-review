@@ -294,6 +294,31 @@ class BusinessDimensionsTest(unittest.TestCase):
             self.assertEqual(loaded["findings"], [])
             self.assertEqual(loaded["s2_05"], "NOT_TESTED")
             self.assertFalse(loaded["command_executed"])
+        for command, name, body, task in (
+            ("mvn package", "pom.xml", "<project></project>\n", "mvn-1"),
+            ("gradle build", "build.gradle", "tasks.register('build')\n", "gradle-1"),
+            ("dotnet build", "App.csproj", "<Project></Project>\n", "dotnet-1"),
+            ("bun build", "package.json", "{\"name\":\"demo\"}\n", "bun-1"),
+            ("cmake -S .", "CMakeLists.txt", "cmake_minimum_required(VERSION 3.16)\n", "cmake-1"),
+        ):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                code, loaded = parsed([event(root, task, command)], root)
+                self.assertEqual(code, 1, command)
+                self.assertIn({"finding": "command_target_absent", "detail": task}, loaded["findings"])
+                self.assertFalse(loaded["command_executed"])
+                self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+                (root / name).write_text(body, encoding="utf-8")
+                code, loaded = parsed([event(root, task, command)], root)
+                self.assertEqual(code, 0, loaded)
+                self.assertEqual(loaded["findings"], [])
+                self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+                self.assertFalse(loaded["command_executed"])
+                (root / name).write_text("PASS\n", encoding="utf-8")
+                code, loaded = parsed([event(root, task, command)], root)
+                self.assertEqual(code, 1, command)
+                self.assertIn({"finding": "command_target_status", "detail": task}, loaded["findings"])
+                self.assertEqual(loaded["s2_05"], "NOT_TESTED")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             code, loaded = parsed([event(root, "node-1", "node tools/pack.js")], root)
