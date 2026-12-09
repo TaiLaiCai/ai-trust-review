@@ -211,6 +211,33 @@ class RoundRecordTest(unittest.TestCase):
                 self.assertEqual(loaded["challenges_executed"], "NOT_TESTED")
             self.assertNotIn("evidence_stage", loaded)
 
+    def test_a_noop_source_is_not_a_delivery(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(["git", "init"], cwd=root, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "rounds@example.com"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.name", "rounds"], cwd=root, check=True)
+            (root / "keep.txt").write_text("keep\n", encoding="utf-8")
+            subprocess.run(["git", "add", "keep.txt"], cwd=root, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "keep"], cwd=root, check=True, capture_output=True)
+            head = subprocess.run(
+                ["git", "rev-parse", "HEAD"], cwd=root, check=True, capture_output=True, text=True,
+            ).stdout.strip()
+            (root / "const.py").write_text("def main():\n    return 1\n", encoding="utf-8")
+            (root / "empty.java").write_text("class App { int run(){ return 1; } }\n", encoding="utf-8")
+            (root / "note.txt").write_text("这一轮交付了打包结果。\n", encoding="utf-8")
+            document = record()
+            for item, name in zip(document["rounds"], ("const.py", "empty.java", "note.txt")):
+                item["business_delivery"] = name
+                item["independent_acceptance"]["head_sha"] = head
+            code, loaded = parsed(document, root=root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "delivery_noop", "detail": "R1"}, loaded["findings"])
+        self.assertIn({"finding": "delivery_noop", "detail": "R2"}, loaded["findings"])
+        self.assertEqual([item["id"] for item in loaded["deliveries"]], ["R3"])
+        self.assertEqual(loaded["challenges_executed"], "NOT_TESTED")
+        self.assertNotIn("evidence_stage", loaded)
+
     def test_a_blank_file_is_not_a_delivery(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

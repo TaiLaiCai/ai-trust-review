@@ -42,7 +42,8 @@ SCOPE = (
     "three public categories; each delivery is a file that was read and not "
     "executed; an empty or whitespace-only file is not a delivery; a file "
     "that is only a refusal is not a delivery; a file that is only a status "
-    "word is not a delivery; the same "
+    "word is not a delivery; a source file that is only a no-op or a constant "
+    "return is not a delivery; the same "
     "delivery bytes are not another round; each head sha "
     "is a commit object; challenge text is not stored; "
     "challenges_executed is NOT_TESTED; exit 0 is not a stage change"
@@ -58,6 +59,25 @@ def _load_map():
 
 
 _MAP = _load_map()
+_DIM = None
+
+
+def _dimensions():
+    global _DIM
+    if _DIM is None:
+        path = Path(__file__).resolve().with_name("business_dimensions.py")
+        spec = importlib.util.spec_from_file_location("loop_closure_dimensions_for_rounds", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _DIM = module
+    return _DIM
+
+
+def _delivery_noop(base, relative):
+    kind, raw = _MAP.read_regular(base, relative)
+    if kind != "file" or raw is None:
+        return False
+    return _dimensions().file_is_noop(relative, raw)
 REFUSALS = frozenset({"拒绝", "已拒绝", "拒绝题", "拒绝挑战", "refused", "refusal"})
 InputError = _MAP.InputError
 normalize_name = _MAP.normalize_name
@@ -227,6 +247,8 @@ def assess_rounds(record_raw, root=None):
                     findings.append({"finding": "refusal_replaced_delivery", "detail": expected})
                 elif kind == "status":
                     findings.append({"finding": "delivery_status", "detail": expected})
+                elif kind == "file" and _delivery_noop(base, delivery):
+                    findings.append({"finding": "delivery_noop", "detail": expected})
                 elif kind == "file":
                     deliveries.append({"id": expected, "sha256": digest})
                     previous = seen_deliveries.get(digest)

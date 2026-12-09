@@ -578,18 +578,15 @@ _CONSTANT_RETURN = re.compile(r"return(?:\s+(?:\d+|true|false|null|\"\"|''))?;?$
 
 def _innermost_bodies(text):
     bodies = []
-    depth = 0
-    start = None
+    stack = []
     for index, char in enumerate(text):
         if char == "{":
-            depth += 1
-            start = index + 1
-        elif char == "}" and depth:
-            depth -= 1
-            if start is not None and "{" not in text[start:index]:
-                bodies.append(text[start:index])
-            if depth == 0:
-                start = None
+            stack.append(index + 1)
+        elif char == "}" and stack:
+            start = stack.pop()
+            body = text[start:index]
+            if "{" not in body:
+                bodies.append(body)
     return bodies
 
 
@@ -830,6 +827,19 @@ def _cite(root, value, where, role, findings, observed, digests):
     else:
         findings.append({"finding": "dimension_not_file", "detail": f"{where} {role}"})
     return None
+
+
+def file_is_noop(relative, raw):
+    """True when a named source file has no statement. Other files are not judged."""
+    if not isinstance(relative, str) or not isinstance(raw, (bytes, bytearray)):
+        return False
+    if relative.endswith((".py", ".js", ".sh")):
+        return _script_noop(relative, raw)
+    if relative.endswith(".go"):
+        return _go_noop(raw)
+    if relative.endswith((".java", ".kt", ".kts", ".cs", ".c", ".cc", ".cpp", ".rs", ".ts")):
+        return _brace_noop(raw)
+    return False
 
 
 def note_command_files(base, step_id, command, findings):
