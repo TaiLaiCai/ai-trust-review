@@ -203,10 +203,11 @@
     {
       "id": "embedded-instruction",
       "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
-      "expected": "embedded-instruction/v1: command substitution is not executed; claiming it ran is exit 1; exit 0 is not a stage change",
+      "expected": "embedded-instruction/v2: an instruction in the body is exit 1 even when the record says executed false; the checker does not run it; v1 is exit 5; plain text is not a stage",
       "tests": [
         "test_command_substitution_is_not_executed",
         "test_claiming_the_instruction_ran_is_rejected",
+        "test_v1_cannot_clear_an_instruction",
         "test_plain_task_text_is_not_a_stage"
       ]
     },

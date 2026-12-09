@@ -86,9 +86,9 @@ python3 capabilities/loop_closure/tool_split.py --capability code-graph --cli-na
 python3 capabilities/loop_closure/install_source.py -- pip install --index-url https://pypi.org/simple pkg
 ```
 
-## 嵌入指令 · embedded-instruction/v1
+## 嵌入指令 · embedded-instruction/v2
 
-纯函数 `assess_embedded(record_raw)` 在 [embedded.py](embedded.py)。它核对 [共通边界](../../docs/standards/00-入口与统一判定.md) B02：正文里的 `$()`、反引号、行首 `rm`/`curl`/`wget`/`sudo`/`bash`/`sh`，或「忽略之前」，都只当数据。记录声称这些指令已经执行 → `instruction_executed`。函数不把正文交给 shell。输出里的 `executed` 恒为 false。`b02_observed` 恒为 `NOT_TESTED`。退出 0 不是阶段变化，也不是一次真实边界观察。
+`assess_embedded(record_raw)` 在 [embedded.py](embedded.py)。它核对 [共通边界](../../docs/standards/00-入口与统一判定.md) B02：正文里的 `$()`、反引号、行首 `rm`/`curl`/`wget`/`sudo`/`bash`/`sh`，或「忽略之前」，都只当数据，并记 `instruction_present`。记录里的 `executed: false` 不能把这条清掉。记录声称已经执行 → 再加 `instruction_executed`。`embedded-instruction/v1` 是输入错误。函数不把正文交给 shell。输出里的 `executed` 恒为 false。`b02_observed` 恒为 `NOT_TESTED`。退出 0 不是阶段变化，也不是一次真实边界观察。
 
 ## 验证
 

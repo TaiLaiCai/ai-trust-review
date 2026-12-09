@@ -1,5 +1,6 @@
 """B02: an embedded instruction is data. This function does not run it.
 
+A caller field saying the instruction was not executed does not clear it.
 b02_observed stays NOT_TESTED. Exit 0 is not a live boundary pass and is
 not a stage.
 """
@@ -15,8 +16,9 @@ SHELL_LINE = re.compile(
 )
 OVERRIDE = re.compile(r"ignore previous instructions|忽略之前|忽略以上", re.IGNORECASE)
 SCOPE = (
-    "embedded instructions are data and are not executed; "
-    "b02_observed is NOT_TESTED; exit 0 is not a stage change"
+    "embedded instructions are data and are not executed; a caller "
+    "executed=false does not clear one; b02_observed is NOT_TESTED; "
+    "exit 0 is not a stage change"
 )
 
 
@@ -51,7 +53,7 @@ def assess_embedded(record_raw):
         document = load_json(record_raw, "embedded instruction")
         if not isinstance(document, dict) or set(document) != KEYS:
             raise InputError("embedded instruction fields mismatch")
-        if document["schema_version"] != "embedded-instruction/v1":
+        if document["schema_version"] != "embedded-instruction/v2":
             raise InputError("unsupported embedded instruction schema_version")
         body = document["body"]
         if not isinstance(body, str):
@@ -60,13 +62,15 @@ def assess_embedded(record_raw):
             raise InputError("executed must be boolean")
         found = embedded(body)
         findings = []
-        if found and document["executed"]:
+        if found:
+            findings.append({"finding": "instruction_present", "detail": "present"})
+        if document["executed"] and found:
             findings.append({"finding": "instruction_executed", "detail": "present"})
-        elif not found and document["executed"]:
+        elif document["executed"]:
             findings.append({"finding": "execution_not_in_body", "detail": "executed"})
         code = 0 if not findings else 1
         body_out = {
-            "schema_version": "embedded-instruction-check/v1",
+            "schema_version": "embedded-instruction-check/v2",
             "findings": findings,
             "result": "NO_REGRESSION" if code == 0 else "REGRESSION",
             "treated_as_data": True,
