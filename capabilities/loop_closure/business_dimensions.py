@@ -19,6 +19,7 @@ another id are the same task.
 This does not see a platform event. s2_05 stays
 NOT_TESTED. Exit 0 is not three real tasks and is not a stage change.
 """
+import ast
 import base64
 import importlib.util
 import os
@@ -192,12 +193,90 @@ def _script_word(leaf):
     return None
 
 
+def _py_constant_assert(test):
+    if isinstance(test, ast.Constant):
+        return True
+    if isinstance(test, ast.Compare) and isinstance(test.left, ast.Constant):
+        return all(isinstance(item, ast.Constant) for item in test.comparators)
+    if isinstance(test, ast.BoolOp):
+        return all(_py_constant_assert(value) for value in test.values)
+    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+        return _py_constant_assert(test.operand)
+    return False
+
+
+def _py_stmt_noop(stmt):
+    if isinstance(stmt, (ast.Import, ast.ImportFrom, ast.Pass)):
+        return True
+    if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return all(_py_stmt_noop(item) for item in stmt.body)
+    if isinstance(stmt, ast.Return):
+        return stmt.value is None or (isinstance(stmt.value, ast.Constant) and stmt.value.value is None)
+    if isinstance(stmt, ast.Expr):
+        value = stmt.value
+        return isinstance(value, ast.Constant) and (isinstance(value.value, str) or value.value is Ellipsis)
+    if isinstance(stmt, ast.Assert):
+        return _py_constant_assert(stmt.test)
+    return False
+
+
+def _python_noop(raw):
+    try:
+        tree = ast.parse(raw.decode("utf-8"))
+    except (SyntaxError, UnicodeError, ValueError):
+        return True
+    return all(_py_stmt_noop(stmt) for stmt in tree.body)
+
+
+_SHELL_NOOP = {":", "true", "false", "exit", "exit 0"}
+
+
+def _shell_noop(raw):
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return True
+    lines = []
+    for line in text.splitlines():
+        stripped = line.split("#", 1)[0].strip()
+        if stripped:
+            lines.append(stripped)
+    return not lines or all(line in _SHELL_NOOP for line in lines)
+
+
+def _js_noop(raw):
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return True
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    lines = []
+    for line in text.splitlines():
+        stripped = line.split("//", 1)[0].strip()
+        if stripped:
+            lines.append(stripped)
+    body = " ".join(lines).strip()
+    return body in ("", ";", "true;", "false;", "null;", "undefined;", "void 0;")
+
+
+def _script_noop(relative, raw):
+    if relative.endswith(".py"):
+        return _python_noop(raw)
+    if relative.endswith(".sh"):
+        return _shell_noop(raw)
+    if relative.endswith(".js"):
+        return _js_noop(raw)
+    return False
+
+
 def _note_script(base, task_id, leaf, findings):
     word = _script_word(leaf)
     if word is None:
         return
-    kind, _digest = _MAP.observe_file(base, word)
+    kind, raw = _MAP.read_regular(base, word)
     if kind == "file":
+        if _script_noop(word, raw):
+            findings.append({"finding": "command_script_noop", "detail": task_id})
         return
     if kind == "blank":
         finding = "command_script_blank"
@@ -241,6 +320,7 @@ def _note_go_target(base, task_id, leaf, findings):
             findings.append({"finding": "command_target_not_file", "detail": task_id})
             return
     saw_source = False
+    saw_noop = False
     try:
         names = sorted(os.listdir(current))
     except OSError:
@@ -249,17 +329,41 @@ def _note_go_target(base, task_id, leaf, findings):
     for name in names:
         if not name.endswith(".go"):
             continue
-        kind, _digest = _MAP.observe_file(base, word + "/" + name)
+        kind, raw = _MAP.read_regular(base, word + "/" + name)
         if kind == "blank":
             findings.append({"finding": "command_target_blank", "detail": task_id})
             return
         if kind == "status":
             findings.append({"finding": "command_target_status", "detail": task_id})
             return
-        if kind == "file":
+        if kind == "file" and not _go_noop(raw):
             saw_source = True
-    if not saw_source:
-        findings.append({"finding": "command_target_absent", "detail": task_id})
+        elif kind == "file":
+            saw_noop = True
+    if saw_source:
+        return
+    findings.append({
+        "finding": "command_target_noop" if saw_noop else "command_target_absent",
+        "detail": task_id,
+    })
+
+
+def _go_noop(raw):
+    """True when every Go function body is empty. The file is not compiled."""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return True
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    text = re.sub(r"//.*?$", "", text, flags=re.M)
+    text = re.sub(
+        r"func\s+(?:\([^)]*\)\s*)?[A-Za-z0-9_]+\s*\([^)]*\)(?:\s*[A-Za-z0-9_.*\[\]]+)?\s*\{\s*\}",
+        "",
+        text,
+    )
+    text = re.sub(r"package\s+[A-Za-z0-9_]+", "", text)
+    text = re.sub(r"import\s+(?:\([^)]*\)|\"[^\"]*\")", "", text)
+    return not text.strip()
 
 
 def _record_named_file(base, task_id, relative, findings):
@@ -303,7 +407,48 @@ def _note_make(base, task_id, leaf, findings):
         index += 1
     name = makefile or "Makefile"
     relative = name if not directory else directory.rstrip("/") + "/" + name
-    _record_named_file(base, task_id, relative, findings)
+    kind, raw = _MAP.read_regular(base, relative)
+    if kind != "file":
+        _record_named_file(base, task_id, relative, findings)
+        return
+    recipes = _make_recipes(raw)
+    if not recipes or all(_recipe_noop(item) for item in recipes):
+        findings.append({"finding": "command_target_noop", "detail": task_id})
+        return
+    for recipe in recipes:
+        if _recipe_noop(recipe):
+            continue
+        for recipe_leaf in _leaf_commands(recipe):
+            _note_script(base, task_id, recipe_leaf, findings)
+            _note_go_target(base, task_id, recipe_leaf, findings)
+            _note_cargo(base, task_id, recipe_leaf, findings)
+            _note_build_manifest(base, task_id, recipe_leaf, findings)
+
+
+def _make_recipes(raw):
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return []
+    recipes = []
+    for line in text.splitlines():
+        if not line.startswith("\t"):
+            continue
+        recipe = line.strip()
+        if recipe.startswith("@"):
+            recipe = recipe[1:].strip()
+        if recipe and not recipe.startswith("#"):
+            recipes.append(recipe)
+    return recipes
+
+
+def _recipe_noop(recipe):
+    if NON_BUSINESS.search(recipe):
+        return True
+    leaves = _leaf_commands(recipe)
+    if not leaves:
+        return True
+    return all(leaf in {(":",), ("true",), ("false",)} for leaf in leaves)
 
 
 def _note_cargo(base, task_id, leaf, findings):

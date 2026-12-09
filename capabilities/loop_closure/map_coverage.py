@@ -169,8 +169,8 @@ def _only_status(raw):
     return _decoded_status(folded)
 
 
-def observe_file(root, relative):
-    """Return (kind, sha256 or None). Symlinks are not followed. The file is not executed."""
+def read_regular(root, relative):
+    """Return (kind, raw or None). Symlinks are not followed. The file is not executed."""
     if relative.startswith(("/", "\\")) or "\\" in relative:
         return "not_relative", None
     parts = relative.split("/")
@@ -195,7 +195,6 @@ def observe_file(root, relative):
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
             return "not_regular", None
-        digest = hashlib.sha256()
         chunks = []
         blank = True
         while True:
@@ -205,15 +204,22 @@ def observe_file(root, relative):
             chunks.append(chunk)
             if blank and chunk.strip():
                 blank = False
-            digest.update(chunk)
         raw = b"".join(chunks)
         if blank or _folded_text(raw) == "":
-            return "blank", digest.hexdigest()
+            return "blank", raw
         if _only_status(raw):
-            return "status", digest.hexdigest()
-        return "file", digest.hexdigest()
+            return "status", raw
+        return "file", raw
     finally:
         os.close(fd)
+
+
+def observe_file(root, relative):
+    """Return (kind, sha256 or None). Symlinks are not followed. The file is not executed."""
+    kind, raw = read_regular(root, relative)
+    if raw is None:
+        return kind, None
+    return kind, hashlib.sha256(raw).hexdigest()
 
 
 def record_measured(base, step_id, source, findings, measured):

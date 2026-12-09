@@ -250,7 +250,7 @@ class BusinessDimensionsTest(unittest.TestCase):
             self.assertFalse(loaded["command_executed"])
             package = root / "cmd"
             package.mkdir()
-            (package / "main.go").write_text("package main\nfunc main() {}\n", encoding="utf-8")
+            (package / "main.go").write_text("package main\nfunc main() { println(1) }\n", encoding="utf-8")
             code, loaded = parsed([event(root, "build-1", "go build ./cmd")], root)
             self.assertEqual(code, 0, loaded)
             self.assertEqual(loaded["findings"], [])
@@ -263,6 +263,12 @@ class BusinessDimensionsTest(unittest.TestCase):
             self.assertIn({"finding": "command_target_status", "detail": "build-1"}, loaded["findings"])
             self.assertEqual(loaded["s2_05"], "NOT_TESTED")
             self.assertFalse(loaded["command_executed"])
+            (package / "main.go").write_text("package main\nfunc main() {}\n", encoding="utf-8")
+            code, loaded = parsed([event(root, "build-1", "go build ./cmd")], root)
+            self.assertEqual(code, 1)
+            self.assertIn({"finding": "command_target_noop", "detail": "build-1"}, loaded["findings"])
+            self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+            self.assertFalse(loaded["command_executed"])
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             code, loaded = parsed([event(root, "make-1", "make")], root)
@@ -271,6 +277,15 @@ class BusinessDimensionsTest(unittest.TestCase):
             self.assertFalse(loaded["command_executed"])
             self.assertEqual(loaded["s2_05"], "NOT_TESTED")
             (root / "Makefile").write_text("all:\n\t@:\n", encoding="utf-8")
+            code, loaded = parsed([event(root, "make-1", "make")], root)
+            self.assertEqual(code, 1)
+            self.assertIn({"finding": "command_target_noop", "detail": "make-1"}, loaded["findings"])
+            self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+            self.assertFalse(loaded["command_executed"])
+            script = root / "tools" / "pack.py"
+            script.parent.mkdir()
+            script.write_text("def main():\n    return 1\n", encoding="utf-8")
+            (root / "Makefile").write_text("all:\n\tpython3 tools/pack.py\n", encoding="utf-8")
             code, loaded = parsed([event(root, "make-1", "make")], root)
             self.assertEqual(code, 0, loaded)
             self.assertEqual(loaded["findings"], [])
@@ -333,6 +348,20 @@ class BusinessDimensionsTest(unittest.TestCase):
         self.assertEqual(loaded["findings"], [])
         self.assertEqual(loaded["s2_05"], "NOT_TESTED")
         self.assertFalse(loaded["counted"])
+        for command, relative, text in (
+            ("python3 tools/noop.py", "tools/noop.py", "def main():\n    pass\n"),
+            ("sh tools/noop.sh", "tools/noop.sh", ":\n"),
+            ("node tools/noop.js", "tools/noop.js", "true;\n"),
+        ):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                parsed([event(root, "noop-1", command)], root)
+                root.joinpath(*relative.split("/")).write_text(text, encoding="utf-8")
+                code, loaded = parsed([event(root, "noop-1", command)], root)
+                self.assertEqual(code, 1, command)
+                self.assertIn({"finding": "command_script_noop", "detail": "noop-1"}, loaded["findings"])
+                self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+                self.assertFalse(loaded["command_executed"])
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             code, loaded = parsed(
