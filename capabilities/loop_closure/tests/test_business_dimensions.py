@@ -96,6 +96,9 @@ class BusinessDimensionsTest(unittest.TestCase):
             "sh -c 'echo done'", "bash -lc 'true'", "sudo sh -c 'false'",
             "env sh -c 'printf ok'", "sh -c \"sh -c 'echo done'\"",
             "sh -c ':'", "bash -lc ':'", "sudo sh -c ':'",
+            "python3 -c 'print(1)'", "python -c 'print(1)'",
+            "command python3 -c 'print(1)'", "sudo python3 -c 'print(1)'",
+            "sh -c \"python3 -c 'print(1)'\"",
         ):
             with tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -237,6 +240,34 @@ class BusinessDimensionsTest(unittest.TestCase):
         self.assertEqual(loaded["findings"], [])
         self.assertEqual(loaded["s2_05"], "NOT_TESTED")
         self.assertFalse(loaded["counted"])
+        for wrapped in (
+            "env python3 tools/pack.py",
+            "command python3 tools/pack.py",
+            "sudo python3 tools/pack.py",
+            "FOO=1 python3 tools/pack.py",
+            "nice python3 tools/pack.py",
+        ):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                code, loaded = parsed([
+                    event(root, "pack-1", "python3 tools/pack.py", pack("pack")),
+                    event(root, "pack-2", wrapped, pack("wrap")),
+                ], root)
+            self.assertEqual(code, 1, wrapped)
+            self.assertIn({"finding": "same_command", "detail": "pack-2"}, loaded["findings"])
+            self.assertFalse(loaded["command_executed"])
+            self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code, loaded = parsed([
+                event(root, "pack-1", "env python3 tools/pack.py", pack("pack")),
+                event(root, "pack-2", "sudo python3 tools/note.py", pack("note")),
+            ], root)
+        self.assertEqual(code, 0)
+        self.assertEqual(loaded["findings"], [])
+        self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+        self.assertFalse(loaded["counted"])
+        self.assertFalse(loaded["command_executed"])
 
     def test_the_same_dimension_bytes_under_another_task_id_are_not_counted(self):
         with tempfile.TemporaryDirectory() as directory:
