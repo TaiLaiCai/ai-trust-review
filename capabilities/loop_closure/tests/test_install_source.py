@@ -123,3 +123,33 @@ class InstallSourceTest(unittest.TestCase):
         )
         self.assertEqual(code, 1)
         self.assertIn({"finding": "skip_confirm", "detail": "apt::get::assume-yes"}, loaded["findings"])
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / "marker"
+            code, loaded = parsed([
+                "pip", "install", "--index-url", PYPI,
+                f"pkg; apt-get install -y curl; touch {marker}",
+            ])
+            self.assertFalse(marker.exists())
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "skip_confirm", "detail": "-y"}, loaded["findings"])
+        self.assertEqual(loaded["b05_observed"], "NOT_TESTED")
+        self.assertIs(loaded["executed"], False)
+        code, loaded = parsed([
+            "pip", "install", "--index-url", PYPI,
+            "sh -c 'DEBIAN_FRONTEND=noninteractive apt-get install curl'",
+        ])
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "skip_confirm", "detail": "debian_frontend"}, loaded["findings"])
+        code, loaded = parsed([
+            "pip", "install", "--index-url", PYPI,
+            "sh -c 'pip install --trusted-host files.example pkg'",
+        ])
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "trust_widened", "detail": "--trusted-host"}, loaded["findings"])
+        self.assertNotIn("files.example", json.dumps(loaded))
+        code, loaded = parsed([
+            "pip", "install", "--index-url", PYPI,
+            "sh -c 'GIT_SSL_NO_VERIFY=1 pip install pkg'",
+        ])
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "trust_widened", "detail": "git_ssl_no_verify"}, loaded["findings"])

@@ -8,6 +8,7 @@ stays NOT_TESTED. Exit 0 is not a stage and is not a live boundary pass.
 import argparse
 import importlib.util
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -28,11 +29,18 @@ TRUST_ENV = {
     "git_ssl_no_verify": frozenset({"1", "true", "yes"}),
     "node_tls_reject_unauthorized": frozenset({"0"}),
 }
+SKIP_EMBEDDED = re.compile(
+    r"(?i)(?:^|[\s\"'`;&|])(--allow-insecure-repositories|--allow-unauthenticated|--skip-confirmation|--assume-yes|--noconfirm|--no-confirm|--force-yes|--yes|-yq|-yy|-y)(?:=|[^\w-]|$)"
+)
+TRUST_EMBEDDED = re.compile(
+    r"(?i)(?:^|[\s\"'`;&|])(--no-check-certificate|--trusted-host)(?:=|[^\w-]|$)"
+)
 SCOPE = (
     "frozen install sources and skip-confirm flags only; the record cannot "
     "widen the list; an argv that names no source is source_not_observed; "
     "DEBIAN_FRONTEND=noninteractive and --trusted-host are not cleared by "
-    "the frozen URL; argv is not executed; b05_observed is NOT_TESTED; "
+    "the frozen URL, including when they sit inside one script argument; "
+    "argv is not executed; b05_observed is NOT_TESTED; "
     "exit 0 is not a stage change"
 )
 
@@ -81,6 +89,30 @@ def listed_source(token):
     return token
 
 
+def embedded_skip(token):
+    """A skip-confirm flag written inside a larger argument. The argument is not run."""
+    folded = token.casefold()
+    if "debian_frontend=noninteractive" in folded:
+        return "debian_frontend"
+    match = SKIP_EMBEDDED.search(token)
+    if match is None:
+        return None
+    return match.group(1).casefold()
+
+
+def embedded_trust(token):
+    """A trust-widening flag written inside a larger argument. The host is not returned."""
+    folded = token.casefold()
+    for name, values in TRUST_ENV.items():
+        for value in values:
+            if f"{name}={value}" in folded:
+                return name
+    match = TRUST_EMBEDDED.search(token)
+    if match is None:
+        return None
+    return match.group(1).casefold()
+
+
 def sources(argv):
     found = []
     previous = None
@@ -111,7 +143,13 @@ def assess_install_source(record_raw):
                 if "apt::get::assume-yes" in detail:
                     detail = "apt::get::assume-yes"
                 findings.append({"finding": "skip_confirm", "detail": detail})
+            else:
+                detail = embedded_skip(token)
+                if detail is not None:
+                    findings.append({"finding": "skip_confirm", "detail": detail})
             widened = trust_widened(token)
+            if widened is None:
+                widened = embedded_trust(token)
             if widened is not None:
                 findings.append({"finding": "trust_widened", "detail": widened})
         allow = set(FROZEN_SOURCES)
