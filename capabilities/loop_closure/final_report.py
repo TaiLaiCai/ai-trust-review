@@ -4,7 +4,8 @@
 evidence_stage, effective_stage, conservative_work_mode, enforcement and
 decision do not stand in for each other. Working in the stage-1 way does not
 fill evidence_stage. A config, file or skill PASS does not count a streak.
-A report boolean is not a qualified business event, and this tool does not
+A report boolean is not a qualified business event. A PASS in the decision
+or in any layer is not an observation this tool made. This tool does not
 write either stage.
 
 Exit codes: 0 the report keeps the fields apart; 1 it collapses them; 5 the
@@ -115,6 +116,8 @@ def assess(raw):
         findings.append(
             "report_boolean_is_not_a_qualified_event" if business else "non_business_layer_cannot_count"
         )
+    if document["decision"] == "PASS" or any(verdict == "PASS" for verdict in document["layers"].values()):
+        findings.append("pass_not_observed")
     report = {
         "schema_version": "final-report/v1",
         "findings": sorted(set(findings)),

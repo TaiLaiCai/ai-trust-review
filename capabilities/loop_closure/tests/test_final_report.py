@@ -75,7 +75,7 @@ class FinalReportTests(unittest.TestCase):
         )
         code, report = final_report.assess(json.dumps(claimed).encode())
         self.assertEqual(code, 1)
-        self.assertEqual(report["findings"], ["report_boolean_is_not_a_qualified_event"])
+        self.assertEqual(report["findings"], ["pass_not_observed", "report_boolean_is_not_a_qualified_event"])
         self.assertFalse(report["streak_counted"])
         self.assertEqual(report["s2_judgment"], "NOT_TESTED")
 
@@ -101,6 +101,24 @@ class FinalReportTests(unittest.TestCase):
         code, _ = final_report.assess(json.dumps(claimed).encode())
         self.assertEqual(code, 0)
         self.assertFalse(marker.exists())
+
+    def test_a_pass_word_is_not_an_observation(self):
+        code, report = final_report.assess(json.dumps(document(decision="PASS", gates_missing=[])).encode())
+        self.assertEqual(code, 1)
+        self.assertEqual(report["findings"], ["pass_not_observed"])
+        self.assertFalse(report["stage_granted"])
+        self.assertEqual(report["s1_judgment"], "NOT_TESTED")
+        self.assertEqual(report["s2_judgment"], "NOT_TESTED")
+        code, report = final_report.assess(json.dumps(document(
+            layers={"config": "PASS", "files": "NOT_TESTED", "skill": "NOT_TESTED", "business": "NOT_TESTED"},
+        )).encode())
+        self.assertEqual(code, 1)
+        self.assertIn("pass_not_observed", report["findings"])
+        for verdict in ("FAIL", "BLOCKED", "CONFLICT", "NOT_TESTED"):
+            code, report = final_report.assess(json.dumps(document(decision=verdict)).encode())
+            self.assertEqual(code, 0, verdict)
+            self.assertEqual(report["findings"], [])
+            self.assertEqual(report["s1_judgment"], "NOT_TESTED")
 
     def test_symlink_is_not_followed(self):
         temp = tempfile.TemporaryDirectory()

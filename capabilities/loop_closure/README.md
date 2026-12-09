@@ -112,7 +112,7 @@ python3 capabilities/loop_closure/detect.py --version
 
 ## 最终报告的五个字段
 
-[final_report.py](final_report.py) 读取 `final-report/v1`。`evidence_stage`、`effective_stage`、`conservative_work_mode`、`enforcement`、`decision` 必须分开。保守工作方式写成 `evidence_stage` 时记 `work_mode_is_not_stage`。缺门槛却填写阶段时记 `stage_ahead_of_evidence`。配置、文件或技能层的 PASS 不能 `counts_streak`。业务层写成布尔值也不构成合格事件。`已升级` 和 `NA` 不是最终 verdict。阶段 3 及以上记 `above_ceiling`。退出 0 只表示这五栏没有混用，`stage_granted` 恒为 false，`s1_judgment` 与 `s2_judgment` 恒为 `NOT_TESTED`。
+[final_report.py](final_report.py) 读取 `final-report/v1`。`evidence_stage`、`effective_stage`、`conservative_work_mode`、`enforcement`、`decision` 必须分开。保守工作方式写成 `evidence_stage` 时记 `work_mode_is_not_stage`。缺门槛却填写阶段时记 `stage_ahead_of_evidence`。配置、文件或技能层的 PASS 不能 `counts_streak`。业务层写成布尔值也不构成合格事件。`decision` 或任一栏写成 `PASS` 记 `pass_not_observed`，因为这次检查没有观察到那次通过。`FAIL`、`BLOCKED`、`CONFLICT`、`NOT_TESTED` 在字段分开时仍可退出 0。`已升级` 和 `NA` 不是最终 verdict。阶段 3 及以上记 `above_ceiling`。退出 0 只表示这五栏没有混用，也没有把未测写成 PASS，`stage_granted` 恒为 false，`s1_judgment` 与 `s2_judgment` 恒为 `NOT_TESTED`。
 
 ```bash
 python3 capabilities/loop_closure/final_report.py --report report.json
