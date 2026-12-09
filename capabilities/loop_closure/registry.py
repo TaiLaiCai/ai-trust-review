@@ -46,7 +46,8 @@ ENTRY_KEYS = set(REQUIRED_COLUMNS)
 INDEX_SCOPE = (
     "correction index columns; the registration file and each implementation "
     "file are read and not executed; a bare implementation digest is not the "
-    "file; a pass, ellipsis, or docstring body is not a test; caller source "
+    "file; a pass, ellipsis, or docstring body is not a test; a def nested "
+    "in another function is not collected; caller source "
     "bytes are refused; a soft fix marked closed is a "
     "finding and is not rewritten to hard; old-implementation red/green is "
     "NOT_TESTED; CI execution is not checked; exit 0 is not loop closure and "
@@ -193,12 +194,27 @@ def check_registration(value, root, findings, where):
     except (SyntaxError, UnicodeDecodeError, ValueError):
         findings.append({"finding": "missing_test_name", "detail": text})
         return
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
+    for node in _collected_nodes(tree):
+        if node.name == name:
             if _body_is_placeholder(node):
                 findings.append({"finding": "registration_empty", "detail": text})
             return
     findings.append({"finding": "missing_test_name", "detail": text})
+
+
+def _collected_nodes(tree):
+    """Module-level and class-body functions. Nested defs are not collected."""
+    found = []
+
+    def walk(statements):
+        for node in statements:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                found.append(node)
+            elif isinstance(node, ast.ClassDef):
+                walk(node.body)
+
+    walk(tree.body)
+    return found
 
 
 def _body_is_placeholder(node):

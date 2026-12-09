@@ -3,9 +3,9 @@
 
 The registration is ``relative/path.py::function_name``. This tool opens that
 path under the given root and looks for a function definition in the AST.
-A ``def`` written inside a string or comment does not count. A body that is
-only ``pass``, ``...``, or a docstring is not a test. The file is not
-executed. ``executed_red_green`` and ``s2_04`` stay NOT_TESTED.
+A ``def`` written inside a string, a comment, or another function does not
+count. A body that is only ``pass``, ``...``, or a docstring is not a test.
+The file is not executed. ``executed_red_green`` and ``s2_04`` stay NOT_TESTED.
 
 A soft fix marked closed is exit 1 even when the function is in the tree.
 The recorded status and fix kind are not rewritten. Exit codes: 0 found, or
@@ -88,13 +88,28 @@ def read_registration_file(root, relative):
     return raw
 
 
+def collected_nodes(tree):
+    """Module-level and class-body functions. Nested defs are not collected."""
+    found = []
+
+    def walk(statements):
+        for node in statements:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                found.append(node)
+            elif isinstance(node, ast.ClassDef):
+                walk(node.body)
+
+    walk(tree.body)
+    return found
+
+
 def function_node(source, name):
     try:
         tree = ast.parse(source.decode("utf-8"))
     except (SyntaxError, UnicodeDecodeError, ValueError):
         return None
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
+    for node in collected_nodes(tree):
+        if node.name == name:
             return node
     return None
 

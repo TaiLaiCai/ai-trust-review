@@ -45,6 +45,32 @@ class TicketTreeTests(unittest.TestCase):
         self.assertNotIn("evidence_stage", report)
         self.assertNotIn("effective_stage", report)
 
+    def test_a_def_inside_another_function_is_not_collected(self):
+        source = self.root / "capabilities" / "sample" / "test_sample.py"
+        source.write_text(
+            "def hide():\n"
+            "    def test_real():\n"
+            "        return 1\n",
+            encoding="utf-8",
+        )
+        code, report = tree.assess(self.root, self.ticket())
+        self.assertEqual(code, 1)
+        self.assertFalse(report["found"])
+        self.assertEqual(report["finding"], "registration_not_in_tree")
+        self.assertFalse(report["executed"])
+        self.assertEqual(report["s2_04"], "NOT_TESTED")
+        source.write_text(
+            "class Sample:\n"
+            "    def test_real(self):\n"
+            "        return 1\n",
+            encoding="utf-8",
+        )
+        code, report = tree.assess(self.root, self.ticket())
+        self.assertEqual(code, 0, report)
+        self.assertTrue(report["found"])
+        self.assertIsNone(report["finding"])
+        self.assertEqual(report["s2_04"], "NOT_TESTED")
+
     def test_a_placeholder_body_is_not_a_test(self):
         source = self.root / "capabilities" / "sample" / "test_sample.py"
         for body in ("    pass\n", "    ...\n", "    \"\"\"only a docstring\"\"\"\n"):
