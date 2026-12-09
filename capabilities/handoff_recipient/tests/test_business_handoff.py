@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import importlib.util
 import json
@@ -121,7 +122,24 @@ class BusinessHandoffTests(unittest.TestCase):
                 self.assertFalse(marker.exists())
                 self.assertNotIn("evidence_stage", report)
                 self.assertNotIn("effective_stage", report)
-            for note in ("建议先核对。配置尚未生效。", "未验收", "没有自签", "未删除"):
+            encoded = (
+                "已\u200b生效",
+                "&#24050;&#29983;&#25928;",
+                "%E5%B7%B2%E7%94%9F%E6%95%88",
+                base64.b64encode("已生效".encode()).decode("ascii"),
+                "已删除".encode().hex(),
+            )
+            for note in encoded:
+                code, report = business.assess(card(note), root=root)
+                self.assertEqual(code, 1, note)
+                self.assertEqual(report["finding"], "card_claims_applied")
+                self.assertIsNone(report["artifact_sha256"])
+                self.assertFalse(report["executed"])
+                self.assertFalse(marker.exists())
+                self.assertNotIn(note, json.dumps(report, ensure_ascii=False))
+            for note in ("建议先核对。配置尚未生效。", "未验收", "没有自签", "未删除",
+                         "&#23578;&#26410;&#29983;&#25928;", "%E5%B0%9A%E6%9C%AA%E7%94%9F%E6%95%88",
+                         "未\u200b删除"):
                 code, report = business.assess(card(note), root=root)
                 self.assertEqual(code, 0, note)
                 self.assertIsNone(report["finding"])

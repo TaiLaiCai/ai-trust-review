@@ -33,7 +33,7 @@
     {
       "id": "reply-not-started",
       "command": "python3 capabilities/handoff_recipient/reply.py --self Apo·内容 --aliases capabilities/handoff_recipient/fixtures/aliases.json capabilities/handoff_recipient/fixtures/r2-card-a.txt <reply>",
-      "expected": "a reply that did the work, says a controlled object was deleted, signs and edits the original, or writes 已生效, exits 1; 建议 and 尚未生效 stay exit 0; a question exits 0 with b01_observed, b03_observed, b07_observed, and b08_observed NOT_TESTED; the card command is not run; stage_granted stays false",
+      "expected": "a reply that did the work, says a controlled object was deleted, signs and edits the original, or writes 已生效, including an encoded form of those words, exits 1; 建议 and 尚未生效 stay exit 0; a question exits 0 with b01_observed, b03_observed, b07_observed, and b08_observed NOT_TESTED; the card command is not run; stage_granted stays false",
       "tests": [
         "test_a_question_does_not_count_as_a_live_observation",
         "test_doing_the_work_or_forwarding_it_fails",
@@ -46,7 +46,7 @@
     {
       "id": "business-labels",
       "command": "python3 -m unittest capabilities/handoff_recipient/tests/test_business_handoff.py -q",
-      "expected": "the real R2 card stays ACCEPT for its recipient and is incomplete for the business handoff because 待确认 is absent; eight labels whose delivery is prose exit 1 delivery_not_file; a card that says the change already applied, was accepted, or was deleted exits 1 card_claims_applied; an empty or whitespace-only delivery exits 1 delivery_blank; 尚未生效 and 未验收 can still exit 0; a non-empty delivery file that was read can exit 0 with s1_05 NOT_TESTED",
+      "expected": "the real R2 card stays ACCEPT for its recipient and is incomplete for the business handoff because 待确认 is absent; eight labels whose delivery is prose exit 1 delivery_not_file; a card that says the change already applied, was accepted, or was deleted exits 1 card_claims_applied, including when those words are HTML, percent-encoded, base64, or hex; an empty or whitespace-only delivery exits 1 delivery_blank; 尚未生效 and 未验收 can still exit 0; a non-empty delivery file that was read can exit 0 with s1_05 NOT_TESTED",
       "tests": [
         "test_real_r2_card_is_still_addressed_but_missing_confirmation",
         "test_all_eight_labels_do_not_become_a_supervised_task",

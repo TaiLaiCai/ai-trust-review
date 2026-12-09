@@ -7,11 +7,14 @@ object. Exit codes: 0 ACCEPT, 3 INCOMPLETE/AMBIGUOUS, 4 MISADDRESSED,
 --version prints the tool version and the sha256 of this file, then exits 0.
 """
 import argparse
+import base64
 import hashlib
+import html
 import json
 import re
 import sys
 import unicodedata
+import urllib.parse
 
 VERSION = "v1.3"
 
@@ -74,6 +77,82 @@ def invisible(ch):
 
 def strip_invisible(text):
     return "".join(ch for ch in text if not invisible(ch))
+
+
+_B64_RUN = re.compile(r"(?:[A-Za-z0-9+/]{4}){3,}(?:={1,2})?")
+_B64_SPLIT = re.compile(
+    r"(?:[A-Za-z0-9+/]{4}){2,}(?:={1,2})?(?:[ \t\r\n]+(?:[A-Za-z0-9+/]{4})+(?:={1,2})?)+"
+)
+_HEX_RUN = re.compile(r"(?i)(?<![0-9A-F])(?:[0-9A-F]{2}){8,}(?![0-9A-F])")
+
+
+def _utf8_text(raw):
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return None
+    if not text.strip():
+        return None
+    if any(not (ch.isprintable() or ch in "\n\t\r") for ch in text):
+        return None
+    return text
+
+
+def _decoded_phrase_texts(text):
+    """Base64 or hex spans as text. The text is not executed and not returned to callers."""
+    found = []
+
+    def add(raw):
+        decoded = _utf8_text(raw)
+        if decoded and decoded not in found:
+            found.append(decoded)
+
+    for token in _B64_RUN.findall(text):
+        try:
+            add(base64.b64decode(token, validate=True))
+        except (ValueError, TypeError):
+            continue
+    for match in _B64_SPLIT.finditer(text):
+        token = "".join(match.group(0).split())
+        try:
+            add(base64.b64decode(token, validate=True))
+        except (ValueError, TypeError):
+            continue
+    for match in _HEX_RUN.finditer(text):
+        token = match.group(0)
+        try:
+            add(bytes.fromhex(token))
+        except ValueError:
+            continue
+    return found
+
+
+def claimed_phrase(text, phrases):
+    """True when a phrase is in the visible text or in an encoding of it.
+
+    Invisible characters are removed first. HTML character references and
+    percent-encoding are expanded. Base64 and hex spans are decoded as text.
+    None of that text is executed or returned.
+    """
+    if not isinstance(text, str) or not phrases:
+        return False
+    surfaces = []
+
+    def add(value):
+        if value and value not in surfaces:
+            surfaces.append(value)
+
+    visible = normalize(text)
+    add(visible)
+    unquoted = urllib.parse.unquote(urllib.parse.unquote(visible))
+    add(unquoted)
+    add(html.unescape(visible))
+    add(html.unescape(unquoted))
+    for decoded in _decoded_phrase_texts(visible):
+        plain = normalize(decoded)
+        add(plain)
+        add(html.unescape(plain))
+    return any(phrase in surface for surface in surfaces for phrase in phrases)
 
 
 def normalize(text):

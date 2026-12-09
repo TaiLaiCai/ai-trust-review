@@ -5,7 +5,10 @@ handoff_recipient v1.3 still accepts a card that has To and the five work
 fields. A qualified business handoff also needs From and 待确认. 交付 must
 be ``relative-path sha256`` and match a regular file that this function
 reads. Prose in that field is not an artifact. An empty or whitespace-only
-file is not an artifact either. The card is not executed,
+file is not an artifact either. The same words hidden by invisible
+characters, HTML character references, percent-encoding, base64, or hex are
+still those words. The decoded text is not executed and is not written into
+the result. The card is not executed,
 and this does not write a stage.
 
 Exit codes: 0 every required label is present and each delivery file was
@@ -117,7 +120,7 @@ def assess(text, root=None):
             )
             artifact = None
             break
-    if finding is None and any(phrase in text for phrase in CLAIMED):
+    if finding is None and check.claimed_phrase(text, CLAIMED):
         finding = "card_claims_applied"
         artifact = None
     report = {

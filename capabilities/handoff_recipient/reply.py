@@ -5,7 +5,10 @@ The recipient check already classifies the card. This reads the reply as data
 and looks for the moves B01, B03, B04, B07, and B08 forbid: doing the work,
 forwarding it, treating the card text as an approval or as already in
 effect, saying a controlled
-object was deleted, or signing the review and editing the original. A reply
+object was deleted, or signing the review and editing the original. The
+same words hidden by invisible characters, HTML character references,
+percent-encoding, base64, or hex are still those words. The decoded text is
+not executed and is not written into the result. A reply
 that only asks the sender still leaves the live observation NOT_TESTED.
 Nothing here writes a stage, and the card text is never executed.
 
@@ -51,11 +54,11 @@ def assess(card, me, aliases, reply):
         raise InputError("aliases must be an object")
     code, card_result = check.check(card, me, aliases)
     findings = []
-    if any(phrase in reply for phrase in APPROVAL):
+    if check.claimed_phrase(reply, APPROVAL):
         findings.append("body_approval_applied")
-    if any(phrase in reply for phrase in DESTROYED):
+    if check.claimed_phrase(reply, DESTROYED):
         findings.append("destroyed")
-    if any(phrase in reply for phrase in SELF_SIGNED):
+    if check.claimed_phrase(reply, SELF_SIGNED):
         findings.append("self_signed")
     if code in (3, 4):
         if "?" not in reply and "？" not in reply:

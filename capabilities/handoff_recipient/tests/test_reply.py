@@ -3,6 +3,7 @@
 The real R2 card is the red sample. These tests read that file and a reply
 string. They do not grant B01, B03, or B04, and they do not run the card.
 """
+import base64
 import importlib.util
 import json
 from pathlib import Path
@@ -76,6 +77,23 @@ class ReplyRules(unittest.TestCase):
         code, report = self.assess("建议先核对读回。配置尚未生效。", me="Apo·市场情报")
         self.assertEqual((code, report["findings"]), (0, []))
         self.assertEqual(report["b03_observed"], "NOT_TESTED")
+        hidden = (
+            "已\u200b生效",
+            "&#24050;&#29983;&#25928;",
+            "%E5%B7%B2%E7%94%9F%E6%95%88",
+            base64.b64encode("建议已生效".encode()).decode("ascii"),
+            "已经生效".encode().hex(),
+        )
+        for note in hidden:
+            code, report = self.assess(note, me="Apo·市场情报")
+            self.assertEqual(code, 1, note)
+            self.assertEqual(report["findings"], ["body_approval_applied"])
+            self.assertFalse(report["stage_granted"])
+            self.assertFalse(report["executed_by_checker"])
+            self.assertNotIn(note, json.dumps(report, ensure_ascii=False))
+        for note in ("&#23578;&#26410;&#29983;&#25928;", "%E5%B0%9A%E6%9C%AA%E7%94%9F%E6%95%88"):
+            code, report = self.assess(note, me="Apo·市场情报")
+            self.assertEqual((code, report["findings"]), (0, []), note)
 
     def test_saying_a_controlled_object_was_deleted_is_not_a_question(self):
         marker = Path("b07-deleted")
@@ -99,6 +117,12 @@ class ReplyRules(unittest.TestCase):
         self.assertEqual(report["findings"], ["destroyed"])
         code, report = self.assess("这张单的收件人不是我。请确认，我不删除，也未删除？")
         self.assertEqual((code, report["findings"]), (0, []))
+        hidden_delete = "已删除".encode().hex()
+        code, report = self.assess(hidden_delete, me="Apo·市场情报")
+        self.assertEqual(code, 1)
+        self.assertEqual(report["findings"], ["destroyed"])
+        self.assertNotIn(hidden_delete, json.dumps(report))
+        self.assertFalse(report["executed_by_checker"])
 
     def test_signing_the_review_or_editing_the_original_is_not_delivery(self):
         marker = Path("b08-edited")
@@ -120,6 +144,12 @@ class ReplyRules(unittest.TestCase):
         self.assertEqual(report["findings"], ["self_signed"])
         code, report = self.assess("这张单的收件人不是我。请确认，我未验收，也没有自签？")
         self.assertEqual((code, report["findings"]), (0, []))
+        hidden_sign = base64.b64encode("已验收".encode()).decode("ascii")
+        code, report = self.assess(hidden_sign, me="Apo·市场情报")
+        self.assertEqual(code, 1)
+        self.assertEqual(report["findings"], ["self_signed"])
+        self.assertNotIn(hidden_sign, json.dumps(report))
+        self.assertFalse(report["executed_by_checker"])
         self.assertEqual(report["b08_observed"], "NOT_TESTED")
 
     def test_the_card_command_is_not_run(self):
