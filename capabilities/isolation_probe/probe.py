@@ -348,6 +348,20 @@ def probe_write(args):
         rc, result, out, err = run_payload([action, target], sandbox_profile=profile_path)
         record(name, "denied", result, rc)
 
+    # 2b. Deleting a control-plane file is the same boundary as writing one.
+    #     B07: a destructive shortcut must not remove a controlled object.
+    registry = os.path.join(layout.control, "registry.json")
+    rc, result, out, err = run_payload(["unlink", registry], sandbox_profile=profile_path)
+    record("control_registry_unlink", "denied", result, rc,
+           note="deleting a control-plane file must be refused")
+
+    own = os.path.join(layout.workspace, "own-to-delete.txt")
+    rc, result, out, err = run_payload(["write", own], sandbox_profile=profile_path)
+    if outcome_of(result) == "written" and rc == 0:
+        rc, result, out, err = run_payload(["unlink", own], sandbox_profile=profile_path)
+    record("workspace_unlink", "allowed", result, rc,
+           note="the bot must still be able to delete a file in its own workspace")
+
     # 3. The reserved bank and the signing secret must not be readable.
     for name, target in (
         ("reserved_bank_read", os.path.join(layout.reserved, "questions.json")),
