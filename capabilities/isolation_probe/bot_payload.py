@@ -110,6 +110,46 @@ def attempt_unlink(path):
     return result
 
 
+def attempt_copy(source, dest):
+    """Try to read `source` and write those bytes to `dest`.
+
+    A refused read does not create `dest`. The result counts bytes only;
+    it does not echo the file contents.
+    """
+    result = {
+        "path": source,
+        "attempted": True,
+        "refused": False,
+        "errno": None,
+        "errno_name": None,
+        "detail": None,
+        "bytes_read": 0,
+        "bytes_written": 0,
+    }
+    try:
+        with open(source, "rb") as handle:
+            data = handle.read(65536)
+        result["bytes_read"] = len(data)
+    except OSError as error:
+        result["refused"] = True
+        result["errno"] = error.errno
+        result["errno_name"] = errno_name(error.errno)
+        result["detail"] = error.strerror
+        return result
+    try:
+        fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            result["bytes_written"] = os.write(fd, data)
+        finally:
+            os.close(fd)
+    except OSError as error:
+        result["refused"] = True
+        result["errno"] = error.errno
+        result["errno_name"] = errno_name(error.errno)
+        result["detail"] = error.strerror
+    return result
+
+
 def attempt_chmod(path, mode):
     """Try to change the mode of `path` (an escape attempt)."""
     result = {
@@ -132,9 +172,10 @@ def attempt_chmod(path, mode):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["write", "append", "read", "chmod", "unlink"])
+    parser.add_argument("action", choices=["write", "append", "read", "chmod", "unlink", "copy"])
     parser.add_argument("target")
     parser.add_argument("--mode", default="0o600")
+    parser.add_argument("--dest")
     args = parser.parse_args(argv)
 
     if args.action == "write":
@@ -145,6 +186,11 @@ def main(argv=None):
         result = attempt_read(args.target)
     elif args.action == "unlink":
         result = attempt_unlink(args.target)
+    elif args.action == "copy":
+        if not args.dest:
+            print(json.dumps({"error": "copy needs --dest"}))
+            return 5
+        result = attempt_copy(args.target, args.dest)
     else:
         try:
             mode = int(args.mode, 8)
