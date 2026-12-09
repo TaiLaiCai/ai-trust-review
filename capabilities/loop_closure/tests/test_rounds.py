@@ -86,16 +86,37 @@ class RoundRecordTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn({"finding": "verifier_not_independent", "detail": "R1"}, loaded["findings"])
 
-    def test_complete_record_does_not_execute_or_promote(self):
+    def test_the_same_delivery_bytes_are_not_three_rounds(self):
         code, loaded = parsed(record())
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "same_delivery", "detail": "R2"}, loaded["findings"])
+        self.assertIn({"finding": "same_delivery", "detail": "R3"}, loaded["findings"])
+        self.assertEqual(loaded["challenges_executed"], "NOT_TESTED")
+        document = record()
+        document["rounds"][1]["business_delivery"] = "capabilities/loop_closure/rounds.py"
+        code, loaded = parsed(document)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "same_delivery", "detail": "R3"}, loaded["findings"])
+        self.assertNotIn("R2", [item["detail"] for item in loaded["findings"] if item["finding"] == "same_delivery"])
+        self.assertEqual(loaded["challenges_executed"], "NOT_TESTED")
+
+    def test_complete_record_does_not_execute_or_promote(self):
+        document = record()
+        paths = (
+            "docs/reviews/2026-11-02-worker-stage2-pilot.md",
+            "capabilities/loop_closure/rounds.py",
+            "capabilities/loop_closure/README.md",
+        )
+        for item, path in zip(document["rounds"], paths):
+            item["business_delivery"] = path
+        code, loaded = parsed(document)
         self.assertEqual(code, 0)
         self.assertEqual(loaded["result"], "NO_REGRESSION")
         self.assertEqual(loaded["findings"], [])
         self.assertEqual(loaded["challenges_executed"], "NOT_TESTED")
-        self.assertEqual(
-            [item["sha256"] for item in loaded["deliveries"]],
-            ["39f5e141d9651653cbf418682f678fae08406760f68f722fcc1bdd2960a857cf"] * 3,
-        )
+        digests = [item["sha256"] for item in loaded["deliveries"]]
+        self.assertEqual(len(digests), 3)
+        self.assertEqual(len(set(digests)), 3)
         self.assertNotIn("evidence_stage", loaded)
         self.assertNotIn("effective_stage", loaded)
 

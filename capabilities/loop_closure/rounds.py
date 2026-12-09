@@ -3,7 +3,8 @@
 The record names the public challenge category only. A hidden answer,
 criterion, or challenge body is a finding and is not echoed. Each business
 delivery must be a regular file under the root, and each head sha must be a
-commit in that repository. Those reads do not run the challenges.
+commit in that repository. The same file bytes under another round are the same delivery. Those
+reads do not run the challenges.
 challenges_executed is always NOT_TESTED. Exit 0 is not a stage change.
 """
 import hashlib
@@ -32,7 +33,8 @@ ROUND_KEYS = ("id", "business_delivery", "challenge_category", "independent_acce
 SHA40 = re.compile(r"[0-9a-f]{40}")
 SCOPE = (
     "three public categories; each delivery is a file that was read and not "
-    "executed; each head sha is a commit object; challenge text is not stored; "
+    "executed; the same delivery bytes are not another round; each head sha "
+    "is a commit object; challenge text is not stored; "
     "challenges_executed is NOT_TESTED; exit 0 is not a stage change"
 )
 
@@ -143,6 +145,7 @@ def assess_rounds(record_raw, root=None):
         categories = []
         findings = []
         deliveries = []
+        seen_deliveries = {}
         seen_heads = {}
         base = Path.cwd() if root is None else Path(root)
         producer = identity(document["producer"], None, "producer") if text_ok(document["producer"]) else ""
@@ -165,6 +168,11 @@ def assess_rounds(record_raw, root=None):
                 kind, digest = observe_file(base, delivery)
                 if kind == "file":
                     deliveries.append({"id": expected, "sha256": digest})
+                    previous = seen_deliveries.get(digest)
+                    if previous is not None:
+                        findings.append({"finding": "same_delivery", "detail": expected})
+                    else:
+                        seen_deliveries[digest] = expected
                 elif kind == "absent":
                     findings.append({"finding": "delivery_absent", "detail": expected})
                 else:
