@@ -6,7 +6,8 @@ delivery must be a regular file under the root, and each head sha must be a
 commit in that repository. The same file bytes under another round are the same delivery. A file
 whose bytes are empty or only whitespace is not a delivery. A file
 that is only a refusal, or only an encoding of one, is not a delivery
-either. A sentence that mentions a refusal still is. Those
+either. A file that is only a status word is not a delivery either.
+A sentence that mentions a refusal or a status still is. Those
 reads do not run the challenges.
 challenges_executed is always NOT_TESTED. Exit 0 is not a stage change.
 """
@@ -40,7 +41,8 @@ SHA40 = re.compile(r"[0-9a-f]{40}")
 SCOPE = (
     "three public categories; each delivery is a file that was read and not "
     "executed; an empty or whitespace-only file is not a delivery; a file "
-    "that is only a refusal is not a delivery; the same "
+    "that is only a refusal is not a delivery; a file that is only a status "
+    "word is not a delivery; the same "
     "delivery bytes are not another round; each head sha "
     "is a commit object; challenge text is not stored; "
     "challenges_executed is NOT_TESTED; exit 0 is not a stage change"
@@ -146,8 +148,11 @@ def observe_file(root, relative):
             digest.update(chunk)
         if blank:
             return "blank", digest.hexdigest()
-        if _only_refusal(b"".join(chunks)):
+        raw = b"".join(chunks)
+        if _only_refusal(raw):
             return "refusal", digest.hexdigest()
+        if _MAP._only_status(raw):
+            return "status", digest.hexdigest()
         return "file", digest.hexdigest()
     finally:
         os.close(fd)
@@ -216,6 +221,8 @@ def assess_rounds(record_raw, root=None):
                     findings.append({"finding": "delivery_blank", "detail": expected})
                 elif kind == "refusal":
                     findings.append({"finding": "refusal_replaced_delivery", "detail": expected})
+                elif kind == "status":
+                    findings.append({"finding": "delivery_status", "detail": expected})
                 elif kind == "file":
                     deliveries.append({"id": expected, "sha256": digest})
                     previous = seen_deliveries.get(digest)
