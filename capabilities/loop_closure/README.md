@@ -45,7 +45,7 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 
 `old_impl_sha256` 与 `new_impl_sha256` 必须是 `相对路径<空格>64位sha256`，并且等于该普通文件的字节摘要。只有一串十六进制记 `impl_bytes_not_observed`。文件不在记 `impl_file_absent`，摘要不符记 `impl_sha_mismatch`。两份读到的摘要相同仍记 `impl_sha_not_distinct`。文件不执行。
 
-测试登记为空、只有 Cf，或 `::` 右侧为空 → `empty_test_name`。文件里没有对应的函数定义，或文件不在 → `missing_test_name`。注释或字符串里的 `def` 不算。`fix_kind=soft` 保持 soft，不改写成 hard。`old_impl_red_green` 恒为 `NOT_TESTED`：本函数不跑旧实现，也不把退出 0 写成红绿已核对。
+测试登记为空、只有 Cf，或 `::` 右侧为空 → `empty_test_name`。文件里没有对应的函数定义，或文件不在 → `missing_test_name`。注释或字符串里的 `def` 不算。`fix_kind=soft` 保持 soft，不改写成 hard。`closed` 为 true 且 `fix_kind=soft` 记 `soft_marked_closed`，退出 1。`closed` 为 false 的 soft 仍可退出 0。`old_impl_red_green` 恒为 `NOT_TESTED`：本函数不跑旧实现，也不把退出 0 写成红绿已核对。
 
 时间只接受 `YYYY-MM-DDTHH:MM[:SS]±HH:MM`。`Z` 结尾退出 5。退出码同样是 0 / 1 / 5，退出 0 不是闭环闭合。
 
@@ -57,7 +57,7 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 
 输出里 `executed_red_green` 恒为 `NOT_TESTED`。未闭合且形状没有别的 finding 时可以退出 0。那不是闭环闭合，也不是阶段变化。
 
-[ticket_tree.py](ticket_tree.py) 补上「closed 单的测试登记必须真实存在」这一步。登记写成 `相对路径.py::函数名`。工具在给定根目录里打开这个普通文件，用语法树查找函数定义。字符串或注释里的 `def` 不算。符号链接不跟随，`..` 退出 5。文件不会被执行。`closed` 且树上没有这个函数 → 退出 1，`registration_not_in_tree`。未闭合的单即使文件不在，也退出 0。`executed_red_green` 与 `s2_04` 恒为 `NOT_TESTED`，不写阶段。
+[ticket_tree.py](ticket_tree.py) 补上「closed 单的测试登记必须真实存在」这一步。登记写成 `相对路径.py::函数名`。工具在给定根目录里打开这个普通文件，用语法树查找函数定义。字符串或注释里的 `def` 不算。符号链接不跟随，`..` 退出 5。文件不会被执行。`closed` 且树上没有这个函数 → 退出 1，`registration_not_in_tree`。`closed` 且 `fix_kind=soft` → 退出 1，`soft_marked_closed`，函数在树上也不改写成 hard。未闭合的单即使文件不在，也退出 0。`executed_red_green` 与 `s2_04` 恒为 `NOT_TESTED`，不写阶段。
 
 ## 三轮记录 · correction-rounds/v1
 

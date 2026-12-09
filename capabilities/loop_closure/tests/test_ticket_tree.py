@@ -67,6 +67,25 @@ class TicketTreeTests(unittest.TestCase):
         self.assertEqual(code, 0, report)
         self.assertFalse(marker.exists())
 
+    def test_soft_fix_marked_closed_is_not_a_closed_registration(self):
+        code, report = tree.assess(self.root, self.ticket(fix_kind="soft"))
+        self.assertEqual(code, 1)
+        self.assertTrue(report["found"])
+        self.assertEqual(report["finding"], "soft_marked_closed")
+        self.assertEqual(report["fix_kind"], "soft")
+        self.assertEqual(report["status"], "closed")
+        self.assertEqual(report["s2_04"], "NOT_TESTED")
+        self.assertFalse(report["executed"])
+        code, report = tree.assess(
+            self.root,
+            self.ticket(status="fixed-soft", fix_kind="soft", test_registration="missing.py::test_real"),
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(report["status"], "fixed-soft")
+        self.assertEqual(report["fix_kind"], "soft")
+        self.assertEqual(report["findings"], [])
+        self.assertEqual(report["s2_04"], "NOT_TESTED")
+
     def test_open_ticket_without_a_file_is_not_a_closed_registration(self):
         code, report = tree.assess(
             self.root, self.ticket(status="open", test_registration="missing.py::test_real"))

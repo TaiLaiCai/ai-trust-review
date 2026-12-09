@@ -136,9 +136,24 @@ class IndexTests(unittest.TestCase):
             REPO,
         )
         body = json.loads(raw)
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertEqual(body["entries"][0]["fix_kind"], "soft")
+        self.assertTrue(body["entries"][0]["closed"])
+        self.assertIn({"finding": "soft_marked_closed", "detail": "C-1"}, body["findings"])
         self.assertEqual(body["old_impl_red_green"], "NOT_TESTED")
+        open_soft = entry(fix="soft", closed=False, old=impl_ref(OLD_FILE), new=impl_ref(NEW_FILE))
+        code, raw = r.assess_index(index([open_soft]), REPO)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(raw)["entries"][0]["fix_kind"], "soft")
+        row = valid_row(old=impl_ref(OLD_FILE), new=impl_ref(NEW_FILE))
+        row[2] = "soft"
+        code, raw = r.assess_registry_table(table(COLUMNS, [row]), REPO)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "soft_marked_closed", "detail": "row 1"}, json.loads(raw)["findings"])
+        row[1] = "false"
+        code, raw = r.assess_registry_table(table(COLUMNS, [row]), REPO)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(raw)["findings"], [])
 
     def test_empty_and_unknown_test_names(self):
         rows = [

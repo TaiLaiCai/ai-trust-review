@@ -6,8 +6,10 @@ path under the given root and looks for a function definition in the AST.
 A ``def`` written inside a string or comment does not count. The file is not
 executed. ``executed_red_green`` and ``s2_04`` stay NOT_TESTED.
 
-Exit codes: 0 found, or the ticket is not closed; 1 a closed ticket's
-function is not in that file; 5 the ticket or the path cannot be read.
+A soft fix marked closed is exit 1 even when the function is in the tree.
+The recorded status and fix kind are not rewritten. Exit codes: 0 found, or
+the ticket is not closed; 1 a closed ticket's function is not in that file,
+or a soft fix is marked closed; 5 the ticket or the path cannot be read.
 """
 import argparse
 import ast
@@ -108,23 +110,31 @@ def assess(root, ticket_raw):
     registration = document.get("test_registration")
     if registration is not None and not isinstance(registration, str):
         raise InputError("invalid test_registration")
+    fix_kind = document.get("fix_kind")
+    if fix_kind is not None and fix_kind not in {"hard", "soft"}:
+        raise InputError("fix_kind must be hard or soft")
     found = False
-    finding = None
+    findings = []
+    if status == "closed" and fix_kind == "soft":
+        findings.append("soft_marked_closed")
     if status == "closed":
         text = registration.strip() if isinstance(registration, str) else ""
         path, sep, name = text.partition("::")
         if not sep or not path or not _identifier(name):
-            finding = "registration_not_in_tree"
+            findings.append("registration_not_in_tree")
         else:
             source = read_registration_file(root, path)
             found = function_defined(source, name)
             if not found:
-                finding = "registration_not_in_tree"
+                findings.append("registration_not_in_tree")
+    finding = findings[0] if findings else None
     report = {
         "schema_version": "ticket-tree/v1",
         "status": status,
+        "fix_kind": fix_kind,
         "found": found,
         "finding": finding,
+        "findings": findings,
         "executed": False,
         "executed_red_green": "NOT_TESTED",
         "s2_04": "NOT_TESTED",

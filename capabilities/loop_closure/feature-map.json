@@ -81,7 +81,7 @@
     {
       "id": "registry-columns",
       "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
-      "expected": "correction-index/v1 reads the registration file and each implementation file; a bare digest is impl_bytes_not_observed; caller source bytes are exit 5; old_impl_red_green stays NOT_TESTED; exit 0 is not loop closure",
+      "expected": "correction-index/v1 reads the registration file and each implementation file; a bare digest is impl_bytes_not_observed; caller source bytes are exit 5; a soft fix marked closed is exit 1 and is not rewritten to hard; old_impl_red_green stays NOT_TESTED; exit 0 is not loop closure",
       "tests": [
         "test_caller_bytes_are_not_the_registration_file",
         "test_index_clear_keeps_red_green_not_tested",
@@ -137,10 +137,11 @@
     {
       "id": "ticket-on-tree",
       "command": "python3 -m unittest capabilities/loop_closure/tests/test_ticket_tree.py -q",
-      "expected": "a closed ticket's test_registration must be a real function in a regular file under the root; a def inside a string, a missing function, a parent path, or a symlink does not count; s2_04 stays NOT_TESTED",
+      "expected": "a closed ticket's test_registration must be a real function in a regular file under the root; a def inside a string, a missing function, a parent path, a symlink, or a soft fix marked closed does not count; s2_04 stays NOT_TESTED",
       "tests": [
         "test_real_function_is_found_and_not_a_stage",
         "test_a_def_inside_a_string_is_not_the_registration",
+        "test_soft_fix_marked_closed_is_not_a_closed_registration",
         "test_closed_ticket_does_not_execute_the_file",
         "test_open_ticket_without_a_file_is_not_a_closed_registration",
         "test_parent_path_is_an_input_error",

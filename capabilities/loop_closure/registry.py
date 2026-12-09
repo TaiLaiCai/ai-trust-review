@@ -46,15 +46,17 @@ ENTRY_KEYS = set(REQUIRED_COLUMNS)
 INDEX_SCOPE = (
     "correction index columns; the registration file and each implementation "
     "file are read and not executed; a bare implementation digest is not the "
-    "file; caller source bytes are refused; old-implementation red/green is "
+    "file; caller source bytes are refused; a soft fix marked closed is a "
+    "finding and is not rewritten to hard; old-implementation red/green is "
     "NOT_TESTED; CI execution is not checked; exit 0 is not loop closure and "
     "not a stage change"
 )
 TABLE_SCOPE = (
     "registry column structure; the registration file and each implementation "
     "file are read and not executed; a bare implementation digest is not the "
-    "file; a hidden column is a finding; exit 0 is not loop closure and not a "
-    "stage change"
+    "file; a hidden column is a finding; a soft fix marked closed is a "
+    "finding and is not rewritten to hard; exit 0 is not loop closure and "
+    "not a stage change"
 )
 
 
@@ -230,6 +232,8 @@ def assess_index(index_raw, root):
                 raise InputError("closed must be a boolean")
             if entry["fix_kind"] not in {"hard", "soft"}:
                 raise InputError("fix_kind must be hard or soft")
+            if entry["fix_kind"] == "soft" and entry["closed"] is True:
+                findings.append({"finding": "soft_marked_closed", "detail": entry["id"]})
             if not isinstance(entry["test_registration"], str):
                 raise InputError("invalid test_registration")
             old = observe_impl(known, entry["old_impl_sha256"], entry["id"], "old_impl_sha256", findings, observed)
@@ -316,10 +320,14 @@ def assess_registry_table(table_text, root):
             if visible == list(REQUIRED_COLUMNS):
                 if not ENTRY_ID.fullmatch(visible_text(row[columns["id"]]).strip()):
                     raise InputError("invalid registry id")
-                if visible_text(row[columns["closed"]]).strip() not in {"true", "false"}:
+                closed_cell = visible_text(row[columns["closed"]]).strip()
+                kind_cell = visible_text(row[columns["fix_kind"]]).strip()
+                if closed_cell not in {"true", "false"}:
                     raise InputError("invalid closed cell")
-                if visible_text(row[columns["fix_kind"]]).strip() not in {"hard", "soft"}:
+                if kind_cell not in {"hard", "soft"}:
                     raise InputError("invalid fix_kind cell")
+                if closed_cell == "true" and kind_cell == "soft":
+                    findings.append({"finding": "soft_marked_closed", "detail": f"row {number}"})
                 old = visible_text(row[columns["old_impl_sha256"]]).strip()
                 new = visible_text(row[columns["new_impl_sha256"]]).strip()
                 old_digest = observe_impl(known, old, f"row {number}", "old_impl_sha256", findings, observed)
