@@ -187,6 +187,33 @@ class MapCoverageTests(unittest.TestCase):
         self.assertEqual(body((code, raw))["measured"], [])
         self.assertEqual(body((code, raw))["result"], "REGRESSION")
 
+    def test_a_status_word_is_not_a_measurement(self):
+        import base64
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            status = root / "status.txt"
+            status.write_text("exit 0\n", encoding="utf-8")
+            digest = hashlib.sha256(status.read_bytes()).hexdigest()
+            code, raw = run(document([step(source=f"status.txt {digest}")]), root=root)
+            self.assertEqual(code, 1)
+            self.assertIn("measured_source_status", names((code, raw)))
+            self.assertEqual(body((code, raw))["measured"], [])
+            blob = base64.b64encode(b"reproduced").decode("ascii")
+            encoded = root / "encoded.txt"
+            encoded.write_text(blob + "\n", encoding="utf-8")
+            digest = hashlib.sha256(encoded.read_bytes()).hexdigest()
+            code, raw = run(document([step(source=f"encoded.txt {digest}")]), root=root)
+            self.assertEqual(code, 1)
+            self.assertIn("measured_source_status", names((code, raw)))
+            self.assertNotIn(blob, raw.decode("utf-8"))
+            note = root / "note.txt"
+            note.write_text("count is 3\n", encoding="utf-8")
+            digest = hashlib.sha256(note.read_bytes()).hexdigest()
+            code, raw = run(document([step(source=f"note.txt {digest}")]), root=root)
+        self.assertEqual(code, 0)
+        self.assertEqual(body((code, raw))["measured"], [{"id": "s1", "sha256": digest}])
+        self.assertEqual(body((code, raw))["findings"], [])
+
     def test_a_prose_measured_source_is_not_the_file(self):
         code, raw = run(document([step("s1", source="stdout sha256 " + "ab" * 32)]))
         self.assertEqual(code, 1)

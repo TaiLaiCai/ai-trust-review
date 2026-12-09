@@ -2,19 +2,24 @@
 
 No clock and no network. A measured source is a relative path plus the
 SHA256 of that regular file. An empty or whitespace-only file is not a
-measurement. The file is read and not executed. Step
+measurement. A file that is only a status word, such as ``exit 0`` or
+``reproduced``, is not a measurement either. The file is read and not
+executed. Step
 commands are not run. The same measured bytes are not another step.
 Exit 0 means this call found no map-coverage or
 independence finding. It does not mean a loop is closed, and it does not
 call the history ratchet.
 """
+import base64
 import hashlib
+import html
 import importlib.util
 import json
 import os
 import re
 import stat
 import unicodedata
+import urllib.parse
 from pathlib import Path
 
 MAX_BYTES = 1024 * 1024
@@ -25,7 +30,8 @@ SCHEMA = "loop-map-check/v1"
 SCOPE = (
     "map coverage and independence; each measured source is a file that was "
     "read and not executed; an empty or whitespace-only file is not a "
-    "measurement; the same measured bytes are not another step; "
+    "measurement; a file that is only a status word is not a measurement; "
+    "the same measured bytes are not another step; "
     "exit 0 is not loop closure, not a history ratchet "
     "result, and not a stage change"
 )
@@ -113,6 +119,44 @@ def identity(value, table, label):
     return table[key]
 
 
+STATUS_WORDS = frozenset({
+    "exit 0", "exit 1", "reproduced", "pass", "fail", "no_regression",
+    "已复现", "已通过", "通过",
+})
+
+
+def _decoded_status(token):
+    """Decode one whole-file token. The text is not stored."""
+    candidates = [html.unescape(token), urllib.parse.unquote(urllib.parse.unquote(token))]
+    if len(token) >= 8 and len(token) % 4 == 0 and re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", token):
+        try:
+            candidates.append(base64.b64decode(token, validate=True).decode("utf-8"))
+        except (ValueError, UnicodeError):
+            pass
+    if len(token) >= 8 and len(token) % 2 == 0 and re.fullmatch(r"[0-9A-Fa-f]+", token):
+        try:
+            candidates.append(bytes.fromhex(token).decode("utf-8"))
+        except (ValueError, UnicodeError):
+            pass
+    return any(item.strip().casefold() in STATUS_WORDS for item in candidates)
+
+
+def _only_status(raw):
+    """True when the whole file is a status word. A longer note is not."""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return False
+    stripped = text.strip()
+    if not stripped:
+        return False
+    if stripped.casefold() in STATUS_WORDS:
+        return True
+    if any(ch.isspace() for ch in stripped):
+        return False
+    return _decoded_status(stripped)
+
+
 def observe_file(root, relative):
     """Return (kind, sha256 or None). Symlinks are not followed. The file is not executed."""
     if relative.startswith(("/", "\\")) or "\\" in relative:
@@ -140,15 +184,21 @@ def observe_file(root, relative):
         if not stat.S_ISREG(info.st_mode):
             return "not_regular", None
         digest = hashlib.sha256()
+        chunks = []
         blank = True
         while True:
             chunk = os.read(fd, 65536)
             if not chunk:
                 break
+            chunks.append(chunk)
             if blank and chunk.strip():
                 blank = False
             digest.update(chunk)
-        return ("blank" if blank else "file"), digest.hexdigest()
+        if blank:
+            return "blank", digest.hexdigest()
+        if _only_status(b"".join(chunks)):
+            return "status", digest.hexdigest()
+        return "file", digest.hexdigest()
     finally:
         os.close(fd)
 
@@ -165,6 +215,10 @@ def record_measured(base, step_id, source, findings, measured):
     kind, file_digest = observe_file(base, match.group(1))
     if kind == "blank":
         finding = "measured_source_blank" if file_digest == match.group(2) else "measured_source_sha_mismatch"
+        findings.append({"finding": finding, "detail": step_id})
+        return
+    if kind == "status":
+        finding = "measured_source_status" if file_digest == match.group(2) else "measured_source_sha_mismatch"
         findings.append({"finding": finding, "detail": step_id})
         return
     if kind == "file" and file_digest == match.group(2):
