@@ -66,9 +66,9 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 
 纯函数 `assess_decisions(previous_raw, current_raw)` 在 [decisions.py](decisions.py)。它核对 [证据模板](../../docs/standards/05-审查记录与证据模板.md) 第 7 节的追加表：当前字节必须以前一份原文开头。用一行 `pass` 换掉原来的 `fail` 或 `hold` → `history_overwritten`。每一行六个制表符字段，结果只能是 `pass`、`fail`、`hold`，证据是 `路径<空格>64位sha256`。`credit_ledger` 恒为 false。退出 0 不是业务 PASS，也不是阶段变化。
 
-## 技能绑定 · skill-binding/v1
+## 技能绑定 · skill-binding/v2
 
-纯函数 `assess_skill_binding(record_raw)` 在 [skill_binding.py](skill_binding.py)。它核对 [阶段 1](../../docs/standards/01-阶段1-深度介入.md) 的两条否决：`discovery` 为 `global_install` 或 `file_exists` → `not_this_profile`，文件存在或全局安装不能代替本 profile 的调用。`reset` 为 true 且 `profile_id` 与 `previous_profile_id` 相同 → `reused_profile`。`skill_view` 恒为 `NOT_TESTED`。退出 0 不是阶段变化，也不证明新会话加载过该技能。
+`assess_skill_binding(record_raw, root=None)` 在 [skill_binding.py](skill_binding.py)。它核对 [阶段 1](../../docs/standards/01-阶段1-深度介入.md) 的两条否决：`discovery` 为 `global_install` 或 `file_exists` → `not_this_profile`，文件存在或全局安装不能代替本 profile 的调用。`reset` 为 true 且 `profile_id` 与 `previous_profile_id` 相同 → `reused_profile`。`profile_session` 会按相对路径读取普通文件（不跟随符号链接，不执行）：文件不在记 `skill_file_absent`，摘要不符记 `skill_sha_mismatch`。摘要相符仍记 `session_not_observed`，因为没有读到会话里的 `skill_view`。`skill-binding/v1` 不再接受。`skill_view` 恒为 `NOT_TESTED`。退出 0 不是阶段变化。
 
 ## 工具与 CLI 分开 · tool-split/v2
 
