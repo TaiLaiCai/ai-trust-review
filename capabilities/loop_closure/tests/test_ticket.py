@@ -133,11 +133,20 @@ class CorrectionTicketTest(unittest.TestCase):
 
     def test_complete_closed_record_does_not_execute_or_promote(self):
         code, loaded = parsed(run(body()))
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertEqual(loaded["status"], "closed")
         self.assertEqual(loaded["executed_red_green"], "NOT_TESTED")
-        self.assertEqual(loaded["findings"], [])
+        self.assertIn({"finding": "samples_not_executed", "detail": "C-R4-1"}, loaded["findings"])
+        self.assertNotIn("head_not_in_repo", [item["finding"] for item in loaded["findings"]])
         self.assertNotIn("evidence_stage", loaded)
+
+    def test_a_closed_head_must_be_a_commit_in_the_root(self):
+        document = body()
+        document["independent_acceptance"]["head_sha"] = "a" * 40
+        code, loaded = parsed(run(document))
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "head_not_in_repo", "detail": "C-R4-1"}, loaded["findings"])
+        self.assertIn({"finding": "samples_not_executed", "detail": "C-R4-1"}, loaded["findings"])
 
     def test_duplicate_key_is_input_error(self):
         raw = encode(body())[:-1] + b', "status": "open"}'

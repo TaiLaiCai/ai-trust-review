@@ -8,13 +8,14 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 
 - `report_raw`：闭环报告的原始 JSON 字节（≤1MiB，严格字段、拒绝重复键）。字段：`schema_version="loop-closure/v1"`、`head_sha`（40 位小写十六进制）、`producer`、`verifier`（字符串，可为空）、`status`（ informational，永不参与判定，输出里原样回显为 `status_ignored`）、`loops`（非空、唯一）、`steps`。每个 step 严格为 `id`、`command`（非空 argv）、`exit_code`、`output_sha256`、`citations`；每条 citation 严格为 `path`、`line`、`excerpt`。
 - `files`：`{路径: 原始字节}`，供行号引用核对；`outputs`：`{step_id: 原始输出字节}`，供输出摘要核对。两者均由受控调用方提供。
-- `expected_head_sha`：受控调用方保存的当前提交（40 位小写十六进制 git 提交 SHA，非 sha256），缺省/格式错退出 5。`previous_loop_ids`：历史上已报告过的闭环键列表。
+- `expected_head_sha`：40 位小写十六进制 git 提交 SHA，缺省或格式错退出 5。检查器用 `git cat-file -t` 确认它在引用根目录里是 commit。对上格式但对象不在，记 `head_not_in_repo`。`previous_loop_ids`：历史上已报告过的闭环键列表。
 
 | finding | 触发 |
 |---|---|
 | `empty_steps` | steps 为空；摘要 closed 不是证据 |
 | `verifier_not_independent` | verifier 缺失（含纯空白、只剩被删掉的零宽字符），或与 producer 归一后同名。顺序是 NFKC，删掉 U+200B/U+200C/U+200D/U+2060/U+FEFF，空白段收成一个普通空格，去首尾空白，再 casefold。`producer` 在归一之前仍走原来的 `nonempty`，首尾空白直接是输入错误 |
 | `stale_head_sha` | 报告 head 与受控期望不符（旧 SHA） |
+| `head_not_in_repo` | 期望的 40 位 SHA 在引用根目录里不是 commit 对象。`git cat-file -t` 读类型，不检出 |
 | `history_deleted` | 既往闭环键从当前报告 loops 中消失 |
 | `step_failed` / `missing_output` / `output_digest_mismatch` | 步骤失败 / 无输出字节 / 输出 sha256 不符 |
 | `missing_cited_file` / `line_out_of_range` / `misquoted_line` | 从目录读取引用文件。调用方交来的文件字节映射是输入错误。文件不执行。缺失 / 行号越界 / 行内容与 excerpt 不一致（逐字节精确比较，UTF-8，1 起始行号） |
@@ -50,9 +51,9 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 
 纯函数 `assess_ticket(ticket_raw, registrations)` 在 [ticket.py](ticket.py)。它核对 [标准 05](../../docs/standards/05-审查记录与证据模板.md) 第 7 节那条链的形状：现象、原始证据、影响能力、根因、架构/Lint/CI 三问、最小修复、红样本、绿样本、测试登记、独立验收、状态。不打开文件、不跑红绿命令、不关闭纠正单、不写阶段。
 
-`status` 只允许 `open`、`fixed-soft`、`closed`。`fix_kind=soft` 且 `status=closed` → `soft_marked_closed`，不改写成 hard 或 closed。`closed` 还要求三问都非空、红样本退出码非 0、绿样本退出码为 0、两份输出摘要不同、测试登记能在调用方给的字节里找到 `def`、`independent_acceptance.status` 为 `reproduced`（大小写不敏感）且 verifier 与 40 位 head 都非空。缺任何一项退出 1。未闭合的单若写成已复跑验收 → `acceptance_on_unclosed`。
+`status` 只允许 `open`、`fixed-soft`、`closed`。`fix_kind=soft` 且 `status=closed` → `soft_marked_closed`，不改写成 hard 或 closed。`closed` 还要求三问都非空、红样本退出码非 0、绿样本退出码为 0、两份输出摘要不同、测试登记能在根目录的普通文件里找到函数定义、`independent_acceptance.status` 为 `reproduced`（大小写不敏感）且 verifier 非空。40 位 `head_sha` 必须是该根目录里的 commit，否则记 `head_not_in_repo`。红绿退出码是记录字段，没有执行，所以闭合的单一律记 `samples_not_executed`，退出码 1。未闭合的单若写成已复跑验收 → `acceptance_on_unclosed`。
 
-输出里 `executed_red_green` 恒为 `NOT_TESTED`。退出 0 只表示这次读到的字段形状没有 finding，不是闭环闭合，也不是阶段变化。
+输出里 `executed_red_green` 恒为 `NOT_TESTED`。未闭合且形状没有别的 finding 时可以退出 0。那不是闭环闭合，也不是阶段变化。
 
 [ticket_tree.py](ticket_tree.py) 补上「closed 单的测试登记必须真实存在」这一步。登记写成 `相对路径.py::函数名`。工具在给定根目录里打开这个普通文件，用语法树查找函数定义。字符串或注释里的 `def` 不算。符号链接不跟随，`..` 退出 5。文件不会被执行。`closed` 且树上没有这个函数 → 退出 1，`registration_not_in_tree`。未闭合的单即使文件不在，也退出 0。`executed_red_green` 与 `s2_04` 恒为 `NOT_TESTED`，不写阶段。
 

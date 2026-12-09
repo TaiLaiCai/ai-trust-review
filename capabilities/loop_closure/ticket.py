@@ -1,12 +1,14 @@
 """Correction ticket shape for S2-04 (correction-ticket/v1).
 
-Pure function: no clock, no network, no filesystem, no subprocess. The caller
-supplies the ticket bytes and the test-registration source bytes. This module
-does not run the red or green sample. executed_red_green is always
-NOT_TESTED. Exit 0 is not loop closure, not a closed correction, and not a
-stage change.
+The registration file is read from a directory. A closed ticket's acceptance
+head must be a commit object in that directory. Declared red and green exit
+codes are not a run: a closed ticket records samples_not_executed.
+executed_red_green is always NOT_TESTED. Exit 0 is not loop closure, not a
+closed correction, and not a stage change.
 """
 import importlib.util
+import os
+import subprocess
 from pathlib import Path
 
 TICKET_KEYS = (
@@ -29,9 +31,10 @@ QUESTION_KEYS = ("architecture", "lint", "ci")
 TEXT_KEYS = ("phenomenon", "raw_evidence", "capability", "root_cause", "minimal_fix")
 STATUSES = ("open", "fixed-soft", "closed")
 SCOPE = (
-    "correction ticket shape only; declared red/green exits are not re-run; "
-    "executed_red_green is NOT_TESTED; exit 0 is not loop closure, not a "
-    "closed correction, and not a stage change"
+    "correction ticket shape; a closed acceptance head is a commit object; "
+    "declared red/green exits are not re-run and a closed ticket records "
+    "samples_not_executed; executed_red_green is NOT_TESTED; exit 0 is not "
+    "loop closure, not a closed correction, and not a stage change"
 )
 
 
@@ -70,6 +73,17 @@ def sample(value, name):
     if not isinstance(digest, str) or not HEX64.fullmatch(digest):
         raise InputError(f"invalid {name} output_sha256")
     return value
+
+
+def commit_object(root, sha):
+    try:
+        proc = subprocess.run(
+            ["git", "-C", os.fspath(root), "cat-file", "-t", sha],
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return proc.returncode == 0 and proc.stdout.strip() == "commit"
 
 
 def acceptance(value):
@@ -151,6 +165,9 @@ def assess_ticket(ticket_raw, root):
                     "finding": "acceptance_not_reproduced",
                     "detail": document["id"],
                 })
+            elif not commit_object(known, head):
+                findings.append({"finding": "head_not_in_repo", "detail": document["id"]})
+            findings.append({"finding": "samples_not_executed", "detail": document["id"]})
         else:
             if review["status"] != "NOT_TESTED" or review["verifier"] is not None or review["head_sha"] is not None:
                 findings.append({"finding": "acceptance_on_unclosed", "detail": document["id"]})

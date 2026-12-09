@@ -192,6 +192,26 @@ class DetectTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("stale_head_sha", findings((code, raw)))
 
+    def test_a_matching_sha_that_is_not_a_commit_is_not_the_head(self):
+        code, raw = run(report([step()]))
+        self.assertIn("head_not_in_repo", findings((code, raw)))
+        real = "1526ea1bc733612dba4f814ecb220ea2330e0646"
+        excerpt = "# 单 Bot 阶段 2 先导审查进度（2026-11-02）"
+        cited = step(
+            path="docs/reviews/2026-11-02-worker-stage2-pilot.md",
+            excerpt=excerpt,
+        )
+        code, raw = d.assess(
+            encode(report([cited], head=real)),
+            str(ROOT.parents[1]),
+            {"s1": b"ok\n"},
+            real,
+            [],
+        )
+        self.assertNotIn("head_not_in_repo", findings((code, raw)))
+        self.assertIn("output_not_observed", findings((code, raw)))
+        self.assertEqual(json.loads(raw)["result"], "NOT_CLOSED")
+
     def test_expected_head_missing_or_malformed_is_input_error(self):
         self.assertEqual(run(report([step()]), expected=None)[0], 5)
         self.assertEqual(run(report([step()]), expected="zz")[0], 5)

@@ -2,15 +2,16 @@
 
 Cited files are read from a directory. A caller map of file bytes is refused.
 Commands are not run, and the supplied output bytes are not a live run.
-No network and no clock. Closure (exit 0) can only come from complete step
-evidence; a report status of "closed" is recorded but never trusted (it is
-echoed as status_ignored). Every failure mode found is listed once.
+The expected head must be a commit object in the citation root. No network
+and no clock. A report status of "closed" is recorded but never trusted
+(it is echoed as status_ignored). Every failure mode found is listed once.
 """
 import hashlib
 import json
 import os
 import re
 import stat
+import subprocess
 import sys
 import unicodedata
 from pathlib import Path
@@ -185,6 +186,18 @@ def read_cited(root, relative):
         os.close(fd)
 
 
+def commit_object(root, sha):
+    """True when git cat-file reports a commit. The object is not checked out."""
+    try:
+        proc = subprocess.run(
+            ["git", "-C", os.fspath(root), "cat-file", "-t", sha],
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return proc.returncode == 0 and proc.stdout.strip() == "commit"
+
+
 def assess(report_raw, root, outputs, expected_head_sha, previous_loop_ids):
     """Return (exit_code, canonical_json_bytes). 0 verified, 1 findings, 5 input error."""
     try:
@@ -214,6 +227,8 @@ def assess(report_raw, root, outputs, expected_head_sha, previous_loop_ids):
         if report["head_sha"] != expected_head_sha:
             findings.append({"finding": "stale_head_sha",
                              "detail": f"report head {report['head_sha']} != expected {expected_head_sha}"})
+        if not commit_object(root, expected_head_sha):
+            findings.append({"finding": "head_not_in_repo", "detail": expected_head_sha})
         for loop_id in sorted(set(previous_loop_ids) - set(report["loops"])):
             findings.append({"finding": "history_deleted",
                              "detail": f"previously reported loop absent from current report: {loop_id}"})

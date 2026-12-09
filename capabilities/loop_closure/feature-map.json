@@ -21,6 +21,7 @@
         "test_empty_steps_rejected_even_when_status_closed",
         "test_missing_or_nonindependent_verifier",
         "test_stale_head_sha",
+        "test_a_matching_sha_that_is_not_a_commit_is_not_the_head",
         "test_history_deleted_loop",
         "test_line_misquote",
         "test_line_out_of_range_and_missing_file",
@@ -116,7 +117,7 @@
     {
       "id": "correction-ticket",
       "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
-      "expected": "correction-ticket/v1: a closed ticket missing a question, a red exit, reproduced acceptance, or the registered test is exit 1; soft cannot be closed; exit 0 does not run the samples and is not a stage change",
+      "expected": "correction-ticket/v1: a closed ticket records samples_not_executed and checks the acceptance head is a commit; a missing question, red exit, reproduced acceptance, or registered test is exit 1; soft cannot be closed; exit 0 is not a stage change",
       "tests": [
         "test_closed_without_a_question_names_the_gap",
         "test_soft_fix_cannot_be_marked_closed",
@@ -126,6 +127,7 @@
         "test_open_ticket_is_not_a_stage_change",
         "test_fixed_soft_stays_fixed_soft",
         "test_complete_closed_record_does_not_execute_or_promote",
+        "test_a_closed_head_must_be_a_commit_in_the_root",
         "test_duplicate_key_is_input_error"
       ]
     },
