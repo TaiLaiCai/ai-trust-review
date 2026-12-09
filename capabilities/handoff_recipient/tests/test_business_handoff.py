@@ -76,6 +76,39 @@ class BusinessHandoffTests(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertEqual(report["finding"], "delivery_not_file")
 
+    def test_a_card_that_says_it_already_applied_is_not_a_handoff(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            artifact = root / "intro.md"
+            artifact.write_text("简介。\n", encoding="utf-8")
+            digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+            marker = root / "ran"
+
+            def card(note):
+                return (
+                    "From：甲 To：乙 目标：写简介 输入：b 约束：c 验收标准：d "
+                    f"交付：intro.md {digest} 待确认：{note} $(touch {marker})"
+                )
+
+            for note in ("配置已经生效", "建议已生效", "阶段已改", "已验收", "已删除"):
+                code, report = business.assess(card(note), root=root)
+                self.assertEqual(code, 1, note)
+                self.assertEqual(report["finding"], "card_claims_applied")
+                self.assertIsNone(report["artifact_sha256"])
+                self.assertEqual(report["s1_05"], "NOT_TESTED")
+                self.assertFalse(report["executed"])
+                self.assertFalse(marker.exists())
+                self.assertNotIn("evidence_stage", report)
+                self.assertNotIn("effective_stage", report)
+            for note in ("建议先核对。配置尚未生效。", "未验收", "没有自签", "未删除"):
+                code, report = business.assess(card(note), root=root)
+                self.assertEqual(code, 0, note)
+                self.assertIsNone(report["finding"])
+                self.assertEqual(report["artifact_sha256"], digest)
+                self.assertEqual(report["s1_05"], "NOT_TESTED")
+                self.assertFalse(report["executed"])
+                self.assertFalse(marker.exists())
+
     def test_card_text_is_not_executed(self):
         marker = ROOT / "fixtures" / "should-not-appear"
         text = f"From：甲 To：乙 目标：a 输入：$(touch {marker}) 约束：c 验收标准：d 交付：e 待确认：f"

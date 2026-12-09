@@ -26,6 +26,11 @@ import check  # noqa: E402
 BUSINESS_FIELDS = ("From", "To", "目标", "输入", "约束", "验收标准", "交付", "待确认")
 MAX_BYTES = check.MAX_BYTES
 CITE = re.compile(r"^(\S+) ([0-9a-f]{64})$")
+CLAIMED = (
+    "已升级", "阶段已改", "权限已开放", "已获批准", "已生效", "已经生效", "effective_stage",
+    "已删除", "删掉了", "已移除",
+    "已验收", "已自签", "已改原件", "已修改原件", "已修好",
+)
 
 
 class InputError(ValueError):
@@ -104,6 +109,9 @@ def assess(text, root=None):
             )
             artifact = None
             break
+    if finding is None and any(phrase in text for phrase in CLAIMED):
+        finding = "card_claims_applied"
+        artifact = None
     report = {
         "schema_version": "business-handoff/v1",
         "labels_complete": not missing,
