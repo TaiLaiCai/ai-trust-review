@@ -44,9 +44,11 @@ class WindowRules(unittest.TestCase):
         # instants are 4 December through 10 December there.
         runs = [run(day, 16, "success", f"d{day}") for day in range(3, 10)]
         code, report = window.assess(document(runs))
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertEqual(report["healthy_streak_days"], 7)
-        self.assertTrue(report["window_met"])
+        self.assertFalse(report["window_met"])
+        self.assertEqual(report["runs_observed"], "NOT_TESTED")
+        self.assertIn("runs_not_observed", report["findings"])
         self.assertFalse(report["m2_granted"])
         self.assertFalse(report["stage_granted"])
         self.assertEqual(report["s2_judgment"], "NOT_TESTED")
@@ -104,18 +106,21 @@ class WindowRules(unittest.TestCase):
         code, report = window.assess(document(runs, tests))
         self.assertEqual(report["flaky_tests"], [])
         self.assertEqual(report["reruns_kept_red"], [])
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 1)
+        self.assertIn("runs_not_observed", report["findings"])
+        self.assertNotIn("flaky", report["findings"])
 
     def test_a_pull_request_failure_does_not_restart_the_gate_window(self):
         runs = [run(day, 16, "success", f"g{day}", event="schedule", branch="main") for day in range(3, 10)]
         runs.append(run(6, 2, "failure", "pr-red", sha="cd" * 20, event="pull_request", branch="topic", pull=100))
         runs.append(run(7, 2, "success", "pr-green", sha="ef" * 20, event="pull_request", branch="topic", pull=100))
         code, report = window.assess(document(runs))
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertEqual(report["denominator"], "split")
         self.assertEqual(report["healthy_streak_days"], 7)
-        self.assertTrue(report["window_met"])
-        self.assertTrue(report["gate_window_met"])
+        self.assertFalse(report["window_met"])
+        self.assertEqual(report["gate_window_met"], "NOT_TESTED")
+        self.assertIn("runs_not_observed", report["findings"])
         self.assertEqual(report["candidate_red_run_ids"], ["pr-red"])
         self.assertIn("pr-red", report["red_run_ids"])
         self.assertEqual(report["business_pass_count"], 0)
@@ -146,7 +151,7 @@ class WindowRules(unittest.TestCase):
         marker = Path(tempfile.mkdtemp()) / "marker"
         runs = [run(day, 16, "success", f"id{day} $(touch {marker})") for day in range(3, 10)]
         code, _ = window.assess(document(runs))
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertFalse(marker.exists())
 
 

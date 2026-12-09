@@ -74,7 +74,7 @@
     {
       "id": "ci-window",
       "command": "python3 -m unittest capabilities/evidence_package/tests/test_ci_window.py -q",
-      "expected": "seven healthy Asia/Shanghai days exit 0 with m2_granted false; a red day, a gap, two flips, or a green rerun of the same commit exits 1 and keeps the red id; pull_request failures do not restart the main push/schedule window and do not count as a business pass; the payload is not executed",
+      "expected": "a pasted seven-day success streak stays runs_not_observed with window_met false and gate_window_met NOT_TESTED; the day count is still reported; a red day, a gap, two flips, or a green rerun keeps the red id; pull_request failures do not count as a business pass; m2_granted stays false; the payload is not executed",
       "tests": [
         "test_seven_shanghai_days_do_not_grant_m2",
         "test_a_red_day_ends_the_streak_and_stays_listed",

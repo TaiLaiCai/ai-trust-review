@@ -14,11 +14,12 @@ neither. A log without events stays an unclassified count and does not claim
 to be the gate window.
 
 A test that changes pass/fail twice inside 14 days is flaky. A later pass of
-the same commit does not erase the earlier fail. Seven healthy gate days do
-not grant M2 or a stage. The payload is not executed.
+the same commit does not erase the earlier fail. Conclusion text in the log
+is not a GitHub run: runs_observed stays NOT_TESTED, window_met stays false,
+and gate_window_met stays NOT_TESTED. The day count is still reported.
+Seven counted days do not grant M2 or a stage. The payload is not executed.
 
-Exit 0: the log shows a seven-day streak and no flaky or erased-fail finding.
-Exit 1: the log is readable and the window or the flaky rule is not met.
+Exit 1: the log is readable. A pasted success streak is not an observed window.
 Exit 5: the log cannot be read.
 """
 import argparse
@@ -212,7 +213,6 @@ def assess(raw):
         candidate_red = _red_ids(candidates)
         red = sorted(set(_red_ids(rows)))
         denominator = "split"
-        gate_window = streak >= REQUIRED_DAYS
         business_pass_count = 0
         stage4_credit = 0
         unidentified = sum(1 for row in candidates if row["pull_number"] is None)
@@ -221,12 +221,11 @@ def assess(raw):
         streak, red = _streak(rows)
         candidate_red = []
         denominator = "unclassified"
-        gate_window = "NOT_TESTED"
         business_pass_count = "NOT_TESTED"
         stage4_credit = "NOT_TESTED"
         unidentified = "NOT_TESTED"
         seen_candidates = "NOT_TESTED"
-    findings = []
+    findings = ["runs_not_observed"]
     if streak < REQUIRED_DAYS:
         findings.append("window_short")
     if "tests" in document:
@@ -243,8 +242,9 @@ def assess(raw):
         "zone": ZONE,
         "denominator": denominator,
         "healthy_streak_days": streak,
-        "window_met": streak >= REQUIRED_DAYS,
-        "gate_window_met": gate_window,
+        "window_met": False,
+        "gate_window_met": "NOT_TESTED",
+        "runs_observed": "NOT_TESTED",
         "red_run_ids": red,
         "candidate_red_run_ids": sorted(candidate_red),
         "candidates_seen": seen_candidates,

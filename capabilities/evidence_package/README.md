@@ -55,9 +55,9 @@ python3 capabilities/evidence_package/command_exit.py --record record.json
 
 [ci_window.py](ci_window.py) 读取 `ci-window/v1`。日期按 `Asia/Shanghai` 的日历日计算，不读墙上时钟。某一天至少有一次 `success`，并且没有失败、取消、超时、`action_required`、`stale` 或尚未结束的运行，这一天才算健康。缺一天，或最近一天不健康，当前连续天数就在那里断开。红色运行的 id 留在 `red_run_ids`，后来的成功不删掉它。
 
-每条运行都带 `event` 和 `head_branch` 时，七日窗口只数门控自己的 CI：`main` 上的 `push` 和 `schedule`。`pull_request` 是候选。它的失败留在 `candidate_red_run_ids`，后面的成功不删掉这些 id，`business_pass_count` 与 `stage4_credit` 都是 0。`workflow_dispatch` 和其他分支不补门控日。没有事件字段的日志是 `denominator=unclassified`，`gate_window_met` 为 `NOT_TESTED`，那个连续天数不声称是门控窗口。日志里没有演练标记，`drill_observed` 为 `NOT_TESTED`。
+每条运行都带 `event` 和 `head_branch` 时，七日窗口只数门控自己的 CI：`main` 上的 `push` 和 `schedule`。`pull_request` 是候选。它的失败留在 `candidate_red_run_ids`，后面的成功不删掉这些 id，`business_pass_count` 与 `stage4_credit` 都是 0。`workflow_dispatch` 和其他分支不补门控日。没有事件字段的日志是 `denominator=unclassified`。有事件字段时连续天数只数 `main` 上的 `push` 和 `schedule`。两种日志的 `gate_window_met` 都是 `NOT_TESTED`，那个天数不声称窗口已经满足。日志里没有演练标记，`drill_observed` 为 `NOT_TESTED`。
 
-同一测试在 14 天内通过/失败来回变了至少两次，记 `flaky`。同一提交先失败再通过，记 `rerun_does_not_erase`，失败仍留在序列里。门控窗口连续 7 天健康且没有这两项时退出 0。`m2_granted` 与 `stage_granted` 恒为 false，`s2_judgment` 恒为 `NOT_TESTED`。日志正文不执行。
+同一测试在 14 天内通过/失败来回变了至少两次，记 `flaky`。同一提交先失败再通过，记 `rerun_does_not_erase`，失败仍留在序列里。日志里的 `success` 不是 GitHub 运行。`runs_observed` 恒为 `NOT_TESTED`，`window_met` 恒为 false，`gate_window_met` 恒为 `NOT_TESTED`。`healthy_streak_days` 仍是这份日志按日历算出的天数。可读日志的退出码是 1。`m2_granted` 与 `stage_granted` 恒为 false，`s2_judgment` 恒为 `NOT_TESTED`。日志正文不执行。
 
 ```bash
 python3 capabilities/evidence_package/ci_window.py log.json
