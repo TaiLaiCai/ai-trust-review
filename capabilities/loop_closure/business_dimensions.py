@@ -185,6 +185,10 @@ def _cite(root, value, where, role, findings, observed, digests):
     match = SOURCE.fullmatch(value)
     kind, digest = _MAP.observe_file(root, match.group(1))
     recorded = match.group(2)
+    if kind == "blank":
+        finding = "dimension_blank" if digest == recorded else "dimension_sha_mismatch"
+        findings.append({"finding": finding, "detail": f"{where} {role}"})
+        return None
     if kind == "file" and digest == recorded:
         observed.append({"task_id": where, "role": role, "sha256": digest})
         digests.append(digest)

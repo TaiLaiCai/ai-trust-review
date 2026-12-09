@@ -1,7 +1,8 @@
 """Map coverage and author/verifier independence (loop-map/v1).
 
 No clock and no network. A measured source is a relative path plus the
-SHA256 of that regular file. The file is read and not executed. Step
+SHA256 of that regular file. An empty or whitespace-only file is not a
+measurement. The file is read and not executed. Step
 commands are not run. The same measured bytes are not another step.
 Exit 0 means this call found no map-coverage or
 independence finding. It does not mean a loop is closed, and it does not
@@ -23,7 +24,8 @@ STEP_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 SCHEMA = "loop-map-check/v1"
 SCOPE = (
     "map coverage and independence; each measured source is a file that was "
-    "read and not executed; the same measured bytes are not another step; "
+    "read and not executed; an empty or whitespace-only file is not a "
+    "measurement; the same measured bytes are not another step; "
     "exit 0 is not loop closure, not a history ratchet "
     "result, and not a stage change"
 )
@@ -138,12 +140,15 @@ def observe_file(root, relative):
         if not stat.S_ISREG(info.st_mode):
             return "not_regular", None
         digest = hashlib.sha256()
+        blank = True
         while True:
             chunk = os.read(fd, 65536)
             if not chunk:
                 break
+            if blank and chunk.strip():
+                blank = False
             digest.update(chunk)
-        return "file", digest.hexdigest()
+        return ("blank" if blank else "file"), digest.hexdigest()
     finally:
         os.close(fd)
 
@@ -158,6 +163,10 @@ def record_measured(base, step_id, source, findings, measured):
         findings.append({"finding": "measured_source_not_file", "detail": step_id})
         return
     kind, file_digest = observe_file(base, match.group(1))
+    if kind == "blank":
+        finding = "measured_source_blank" if file_digest == match.group(2) else "measured_source_sha_mismatch"
+        findings.append({"finding": finding, "detail": step_id})
+        return
     if kind == "file" and file_digest == match.group(2):
         measured.append({"id": step_id, "sha256": file_digest})
     elif kind == "file":

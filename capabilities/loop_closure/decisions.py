@@ -2,7 +2,8 @@
 
 Standard 05 section 7: a new success is a new row. An older fail or hold
 stays. Each evidence field is a relative path plus the SHA256 of that
-regular file. The file is read and not executed. A matching hash is not a
+regular file. An empty or whitespace-only file is not evidence. The file
+is read and not executed. A matching hash is not a
 business PASS. A later pass that cites the same file bytes is the same
 evidence. This log is not a credit ledger. Exit 0 is not a stage change.
 """
@@ -17,6 +18,7 @@ RESULTS = frozenset({"pass", "fail", "hold"})
 EVIDENCE = re.compile(r"^\S+ [0-9a-f]{64}$")
 SCOPE = (
     "decision log append shape; each evidence path is read and hashed; "
+    "an empty or whitespace-only file is not evidence; "
     "a matching hash is not a business PASS; a later pass on the same file "
     "bytes is same_evidence; credit_ledger stays false; "
     "exit 0 is not a stage change"
@@ -99,12 +101,15 @@ def observe_file(root, relative):
         if not stat.S_ISREG(info.st_mode):
             return "not_regular", None
         digest = hashlib.sha256()
+        blank = True
         while True:
             chunk = os.read(fd, 65536)
             if not chunk:
                 break
+            if blank and chunk.strip():
+                blank = False
             digest.update(chunk)
-        return "file", digest.hexdigest()
+        return ("blank" if blank else "file"), digest.hexdigest()
     finally:
         os.close(fd)
 
@@ -135,6 +140,10 @@ def assess_decisions(previous_raw, current_raw, root=None):
         for index, item in enumerate(parsed, 1):
             path, _, digest = item["evidence"].rpartition(" ")
             kind, actual = observe_file(base, path)
+            if kind == "blank":
+                finding = "evidence_blank" if actual == digest else "evidence_sha_mismatch"
+                findings.append({"finding": finding, "detail": str(index)})
+                continue
             if kind == "file" and actual == digest:
                 observed.append({"row": index, "sha256": actual})
                 if item["result"] == "pass":

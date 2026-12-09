@@ -158,6 +158,10 @@ def observe_impl(root, value, where, label, findings, observed):
         raise InputError(f"invalid {label}")
     kind, file_digest = _MAP.observe_file(root, match.group(1))
     recorded = match.group(2)
+    if kind == "blank":
+        finding = "impl_blank" if file_digest == recorded else "impl_sha_mismatch"
+        findings.append({"finding": finding, "detail": f"{where} {label}"})
+        return recorded
     if kind == "file" and file_digest == recorded:
         observed.append({"id": where, "role": label, "sha256": file_digest})
         return file_digest

@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -154,6 +155,18 @@ class MapCoverageTests(unittest.TestCase):
         doc = document([step()])
         doc["status"] = "closed"
         self.assertEqual(run(doc)[0], 5)
+
+    def test_a_blank_measured_source_is_not_a_measurement(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            blank = root / "blank.txt"
+            blank.write_text(" \n", encoding="utf-8")
+            digest = hashlib.sha256(blank.read_bytes()).hexdigest()
+            code, raw = run(document([step(source=f"blank.txt {digest}")]), root=root)
+        self.assertEqual(code, 1)
+        self.assertIn("measured_source_blank", names((code, raw)))
+        self.assertEqual(body((code, raw))["measured"], [])
+        self.assertEqual(body((code, raw))["result"], "REGRESSION")
 
     def test_a_prose_measured_source_is_not_the_file(self):
         code, raw = run(document([step("s1", source="stdout sha256 " + "ab" * 32)]))

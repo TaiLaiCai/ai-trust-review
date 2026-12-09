@@ -114,6 +114,25 @@ class IndexTests(unittest.TestCase):
         self.assertEqual([item["role"] for item in body["implementations"]], ["old_impl_sha256", "new_impl_sha256"])
         self.assertIn("NOT_TESTED", body["scope"])
 
+    def test_a_blank_impl_file_is_not_the_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            blank = root / "old.py"
+            blank.write_text(" \n", encoding="utf-8")
+            old = f"old.py {hashlib.sha256(blank.read_bytes()).hexdigest()}"
+            new_path = root / "new.py"
+            new_path.write_text("def changed():\n    return 1\n", encoding="utf-8")
+            new = f"new.py {hashlib.sha256(new_path.read_bytes()).hexdigest()}"
+            reg = root / "t.py"
+            reg.write_text("def test_ok(self):\n    pass\n", encoding="utf-8")
+            code, raw = r.assess_index(index([entry(
+                test="t.py::test_ok", old=old, new=new,
+            )]), root)
+        loaded = json.loads(raw)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "impl_blank", "detail": "C-1 old_impl_sha256"}, loaded["findings"])
+        self.assertEqual(loaded["old_impl_red_green"], "NOT_TESTED")
+
     def test_a_bare_impl_digest_is_not_the_file(self):
         code, raw = r.assess_index(index([entry()]), REPO)
         self.assertEqual(code, 1)

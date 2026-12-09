@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,6 +70,19 @@ class DecisionLogTest(unittest.TestCase):
         self.assertEqual(loaded["row_count"], 2)
         self.assertFalse(loaded["credit_ledger"])
         self.assertEqual(loaded["observed"][1]["sha256"], digest)
+
+    def test_a_blank_evidence_file_is_not_a_pass(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            blank = root / "blank.txt"
+            blank.write_text("\n", encoding="utf-8")
+            digest = hashlib.sha256(blank.read_bytes()).hexdigest()
+            code, loaded = parsed(b"", row("pass", evidence=f"blank.txt {digest}").encode(), root=root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "evidence_blank", "detail": "1"}, loaded["findings"])
+        self.assertEqual(loaded["observed"], [])
+        self.assertFalse(loaded["credit_ledger"])
+        self.assertNotIn("evidence_stage", loaded)
 
     def test_pass_result_is_not_a_stage(self):
         code, loaded = parsed(b"", row("pass").encode())

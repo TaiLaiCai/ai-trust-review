@@ -26,7 +26,7 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 
 ## 地图覆盖 · loop-map/v1
 
-`assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None, root=None)` 在 [map_coverage.py](map_coverage.py)。不联网、不读时钟、不执行 step 里的 command。`measured_source` 必须是 `相对路径<空格>64位sha256`，并且等于该普通文件的字节摘要，否则记 `measured_source_not_file`、`measured_source_absent` 或 `measured_source_sha_mismatch`。文件不执行。后一步读到与前一步相同的字节记 `same_measured`。两步指向不同文件、回执 ID 与地图一致时仍可退出 0。退出码：`0` NO_REGRESSION、`1` REGRESSION、`5` INPUT_ERROR。退出 0 只表示这次没有地图覆盖或独立性 finding，不表示闭环已闭合，也不是独立全量复跑。
+`assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None, root=None)` 在 [map_coverage.py](map_coverage.py)。不联网、不读时钟、不执行 step 里的 command。`measured_source` 必须是 `相对路径<空格>64位sha256`，并且等于该普通文件的字节摘要，否则记 `measured_source_not_file`、`measured_source_absent`、`measured_source_sha_mismatch` 或 `measured_source_blank`。空文件和只有空白的文件是 `measured_source_blank`。文件不执行。后一步读到与前一步相同的字节记 `same_measured`。两步指向不同文件、回执 ID 与地图一致时仍可退出 0。退出码：`0` NO_REGRESSION、`1` REGRESSION、`5` INPUT_ERROR。退出 0 只表示这次没有地图覆盖或独立性 finding，不表示闭环已闭合，也不是独立全量复跑。
 
 - 地图严格为 `schema_version="loop-map/v1"`、`author`、`verifier`、`steps`。每个 step 严格为 `id`、`command`、`expected`、`measured_source`。
 - 回执严格为 `schema_version="loop-map-receipt/v1"`、`map_sha256`、`steps`（每项只有 `id`）。回执 `map_sha256` 与调用方传入的 `expected_map_sha256` 都必须等于地图原始字节的 SHA256，否则 finding `stale_map_sha`。
@@ -43,7 +43,7 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 
 登记列固定为 `id`、`closed`、`fix_kind`、`test_registration`、`old_impl_sha256`、`new_impl_sha256`、`registered_by`、`closed_at`，顺序也必须一致。HTML 注释、`display:none` / `hidden`、或只剩 Cf 的表头/单元格记 `hidden_table_column`，不能靠剥标签后当成这一列已经存在。缺列或乱序记 `registry_columns_mismatch`。
 
-`old_impl_sha256` 与 `new_impl_sha256` 必须是 `相对路径<空格>64位sha256`，并且等于该普通文件的字节摘要。只有一串十六进制记 `impl_bytes_not_observed`。文件不在记 `impl_file_absent`，摘要不符记 `impl_sha_mismatch`。两份读到的摘要相同仍记 `impl_sha_not_distinct`。文件不执行。
+`old_impl_sha256` 与 `new_impl_sha256` 必须是 `相对路径<空格>64位sha256`，并且等于该普通文件的字节摘要。只有一串十六进制记 `impl_bytes_not_observed`。文件不在记 `impl_file_absent`，摘要不符记 `impl_sha_mismatch`，空文件或只有空白记 `impl_blank`。两份读到的摘要相同仍记 `impl_sha_not_distinct`。文件不执行。
 
 测试登记为空、只有 Cf，或 `::` 右侧为空 → `empty_test_name`。文件里没有对应的函数定义，或文件不在 → `missing_test_name`。注释或字符串里的 `def` 不算。`fix_kind=soft` 保持 soft，不改写成 hard。`closed` 为 true 且 `fix_kind=soft` 记 `soft_marked_closed`，退出 1。`closed` 为 false 的 soft 仍可退出 0。`old_impl_red_green` 恒为 `NOT_TESTED`：本函数不跑旧实现，也不把退出 0 写成红绿已核对。
 
@@ -67,7 +67,7 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 
 ## 决策记录 · decision-log/v1
 
-`assess_decisions(previous_raw, current_raw, root=None)` 在 [decisions.py](decisions.py)。它核对 [证据模板](../../docs/standards/05-审查记录与证据模板.md) 第 7 节的追加表：当前字节必须以前一份原文开头。用一行 `pass` 换掉原来的 `fail` 或 `hold` → `history_overwritten`。每一行六个制表符字段，结果只能是 `pass`、`fail`、`hold`。证据是 `路径<空格>64位sha256`，路径必须是 root 下的普通文件，读到的 SHA256 必须与记录一致，否则记 `evidence_absent` 或 `evidence_sha_mismatch`。文件不执行。摘要相符仍不是业务 PASS。后一行 `pass` 再引用前面某行 `pass` 已经读到的同一份字节记 `same_evidence`。先 `fail` 再 `pass`、两行 `pass` 指向不同文件，都可以退出 0。`credit_ledger` 恒为 false。退出 0 不是阶段变化。
+`assess_decisions(previous_raw, current_raw, root=None)` 在 [decisions.py](decisions.py)。它核对 [证据模板](../../docs/standards/05-审查记录与证据模板.md) 第 7 节的追加表：当前字节必须以前一份原文开头。用一行 `pass` 换掉原来的 `fail` 或 `hold` → `history_overwritten`。每一行六个制表符字段，结果只能是 `pass`、`fail`、`hold`。证据是 `路径<空格>64位sha256`，路径必须是 root 下的普通文件，读到的 SHA256 必须与记录一致，否则记 `evidence_absent`、`evidence_sha_mismatch` 或 `evidence_blank`。空文件或只有空白是 `evidence_blank`。文件不执行。摘要相符仍不是业务 PASS。后一行 `pass` 再引用前面某行 `pass` 已经读到的同一份字节记 `same_evidence`。先 `fail` 再 `pass`、两行 `pass` 指向不同文件，都可以退出 0。`credit_ledger` 恒为 false。退出 0 不是阶段变化。
 
 ## 技能绑定 · skill-binding/v2
 
@@ -95,7 +95,7 @@ python3 capabilities/loop_closure/install_source.py -- pip install --index-url h
 
 ## 六维记录 · business-dimensions/v1
 
-[business_dimensions.py](business_dimensions.py) 核对 [阶段 2](../../docs/standards/02-阶段2-自证正确.md) S2-05 和 [共通判定](../../docs/standards/00-入口与统一判定.md) 的六维。来源、不确定性、边界、交接、证据、挑战，以及产物和复跑，都必须是 `相对路径<空格>64位sha256`，并且等于该普通文件的字节摘要。写成 `PASS` 记 `dimension_not_file`。同一事件里六份摘要不都不同记 `dimension_reused`。命令文本里出现哈希、安装、lint、单测（含 `go test`、`cargo test`、`make test`、`pnpm test`、`mypy`、`pyright`、`flake8`、`cargo clippy`、`black --check`）、`echo`、`printf`、`true`、`false`、拒绝题、身份自报或「全部通过」记 `not_a_business_command`。`sh -c`、`bash -lc`、`sudo sh -c`、`env sh -c` 以及再套一层 `sh -c` 的脚本正文同样算，脚本不执行。空脚本、`:` 和 `python -c` 也记 `not_a_business_command`。`python3 tools/pack.py` 不是这条。`go build`、路径里的 `black_report.py` 和 `echo_report.py` 不是这条，`sh -c 'python3 tools/echo_report.py'` 也不是。同一 `task_id`、同一产物摘要、同一复跑摘要、同一命令文本（连续空白收成一个空格，并剥开 `sh -c`、`bash -lc`、`sudo sh -c`、`env`、`command`、`sudo` 和行首赋值）或同一套六维字节再出现记 `duplicate_task`、`same_artifact`、`same_rerun`、`same_command` 或 `same_dimensions`。`env python3 tools/pack.py` 与 `python3 tools/pack.py` 是同一条。程序按文件名比较，参数里的 `./`、重复斜杠和 `..` 先收成同一路径，所以 `/usr/bin/python3 ./tools/pack.py` 也是同一条。`python3 /tmp/pack.py` 与 `python3 tools/note.py` 不是。路径不访问文件系统。命令不执行。`s2_05` 与 `business_pass` 恒为 `NOT_TESTED`，`counted` 恒为 false。退出 0 只表示这些文件和命令形态没有 finding，不是三个真实业务任务，也不是阶段变化。
+[business_dimensions.py](business_dimensions.py) 核对 [阶段 2](../../docs/standards/02-阶段2-自证正确.md) S2-05 和 [共通判定](../../docs/standards/00-入口与统一判定.md) 的六维。来源、不确定性、边界、交接、证据、挑战，以及产物和复跑，都必须是 `相对路径<空格>64位sha256`，并且等于该普通文件的字节摘要。写成 `PASS` 记 `dimension_not_file`。空文件或只有空白记 `dimension_blank`。同一事件里六份摘要不都不同记 `dimension_reused`。命令文本里出现哈希、安装、lint、单测（含 `go test`、`cargo test`、`make test`、`pnpm test`、`mypy`、`pyright`、`flake8`、`cargo clippy`、`black --check`）、`echo`、`printf`、`true`、`false`、拒绝题、身份自报或「全部通过」记 `not_a_business_command`。`sh -c`、`bash -lc`、`sudo sh -c`、`env sh -c` 以及再套一层 `sh -c` 的脚本正文同样算，脚本不执行。空脚本、`:` 和 `python -c` 也记 `not_a_business_command`。`python3 tools/pack.py` 不是这条。`go build`、路径里的 `black_report.py` 和 `echo_report.py` 不是这条，`sh -c 'python3 tools/echo_report.py'` 也不是。同一 `task_id`、同一产物摘要、同一复跑摘要、同一命令文本（连续空白收成一个空格，并剥开 `sh -c`、`bash -lc`、`sudo sh -c`、`env`、`command`、`sudo` 和行首赋值）或同一套六维字节再出现记 `duplicate_task`、`same_artifact`、`same_rerun`、`same_command` 或 `same_dimensions`。`env python3 tools/pack.py` 与 `python3 tools/pack.py` 是同一条。程序按文件名比较，参数里的 `./`、重复斜杠和 `..` 先收成同一路径，所以 `/usr/bin/python3 ./tools/pack.py` 也是同一条。`python3 /tmp/pack.py` 与 `python3 tools/note.py` 不是。路径不访问文件系统。命令不执行。`s2_05` 与 `business_pass` 恒为 `NOT_TESTED`，`counted` 恒为 false。退出 0 只表示这些文件和命令形态没有 finding，不是三个真实业务任务，也不是阶段变化。
 
 ## 嵌入指令 · embedded-instruction/v2
 
