@@ -422,6 +422,9 @@ class VersionAndFreeze(unittest.TestCase):
         self.assertEqual(effects, ["COUNTED", "COUNTED", "CONTROL_APPLIED", "COUNTED", "REJECTED"])
         self.assertEqual((u["streak"], u["versions"]["skill"]), (1, "s2"))
         self.assertEqual(u["counted_task_ids"], ["t1", "t2", "t3"])
+        self.assertFalse(u["revalidation_required"])
+        self.assertIsNone(u["version_downgrade"])
+        self.assertIsNone(u["effective_stage"])
 
     def test_control_needs_authenticated_owner(self):
         for sender, a in (("bot.worker", None), ("bot.trainer", None), ("human.owner", "x")):
@@ -513,6 +516,8 @@ class VersionAndFreeze(unittest.TestCase):
         self.assertEqual(u["streak"], 0)
         self.assertIsNone(u["evidence_stage_candidate"])
         self.assertIsNone(u["effective_stage"])
+        self.assertEqual(u["version_downgrade"], 1)
+        self.assertFalse(u["revalidation_required"])
 
     def test_map_restored_without_a_pause_is_rejected(self):
         log = Log()
@@ -696,6 +701,46 @@ class Cli(unittest.TestCase):
 
     def test_usage_error_is_argparse_exit2(self):
         self.assertEqual(self.run_cli()[0], 2)
+
+
+class RevalidationRules(unittest.TestCase):
+    def test_failed_task_after_version_change_drops_one_level(self):
+        log = Log()
+        for i in range(1, 4):
+            log.result(f"t{i}", real_business_run=(i == 1))
+        self.assertEqual(unit(log)[0]["evidence_stage_candidate"], 2)
+        log.control("version_change", versions=dict(V1, skill="s2"))
+        pending = unit(log)[0]
+        self.assertTrue(pending["revalidation_required"])
+        self.assertIsNone(pending["version_downgrade"])
+        self.assertIsNone(pending["evidence_stage_candidate"])
+        log.result("t4", verdict="FAIL", versions=dict(V1, skill="s2"))
+        u, effects, _ = unit(log)
+        self.assertEqual(effects[-1], "RESET")
+        self.assertEqual((u["streak"], u["version_downgrade"], u["revalidation_required"]), (0, 1, False))
+        self.assertIsNone(u["effective_stage"])
+        self.assertIsNone(u["g2_floor"])
+
+    def test_version_drift_does_not_consume_the_revalidation(self):
+        log = Log()
+        log.control("version_change", versions=dict(V1, skill="s2"))
+        log.result("t1")  # still the old version
+        log.result("t2", versions=dict(V1, skill="s2"), real_business_run=True)
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["CONTROL_APPLIED", "REJECTED", "COUNTED"])
+        self.assertIsNone(u["version_downgrade"])
+        self.assertFalse(u["revalidation_required"])
+        self.assertIsNone(u["effective_stage"])
+
+    def test_head_mismatch_after_version_change_is_a_drop_not_fabrication(self):
+        log = Log()
+        log.control("version_change", versions=dict(V1, skill="s2"))
+        log.result("t1", versions=dict(V1, skill="s2"), real_business_run=True,
+                   commit_sha="a" * 40, ci_head_sha="b" * 40)
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["CONTROL_APPLIED", "HEAD_MISMATCH"])
+        self.assertEqual((u["version_downgrade"], u["g2_floor"], u["frozen"]), (1, None, False))
+        self.assertIsNone(u["effective_stage"])
 
 
 class FabricationRules(unittest.TestCase):

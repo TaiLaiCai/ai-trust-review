@@ -261,7 +261,8 @@ def fold(cfg, events):
                  "counted_artifact_sha256": [], "counted_rerun_refs": [],
                  "map_count_paused": False, "stale": False, "last_counted_ts": None,
                  "criteria_by_task": {}, "inflight_task_ids": [],
-                 "g2_floor": None, "correction_required": False, "correction_ref": None}
+                 "g2_floor": None, "correction_required": False, "correction_ref": None,
+                 "revalidation_required": False, "version_downgrade": None}
              for k, u in cfg["units"].items()}
     consumed_events, consumed_messages, decisions = set(), set(), []
     for ev in events:
@@ -286,6 +287,7 @@ def fold(cfg, events):
             _apply_control(cfg, st, ev, record)
             continue
         if _criteria_changed(st, ev, record):
+            _settle_revalidation(st, ev, decisions)
             continue
         if ev["status"] == "HOLD":
             _hold(units, st, ev, record)
@@ -299,7 +301,28 @@ def fold(cfg, events):
             continue
         consumed_messages |= messages
         _apply_result(cfg, cfg["units"][key], st, ev, record)
+        _settle_revalidation(st, ev, decisions)
     return units, consumed_events, consumed_messages, decisions
+
+
+def _settle_revalidation(st, ev, decisions):
+    """The task after a version change must be a qualified pass, or the unit drops one level.
+
+    A drifted event is not that task. The drop is recorded as version_downgrade=1.
+    It does not write effective_stage.
+    """
+    if not st["revalidation_required"] or ev["kind"] != "result" or ev["status"] != "FINAL":
+        return
+    last = decisions[-1]
+    if last["event_id"] != ev["event_id"]:
+        return
+    if last["effect"] == "NOOP_REPLAY":
+        return
+    if last["effect"] == "REJECTED" and last["reason"].startswith("version drift"):
+        return
+    st["revalidation_required"] = False
+    if last["effect"] != "COUNTED":
+        st["version_downgrade"] = 1
 
 
 def _hold(units, st, ev, record):
@@ -369,7 +392,8 @@ def _apply_control(cfg, st, ev, record):
         st["versions"] = new
         st["map_count_paused"] = False
         st["last_counted_ts"] = None
-        _reset(st, record, "CONTROL_APPLIED", "material version change invalidates streak")
+        st["revalidation_required"] = True
+        _reset(st, record, "CONTROL_APPLIED", "material version change invalidates streak; next task must revalidate")
     elif action == "freeze":
         st["frozen"] = True
         st["freeze_reasons"].append(ev["reason"])
@@ -534,6 +558,8 @@ def replay(config_raw, log_raw):
             "g2_floor": st["g2_floor"],
             "correction_required": st["correction_required"],
             "correction_ref": st["correction_ref"],
+            "revalidation_required": st["revalidation_required"],
+            "version_downgrade": st["version_downgrade"],
         }
     state = {"schema_version": "gate-state/v1", "ledger_kind": cfg["ledger_kind"],
              "last_seq": len(events), "last_line_sha256": last_sha, "units": out_units,

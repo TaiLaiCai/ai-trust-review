@@ -49,7 +49,8 @@ Issue #2 中 C2（门控规则）与 C5（审计重放）的最小纯函数实�
 | 主人 `stale_challenge_recorded` 且带 approval_ref | CONTROL_APPLIED | 不变；不保存挑战正文 |
 | 合格 PASS | COUNTED | +1 |
 | 控制事件非已认证主人 | REJECTED | 不变 |
-| version_change | CONTROL_APPLIED | 清零 |
+| version_change | CONTROL_APPLIED | 清零，并要求下一张最终结果单合格复验 |
+| 版本变化后的下一张最终结果不是 COUNTED（版本漂移和重放不算这张单） | 原 effect 保留 | `version_downgrade` 为 1。这是降一级的记录，不写 `effective_stage`，也不把后续新窗口的候选抹掉 |
 | freeze / 带 approval_ref 的 unfreeze | CONTROL_APPLIED | 保留 |
 | 主人 `withdraw_promotion`（背书失效或假闭合） | CONTROL_APPLIED 并冻结 | 清零窗口；已计 task 与清单 SHA 仍在，不能把旧连胜解冻后接着用 |
 
