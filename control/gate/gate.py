@@ -232,7 +232,8 @@ def _authenticated(cfg, auth):
 
 def fold(cfg, events):
     units = {k: {"versions": dict(u["versions"]), "streak": 0, "window": [],
-                 "frozen": False, "freeze_reasons": [], "counted_task_ids": []}
+                 "frozen": False, "freeze_reasons": [], "counted_task_ids": [],
+                 "counted_artifact_sha256": [], "counted_rerun_refs": []}
              for k, u in cfg["units"].items()}
     consumed_events, consumed_messages, decisions = set(), set(), []
     for ev in events:
@@ -323,6 +324,14 @@ def _apply_result(cfg, unit, st, ev, record):
     if ev["task_id"] in st["counted_task_ids"]:
         record("NOOP_DUP_TASK", "task_id already contributed its one qualified count")
         return
+    manifest = ev["artifact_manifest_sha256"]
+    rerun_ref = ev["independent_rerun_ref"]
+    if manifest is not None and manifest in st["counted_artifact_sha256"]:
+        record("NOOP_DUP_ARTIFACT", "artifact_manifest_sha256 already counted; a new task_id is the same task")
+        return
+    if rerun_ref is not None and rerun_ref in st["counted_rerun_refs"]:
+        record("NOOP_DUP_RERUN", "independent_rerun_ref already counted; a new task_id is the same rerun")
+        return
     sender = _authenticated(cfg, ev["auth"])
     producer = _norm(cfg, ev["producer"])
     if sender is None:
@@ -346,6 +355,8 @@ def _apply_result(cfg, unit, st, ev, record):
     st["streak"] += 1
     st["window"].append({"task_id": ev["task_id"], "real_business_run": ev["real_business_run"]})
     st["counted_task_ids"].append(ev["task_id"])
+    st["counted_artifact_sha256"].append(manifest)
+    st["counted_rerun_refs"].append(rerun_ref)
     record("COUNTED", "qualified business PASS")
 
 
@@ -361,6 +372,8 @@ def replay(config_raw, log_raw):
             "versions": st["versions"], "streak": st["streak"], "window": st["window"],
             "frozen": st["frozen"], "freeze_reasons": st["freeze_reasons"],
             "counted_task_ids": st["counted_task_ids"],
+            "counted_artifact_sha256": st["counted_artifact_sha256"],
+            "counted_rerun_refs": st["counted_rerun_refs"],
             "evidence_stage_candidate": STAGE_CEILING if eligible else None,
             "effective_stage": None,
         }

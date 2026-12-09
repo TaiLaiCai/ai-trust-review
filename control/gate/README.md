@@ -12,7 +12,7 @@ Issue #2 中 C2（门控规则）与 C5（审计重放）的最小纯函数实�
 - `result`：task_id、task_revision、producer/verification_message_id、producer、versions、`status`（FINAL/HOLD）、outer_verdict、receipt_verdict、六维 checks（true/false/null）、real_business_run、artifact_manifest_sha256、independent_rerun_ref。
 - `control`：action（version_change/freeze/unfreeze）、versions、reason、approval_ref。
 
-**输出** `gate-state/v1`：规范化 JSON（键排序、紧凑、UTF-8、末尾换行），含各单元 streak、窗口、冻结状态、已计 task、`evidence_stage_candidate`（null 或 2）、恒为 null 的 `effective_stage`，以及逐事件 decisions（effect、reason、streak 前后）。
+**输出** `gate-state/v1`：规范化 JSON（键排序、紧凑、UTF-8、末尾换行），含各单元 streak、窗口、冻结状态、已计 task、已计清单 SHA、已计复跑引用、`evidence_stage_candidate`（null 或 2）、恒为 null 的 `effective_stage`，以及逐事件 decisions（effect、reason、streak 前后）。
 
 ## 规则（按处理顺序）
 
@@ -27,6 +27,8 @@ Issue #2 中 C2（门控规则）与 C5（审计重放）的最小纯函数实�
 | FAIL | RESET | 清零 |
 | 最终化 NOT_TESTED / BLOCKED | RESET | 清零，不能跨缺口 |
 | PASS 但 task_id 已计过 | NOOP_DUP_TASK | 不变 |
+| PASS 但清单 SHA 已计过（换 task_id 仍是同一产物，失败清零后也不再计） | NOOP_DUP_ARTIFACT | 不变 |
+| PASS 但独立复跑引用已计过 | NOOP_DUP_RERUN | 不变 |
 | PASS 但未经可信适配器认证、身份未知、生产者不符、自验（含别名）、复用同一消息、验收者不在名单 | RESET（BLOCKED） | 清零 |
 | PASS 但有检查为 null、缺清单 SHA 或独立复跑引用 | RESET（NOT_TESTED） | 清零 |
 | 合格 PASS 但单元已冻结 | PAUSED_FROZEN | 不变 |
@@ -51,7 +53,7 @@ python3 -m unittest discover -s control/gate/tests -v
 
 [example/config.json](example/config.json) 等 是**测试账本**夹具（`ledger_kind=test`、适配器名为 fixture-adapter），不是任何真实 Bot 的成绩。6 个事件：t1 计入 → t2 正文自称训练者但无认证，清零 → t3、t4 计入 → t4 换 revision 不重复计 → t5 计入，得到 streak 3、候选 2。真实配置在 C4 落地前 `trusted_adapters` 必须为空，此时所有 PASS 都被判 BLOCKED。
 
-本地自查：39 项测试；生产者自做的变异测试共 38 个有效变异，全部被杀死（首轮 35/38，补了冻结后撤销候选、单独重放 event_id、序号断档但哈希链合法这三项测试）。变异测试脚本未入库，独立审阅者应自己设计变异。
+本地自查：42 项测试。换 task_id 但清单 SHA 或复跑引用已计过，不再计入；`effective_stage` 仍恒为 null。生产者自做的变异测试共 38 个有效变异，全部被杀死（首轮 35/38，补了冻结后撤销候选、单独重放 event_id、序号断档但哈希链合法这三项测试）。那一轮变异没有覆盖本次去重，不能当成这三条规则已被独立杀死。变异测试脚本未入库。
 
 ## 边界与未完成
 

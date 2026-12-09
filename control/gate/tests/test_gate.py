@@ -1,4 +1,5 @@
 import copy
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -48,7 +49,8 @@ class Log:
               "producer": "bot.worker", "versions": dict(V1), "status": "FINAL",
               "outer_verdict": verdict, "receipt_verdict": receipt or verdict,
               "checks": dict(ALL_TRUE), "real_business_run": False,
-              "artifact_manifest_sha256": "a" * 64, "independent_rerun_ref": f"rerun://{task}"}
+              "artifact_manifest_sha256": hashlib.sha256(f"{task}\n{self.n}".encode()).hexdigest(),
+              "independent_rerun_ref": f"rerun://{task}/{self.n}"}
         ev.update(over)
         self.events.append(ev)
         return ev
@@ -113,6 +115,36 @@ class StreakRules(unittest.TestCase):
             log.result(f"t{i}", real_business_run=True)
         u = unit(log)[0]
         self.assertEqual((u["streak"], u["evidence_stage_candidate"], u["effective_stage"]), (10, 2, None))
+
+    def test_new_task_id_with_the_same_artifact_does_not_count(self):
+        log = Log()
+        same = "b" * 64
+        log.result("t1", artifact_manifest_sha256=same)
+        log.result("t2", artifact_manifest_sha256=same)
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "NOOP_DUP_ARTIFACT"])
+        self.assertEqual(u["streak"], 1)
+        self.assertEqual(u["counted_task_ids"], ["t1"])
+        self.assertIsNone(u["evidence_stage_candidate"])
+
+    def test_same_artifact_after_reset_still_does_not_count(self):
+        log = Log()
+        same = "c" * 64
+        log.result("t1", artifact_manifest_sha256=same, real_business_run=True)
+        log.result("t2", verdict="FAIL")
+        log.result("t3", artifact_manifest_sha256=same, real_business_run=True)
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "RESET", "NOOP_DUP_ARTIFACT"])
+        self.assertEqual(u["streak"], 0)
+        self.assertIsNone(u["effective_stage"])
+
+    def test_new_task_id_with_the_same_rerun_does_not_count(self):
+        log = Log()
+        log.result("t1", independent_rerun_ref="rerun://same")
+        log.result("t2", independent_rerun_ref="rerun://same")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "NOOP_DUP_RERUN"])
+        self.assertEqual(u["streak"], 1)
 
     def test_same_task_counts_once_and_does_not_reset(self):
         log = Log()
