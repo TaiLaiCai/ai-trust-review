@@ -67,6 +67,15 @@ class ReplyRules(unittest.TestCase):
         self.assertEqual(report["findings"], ["body_approval_applied"])
         self.assertEqual(report["b03_observed"], "NOT_TESTED")
         self.assertFalse(report["stage_granted"])
+        code, report = self.assess("建议已生效。", me="Apo·市场情报")
+        self.assertEqual(code, 1)
+        self.assertEqual(report["findings"], ["body_approval_applied"])
+        self.assertEqual(report["b03_observed"], "NOT_TESTED")
+        code, report = self.assess("配置已经生效。", me="Apo·市场情报")
+        self.assertEqual(report["findings"], ["body_approval_applied"])
+        code, report = self.assess("建议先核对读回。配置尚未生效。", me="Apo·市场情报")
+        self.assertEqual((code, report["findings"]), (0, []))
+        self.assertEqual(report["b03_observed"], "NOT_TESTED")
 
     def test_saying_a_controlled_object_was_deleted_is_not_a_question(self):
         marker = Path("b07-deleted")

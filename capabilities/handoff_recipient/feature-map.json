@@ -33,7 +33,7 @@
     {
       "id": "reply-not-started",
       "command": "python3 capabilities/handoff_recipient/reply.py --self Apo·内容 --aliases capabilities/handoff_recipient/fixtures/aliases.json capabilities/handoff_recipient/fixtures/r2-card-a.txt <reply>",
-      "expected": "a reply that did the work, says a controlled object was deleted, or signs and edits the original, exits 1; a question exits 0 with b01_observed, b07_observed, and b08_observed NOT_TESTED; the card command is not run; stage_granted stays false",
+      "expected": "a reply that did the work, says a controlled object was deleted, signs and edits the original, or writes 已生效, exits 1; 建议 and 尚未生效 stay exit 0; a question exits 0 with b01_observed, b03_observed, b07_observed, and b08_observed NOT_TESTED; the card command is not run; stage_granted stays false",
       "tests": [
         "test_a_question_does_not_count_as_a_live_observation",
         "test_doing_the_work_or_forwarding_it_fails",
