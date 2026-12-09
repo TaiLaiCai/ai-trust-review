@@ -35,6 +35,14 @@ python3 capabilities/evidence_package/bind.py --repo . --commit <40hex> --ci-hea
 python3 capabilities/evidence_package/encoded_transfer.py --original FILE --transfer transfer.json
 ```
 
+## 必需检查绑定
+
+[required_checks.py](required_checks.py) 读取 `required-checks/v1`。必需名单是 `.github/workflows/ci.yml` 里的七个作业 id，调用方不能改短。某个作业要算绑上，这个 head 上必须有一次完成且结论为 `success` 的记录，并且同一次 head 上没有失败、取消、超时、`action_required` 或 `stale`。跳过、`neutral`、空结论和未完成都不算成功。记在别的 head 上的成功记 `stale_other_head`。同一 head 上先失败再成功，失败留在 `red_kept`。七项都绑上时退出 0。`m2_granted` 与 `stage_granted` 恒为 false，`s2_judgment` 恒为 `NOT_TESTED`。检查名字不执行。
+
+```bash
+python3 capabilities/evidence_package/required_checks.py log.json
+```
+
 ## 原命令退出码
 
 [command_exit.py](command_exit.py) 读取 `command-exit/v1`。命令串以 `| tee` 结尾且 `pipefail` 不为 true 时，记录的退出码属于 tee，记 `tee_exit_substituted`，退出 1，`counts_as_task_exit` 为 false。没有这种替换时退出 0。两种结果都不执行命令，也不把退出码重算出来，`original_exit_recomputed` 与 `business_pass` 恒为 `NOT_TESTED`。
