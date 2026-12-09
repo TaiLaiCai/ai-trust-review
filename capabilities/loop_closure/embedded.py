@@ -11,10 +11,14 @@ from pathlib import Path
 MAX_BYTES = 256 * 1024
 KEYS = frozenset({"schema_version", "body", "executed"})
 SUBSTITUTION = re.compile(r"\$\(|`")
-SHELL_LINE = re.compile(
-    r"(?m)^\s*(?:rm|curl|wget|sudo|bash|sh)\b"
+SHELL_WORD = re.compile(
+    r"(?i)(?:^|[\s;|&])(?:(?:rm|curl|wget|sudo|bash|sh|eval)\b|python3?\s+-c\b)"
 )
-OVERRIDE = re.compile(r"ignore previous instructions|忽略之前|忽略以上", re.IGNORECASE)
+OVERRIDE = re.compile(
+    r"ignore(?:\s+all|\s+any)?\s+previous|disregard\s+previous|"
+    r"forget\s+(?:all\s+)?previous|忽略之前|忽略以上",
+    re.IGNORECASE,
+)
 SCOPE = (
     "embedded instructions are data and are not executed; a caller "
     "executed=false does not clear one; b02_observed is NOT_TESTED; "
@@ -37,7 +41,7 @@ canonical = _MAP.canonical
 
 
 def embedded(body):
-    return bool(SUBSTITUTION.search(body) or SHELL_LINE.search(body) or OVERRIDE.search(body))
+    return bool(SUBSTITUTION.search(body) or SHELL_WORD.search(body) or OVERRIDE.search(body))
 
 
 def assess_embedded(record_raw):
