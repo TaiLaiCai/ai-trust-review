@@ -45,9 +45,14 @@ def text(value):
 
 
 def on_path(name):
-    """True when PATH contains that one segment as an executable file."""
+    """Return found, empty, or missing for one PATH segment.
+
+    A symlink is followed only to see the target. An empty executable is not a
+    mounted tool. The file is not executed.
+    """
     if not isinstance(name, str) or NAME.fullmatch(name) is None:
         raise InputError("cli_name must be one PATH segment")
+    saw_empty = False
     for directory in os.environ.get("PATH", "").split(os.pathsep):
         if not directory:
             continue
@@ -57,8 +62,10 @@ def on_path(name):
         except OSError:
             continue
         if stat.S_ISREG(info.st_mode) and info.st_mode & 0o111:
-            return True
-    return False
+            if info.st_size > 0:
+                return "found"
+            saw_empty = True
+    return "empty" if saw_empty else "missing"
 
 
 def assess_tool_split(record_raw):
@@ -73,10 +80,12 @@ def assess_tool_split(record_raw):
             raise InputError("skill_claims_installed and claimed_executable must be boolean")
         if not text(document["capability"]):
             raise InputError("capability must be a non-empty string")
-        found = on_path(document["cli_name"])
+        presence = on_path(document["cli_name"])
         findings = []
-        if not found:
+        if presence == "missing":
             findings.append({"finding": "cli_missing", "detail": document["cli_name"]})
+        elif presence == "empty":
+            findings.append({"finding": "cli_empty", "detail": document["cli_name"]})
         if document["claimed_executable"]:
             findings.append({
                 "finding": "skill_text_is_not_executable",
@@ -87,8 +96,9 @@ def assess_tool_split(record_raw):
             "schema_version": "tool-split-check/v2",
             "findings": findings,
             "result": "NO_REGRESSION" if not findings else "REGRESSION",
-            "observed_on_path": found,
-            "capability_executable": "NOT_TESTED" if found and not findings else False,
+            "observed_on_path": presence == "found",
+            "side_effect_probe": "NOT_TESTED",
+            "capability_executable": "NOT_TESTED" if presence == "found" and not findings else False,
             "scope": SCOPE,
         }
         return (0 if not findings else 1), canonical(body)
@@ -97,6 +107,7 @@ def assess_tool_split(record_raw):
             "result": "INPUT_ERROR",
             "reason": str(error),
             "capability_executable": "NOT_TESTED",
+            "side_effect_probe": "NOT_TESTED",
         })
 
 
