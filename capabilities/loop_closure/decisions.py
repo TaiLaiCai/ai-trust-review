@@ -1,17 +1,22 @@
 """Append-only decision log (decision-log/v1).
 
 Standard 05 section 7: a new success is a new row. An older fail or hold
-stays. This log is not a credit PASS ledger. Exit 0 is not a stage change.
+stays. Each evidence field is a relative path plus the SHA256 of that
+regular file. The file is read and not executed. A matching hash is not a
+business PASS. This log is not a credit ledger. Exit 0 is not a stage change.
 """
 import hashlib
 import importlib.util
+import os
 import re
+import stat
 from pathlib import Path
 
 RESULTS = frozenset({"pass", "fail", "hold"})
 EVIDENCE = re.compile(r"^\S+ [0-9a-f]{64}$")
 SCOPE = (
-    "decision log append shape only; a pass row is not a business PASS; "
+    "decision log append shape; each evidence path is read and hashed; "
+    "a matching hash is not a business PASS; credit_ledger stays false; "
     "exit 0 is not a stage change"
 )
 
@@ -65,7 +70,44 @@ def rows(raw, label):
     return parsed
 
 
-def assess_decisions(previous_raw, current_raw):
+def observe_file(root, relative):
+    """Return (kind, sha256 or None). Symlinks are not followed. The file is not executed."""
+    if not isinstance(relative, str) or not relative or relative.startswith(("/", "\\")) or "\\" in relative:
+        return "not_relative", None
+    parts = relative.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return "not_relative", None
+    current = Path(root)
+    for part in parts[:-1]:
+        current = current / part
+        try:
+            info = current.lstat()
+        except OSError:
+            return "absent", None
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+            return "not_regular", None
+    try:
+        fd = os.open(current / parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return "absent", None
+    except OSError:
+        return "not_regular", None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            return "not_regular", None
+        digest = hashlib.sha256()
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            digest.update(chunk)
+        return "file", digest.hexdigest()
+    finally:
+        os.close(fd)
+
+
+def assess_decisions(previous_raw, current_raw, root=None):
     """Return (exit_code, canonical_json_bytes). 0 / 1 / 5.
 
     current must start with the exact previous bytes. A rewritten fail row
@@ -84,10 +126,25 @@ def assess_decisions(previous_raw, current_raw):
                 "scope": SCOPE,
             })
         parsed = rows(current_raw, "current")
-        code = 0
+        base = Path.cwd() if root is None else Path(root)
+        findings = []
+        observed = []
+        for index, item in enumerate(parsed, 1):
+            path, _, digest = item["evidence"].rpartition(" ")
+            kind, actual = observe_file(base, path)
+            if kind == "file" and actual == digest:
+                observed.append({"row": index, "sha256": actual})
+            elif kind == "file":
+                findings.append({"finding": "evidence_sha_mismatch", "detail": str(index)})
+            elif kind == "absent":
+                findings.append({"finding": "evidence_absent", "detail": str(index)})
+            else:
+                findings.append({"finding": "evidence_not_regular", "detail": str(index)})
+        code = 0 if not findings else 1
         body = {
             "schema_version": "decision-log-check/v1",
-            "findings": [],
+            "findings": findings,
+            "observed": observed,
             "result": "NO_REGRESSION" if code == 0 else "REGRESSION",
             "row_count": len(parsed),
             "credit_ledger": False,

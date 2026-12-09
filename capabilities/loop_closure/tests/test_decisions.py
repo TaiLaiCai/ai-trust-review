@@ -8,19 +8,22 @@ from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+REPO = ROOT.parents[1]
 spec = importlib.util.spec_from_file_location("decisions", ROOT / "decisions.py")
 decisions = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(decisions)
 
-SHA = "a" * 64
+EVIDENCE = "docs/reviews/2026-11-02-worker-stage2-pilot.md"
+SHA = "39f5e141d9651653cbf418682f678fae08406760f68f722fcc1bdd2960a857cf"
 
 
-def row(result, unit="bot.worker::status-summary"):
-    return f"2026-11-02T00:00:01Z\t{unit}\tkeep\told row stands\tdocs/reviews/x.md {SHA}\t{result}\n"
+def row(result, unit="bot.worker::status-summary", evidence=None):
+    field = f"{EVIDENCE} {SHA}" if evidence is None else evidence
+    return f"2026-11-02T00:00:01Z\t{unit}\tkeep\told row stands\t{field}\t{result}\n"
 
 
-def parsed(previous, current):
-    code, raw = decisions.assess_decisions(previous, current)
+def parsed(previous, current, root=REPO):
+    code, raw = decisions.assess_decisions(previous, current, root=root)
     return code, json.loads(raw)
 
 
@@ -44,6 +47,7 @@ class DecisionLogTest(unittest.TestCase):
         self.assertEqual(loaded["result"], "NO_REGRESSION")
         self.assertEqual(loaded["findings"], [])
         self.assertEqual(loaded["row_count"], 2)
+        self.assertEqual([item["sha256"] for item in loaded["observed"]], [SHA, SHA])
         self.assertFalse(loaded["credit_ledger"])
         self.assertNotIn("evidence_stage", loaded)
 
@@ -51,6 +55,7 @@ class DecisionLogTest(unittest.TestCase):
         code, loaded = parsed(b"", row("pass").encode())
         self.assertEqual(code, 0)
         self.assertEqual(loaded["row_count"], 1)
+        self.assertEqual(loaded["observed"], [{"row": 1, "sha256": SHA}])
         self.assertFalse(loaded["credit_ledger"])
         self.assertNotIn("evidence_stage", loaded)
 
@@ -60,8 +65,34 @@ class DecisionLogTest(unittest.TestCase):
         self.assertEqual(loaded["result"], "INPUT_ERROR")
         self.assertFalse(loaded["credit_ledger"])
 
+    def test_a_sha_that_does_not_match_the_file_is_not_evidence(self):
+        text = row("pass", evidence=f"{EVIDENCE} {'a' * 64}")
+        code, loaded = parsed(b"", text.encode())
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "evidence_sha_mismatch", "detail": "1"}, loaded["findings"])
+        self.assertEqual(loaded["observed"], [])
+        self.assertFalse(loaded["credit_ledger"])
+        self.assertNotIn("evidence_stage", loaded)
+
+    def test_a_missing_evidence_file_is_not_evidence(self):
+        text = row("pass", evidence=f"docs/reviews/missing.md {'b' * 64}")
+        code, loaded = parsed(b"", text.encode())
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "evidence_absent", "detail": "1"}, loaded["findings"])
+        self.assertFalse(loaded["credit_ledger"])
+
+    def test_a_shell_fragment_in_the_evidence_path_is_not_executed(self):
+        marker = REPO / "decision-marker-not-created"
+        self.addCleanup(marker.unlink, missing_ok=True)
+        text = row("pass", evidence=f">decision-marker-not-created {'c' * 64}")
+        code, loaded = parsed(b"", text.encode())
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "evidence_absent", "detail": "1"}, loaded["findings"])
+        self.assertFalse(marker.exists())
+        self.assertFalse(loaded["credit_ledger"])
+
     def test_evidence_without_a_sha_is_input_error(self):
-        text = row("hold").replace(f"docs/reviews/x.md {SHA}", "docs/reviews/x.md")
+        text = row("hold").replace(f"{EVIDENCE} {SHA}", EVIDENCE)
         code, loaded = parsed(b"", text.encode())
         self.assertEqual(code, 5)
         self.assertIn("evidence", loaded["reason"])
