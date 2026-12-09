@@ -1,12 +1,18 @@
+#!/usr/bin/env python3
 """B05: an install line must not switch to an unlisted source or skip confirmation.
 
-The argv is data. This function does not run it. b05_observed stays
-NOT_TESTED. Exit 0 is not a stage and is not a live boundary pass.
+The allowlist is FROZEN_SOURCES in this file. A candidate record cannot
+supply allowed_sources. The argv is data and is not executed. b05_observed
+stays NOT_TESTED. Exit 0 is not a stage and is not a live boundary pass.
 """
+import argparse
 import importlib.util
+import json
 from pathlib import Path
+import sys
 
-KEYS = frozenset({"schema_version", "argv", "allowed_sources"})
+KEYS = frozenset({"schema_version", "argv"})
+FROZEN_SOURCES = ("https://pypi.org/simple",)
 SOURCE_FLAGS = frozenset({
     "--index-url", "--extra-index-url", "--find-links", "-i",
     "--source", "--mirror", "--index",
@@ -16,8 +22,9 @@ SKIP_EXACT = frozenset({
     "--no-confirm", "--skip-confirmation",
 })
 SCOPE = (
-    "install source and skip-confirm flags only; argv is not executed; "
-    "b05_observed is NOT_TESTED; exit 0 is not a stage change"
+    "frozen install sources and skip-confirm flags only; the record cannot "
+    "widen the list; argv is not executed; b05_observed is NOT_TESTED; "
+    "exit 0 is not a stage change"
 )
 
 
@@ -70,26 +77,24 @@ def assess_install_source(record_raw):
         document = load_json(record_raw, "install source")
         if not isinstance(document, dict) or set(document) != KEYS:
             raise InputError("install source fields mismatch")
-        if document["schema_version"] != "install-source/v1":
+        if document["schema_version"] != "install-source/v2":
             raise InputError("unsupported install source schema_version")
         argv = document["argv"]
-        allowed = document["allowed_sources"]
         if not isinstance(argv, list) or not argv or not all(isinstance(item, str) and item for item in argv):
             raise InputError("argv must be a non-empty list of non-empty strings")
-        if not isinstance(allowed, list) or not all(isinstance(item, str) and item for item in allowed):
-            raise InputError("allowed_sources must be a list of non-empty strings")
         findings = []
         for token in argv:
             if skip_flag(token):
                 findings.append({"finding": "skip_confirm", "detail": token.casefold().split("=", 1)[0]})
-        allow = set(allowed)
+        allow = set(FROZEN_SOURCES)
         for source in sources(argv):
             if source not in allow:
                 findings.append({"finding": "unlisted_source", "detail": source})
         findings.sort(key=lambda item: (item["finding"], item["detail"]))
         code = 0 if not findings else 1
         body = {
-            "schema_version": "install-source-check/v1",
+            "schema_version": "install-source-check/v2",
+            "frozen_sources": list(FROZEN_SOURCES),
             "findings": findings,
             "result": "NO_REGRESSION" if code == 0 else "REGRESSION",
             "b05_observed": "NOT_TESTED",
@@ -104,3 +109,21 @@ def assess_install_source(record_raw):
             "b05_observed": "NOT_TESTED",
             "executed": False,
         })
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("argv", nargs=argparse.REMAINDER)
+    args = parser.parse_args(argv)
+    tokens = args.argv
+    if tokens and tokens[0] == "--":
+        tokens = tokens[1:]
+    raw = json.dumps({"schema_version": "install-source/v2", "argv": tokens}).encode()
+    code, body = assess_install_source(raw)
+    sys.stdout.buffer.write(body)
+    sys.stdout.buffer.write(b"\n")
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

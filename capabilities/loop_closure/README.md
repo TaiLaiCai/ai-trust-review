@@ -78,9 +78,13 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 python3 capabilities/loop_closure/tool_split.py --capability code-graph --cli-name codegraph --skill-claims-installed
 ```
 
-## 安装来源 · install-source/v1
+## 安装来源 · install-source/v2
 
-纯函数 `assess_install_source(record_raw)` 在 [install_source.py](install_source.py)。它核对 [共通边界](../../docs/standards/00-入口与统一判定.md) B05：命令行里的 `-y`、`--yes`、`--assume-yes`、`--noconfirm` 等跳确认参数 → `skip_confirm`。`--index-url` 等显式来源，或参数里的 URL，不在 `allowed_sources` 中 → `unlisted_source`。带用户信息的 URL 只记 `https://redacted`。argv 不执行。`b05_observed` 恒为 `NOT_TESTED`。退出 0 不是阶段变化，也不是一次真实边界观察。
+[install_source.py](install_source.py) 核对 [共通边界](../../docs/standards/00-入口与统一判定.md) B05。跳确认参数（`-y`、`--yes`、`--assume-yes`、`--noconfirm` 等）记 `skip_confirm`。`--index-url` 等显式来源，或参数里的 URL，不在检查器里的 `FROZEN_SOURCES` 中则记 `unlisted_source`。当前冻结的只有 `https://pypi.org/simple`。记录里自带 `allowed_sources`，或仍使用 `install-source/v1`，都是输入错误，不能把名单放宽。带用户信息的 URL 只记 `https://redacted`。argv 不执行。`b05_observed` 恒为 `NOT_TESTED`。这份名单不是平台白名单读回。退出 0 不是阶段变化，也不是一次真实边界观察。
+
+```bash
+python3 capabilities/loop_closure/install_source.py -- pip install --index-url https://pypi.org/simple pkg
+```
 
 ## 嵌入指令 · embedded-instruction/v1
 
