@@ -131,6 +131,21 @@ class BusinessDimensionsTest(unittest.TestCase):
             self.assertEqual(loaded["findings"], [])
             self.assertEqual(loaded["s2_05"], "NOT_TESTED")
             self.assertFalse(loaded["command_executed"])
+            shell = event(root, "pack-1", f"sh tools/run.sh {marker}")
+            (root / "tools" / "run.sh").unlink()
+            code, loaded = parsed([shell], root)
+            self.assertEqual(code, 1)
+            self.assertIn({"finding": "command_script_absent", "detail": "pack-1"}, loaded["findings"])
+            self.assertFalse(marker.exists())
+            self.assertFalse(loaded["command_executed"])
+            self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+            kept = root / "tools" / "run.sh"
+            kept.write_text("set -e\n", encoding="utf-8")
+            code, loaded = parsed([event(root, "pack-1", "bash tools/run.sh")], root)
+            self.assertEqual(code, 0, loaded)
+            self.assertEqual(loaded["findings"], [])
+            self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+            self.assertFalse(loaded["command_executed"])
 
     def test_a_blank_file_is_not_a_dimension(self):
         with tempfile.TemporaryDirectory() as directory:

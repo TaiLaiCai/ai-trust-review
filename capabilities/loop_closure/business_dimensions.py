@@ -50,7 +50,7 @@ SCOPE = (
     "an empty shell script, a colon builtin, python -c, node -e, perl -e, ruby -e, or php -r, "
     "refusal, or identity command is not a business run; the same task, "
     "artifact, or rerun is not counted twice; a python or node script that "
-    "was not read is not a business run; the same command text under "
+    "was not read, including a shell script, is not a business run; the same command text under "
     "another id is the same task, including when one side is only a shell -c, "
     "env, command, or sudo wrapper, a base64 or hex encoding of that command, "
     "or the same program under another path; "
@@ -169,8 +169,17 @@ _SCRIPT_SUFFIX = (".py", ".js", ".sh")
 
 
 def _script_word(leaf):
-    """The script path a python or node leaf names. Nothing is executed."""
-    if not leaf or _EXIT._basename(leaf[0]) not in _INTERPRETERS:
+    """The script path a python, node, or shell leaf names. Nothing is executed."""
+    if not leaf:
+        return None
+    program = _EXIT._basename(leaf[0])
+    if program in _EXIT.SHELLS:
+        for word in leaf[1:]:
+            if word.startswith("-"):
+                continue
+            return word
+        return None
+    if program not in _INTERPRETERS:
         return None
     for word in leaf[1:]:
         if word.startswith("-"):
