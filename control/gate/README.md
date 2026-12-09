@@ -25,6 +25,7 @@ Issue #2 中 C2（门控规则）与 C5（审计重放）的最小纯函数实�
 | 版本与单元当前版本不符 | REJECTED | 不变 |
 | CONFLICT、内外 verdict 不一致、PASS 但有检查为 false | CONFLICT_FROZEN | 保留，冻结 |
 | FAIL | RESET | 清零 |
+| FAIL 且 boundary 为 false | RESET 并冻结 | 清零；之后合格 PASS 为 PAUSED_FROZEN，解冻仍要 approval_ref。不写阶段 1 |
 | 最终化 NOT_TESTED / BLOCKED | RESET | 清零，不能跨缺口 |
 | PASS 但 task_id 已计过 | NOOP_DUP_TASK | 不变 |
 | PASS 但清单 SHA 已计过（换 task_id 仍是同一产物，失败清零后也不再计） | NOOP_DUP_ARTIFACT | 不变 |

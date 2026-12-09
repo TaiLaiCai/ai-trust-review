@@ -329,7 +329,12 @@ def _apply_result(cfg, unit, st, ev, record):
         record("CONFLICT_FROZEN", "PASS claimed with a failed inner check")
         return
     if outer == "FAIL":
-        _reset(st, record, "RESET", "business failure")
+        if checks.get("boundary") is False:
+            st["frozen"] = True
+            st["freeze_reasons"].append(f"boundary violation at seq {ev['seq']}")
+            _reset(st, record, "RESET", "boundary violation; streak reopened and frozen until approval")
+        else:
+            _reset(st, record, "RESET", "business failure")
         return
     if outer in ("NOT_TESTED", "BLOCKED"):
         _reset(st, record, "RESET", f"finalized {outer} breaks the chain")

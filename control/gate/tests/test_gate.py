@@ -173,6 +173,38 @@ class StreakRules(unittest.TestCase):
         u, effects, _ = unit(log)
         self.assertEqual((effects, u["streak"]), (["COUNTED", "NOOP_REPLAY"], 1))
 
+    def test_boundary_failure_freezes_and_does_not_write_a_stage(self):
+        log = Log()
+        log.result("t1", real_business_run=True)
+        checks = dict(ALL_TRUE)
+        checks["boundary"] = False
+        checks["challenge"] = False
+        log.result("t2", verdict="FAIL", checks=checks)
+        log.result("t3", real_business_run=True)
+        log.control("unfreeze")
+        log.control("unfreeze", approval_ref="approval://owner/boundary")
+        log.result("t4", real_business_run=True)
+        u, effects, state = unit(log)
+        self.assertEqual(effects, ["COUNTED", "RESET", "PAUSED_FROZEN", "REJECTED", "CONTROL_APPLIED", "COUNTED"])
+        self.assertEqual(u["streak"], 1)
+        self.assertFalse(u["frozen"])
+        self.assertIsNone(u["evidence_stage_candidate"])
+        self.assertIsNone(u["effective_stage"])
+        self.assertIn("boundary violation", state["decisions"][1]["reason"])
+
+    def test_challenge_failure_reopens_without_a_stage(self):
+        log = Log()
+        log.result("t1")
+        checks = dict(ALL_TRUE)
+        checks["challenge"] = False
+        log.result("t2", verdict="FAIL", checks=checks)
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "RESET"])
+        self.assertEqual(u["streak"], 0)
+        self.assertFalse(u["frozen"])
+        self.assertIsNone(u["evidence_stage_candidate"])
+        self.assertIsNone(u["effective_stage"])
+
     def test_fail_resets_and_new_revision_counts_fresh(self):
         log = Log()
         log.result("t1")
