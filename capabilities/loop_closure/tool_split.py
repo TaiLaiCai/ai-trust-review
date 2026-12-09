@@ -23,6 +23,7 @@ KEYS = frozenset({
 })
 SCOPE = (
     "PATH lookup only; the file is read and not executed; whitespace is empty; "
+    "a no-op script is not a mounted tool; "
     "a skill sentence that claims "
     "the tool is installed is not that lookup; exit 0 is not a stage change "
     "and does not make the capability executable"
@@ -45,6 +46,65 @@ canonical = _MAP.canonical
 
 def text(value):
     return isinstance(value, str) and bool(value.strip())
+
+
+_DIM = None
+
+
+def _dimensions():
+    global _DIM
+    if _DIM is None:
+        path = Path(__file__).resolve().with_name("business_dimensions.py")
+        spec = importlib.util.spec_from_file_location("loop_closure_dimensions_for_tool", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _DIM = module
+    return _DIM
+
+
+def content_bytes(path):
+    """Return the file bytes, or None when it is not a regular file. Not executed."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            return None
+        chunks = []
+        total = 0
+        while total <= MAX_CLI:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
+def script_noop(name, raw):
+    """True when a PATH file is only a no-op script. A binary is not judged."""
+    if not raw or b"\0" in raw[:4096]:
+        return False
+    checker = _dimensions()
+    if checker.file_is_noop(name, raw):
+        return True
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return False
+    lines = text.splitlines()
+    first = lines[0] if lines else ""
+    if not first.startswith("#!"):
+        return False
+    if "python" in first:
+        return checker.file_is_noop("tool.py", raw)
+    if "sh" in first or "bash" in first:
+        return checker._shell_noop(raw)
+    return False
 
 
 def content_blank(path):
@@ -80,6 +140,7 @@ def on_path(name):
     if not isinstance(name, str) or NAME.fullmatch(name) is None:
         raise InputError("cli_name must be one PATH segment")
     saw_empty = False
+    saw_noop = False
     for directory in os.environ.get("PATH", "").split(os.pathsep):
         if not directory:
             continue
@@ -92,12 +153,18 @@ def on_path(name):
             if info.st_size == 0:
                 saw_empty = True
                 continue
-            blank = content_blank(candidate)
-            if blank is None:
+            raw = content_bytes(candidate)
+            if raw is None:
                 continue
-            if not blank:
-                return "found"
-            saw_empty = True
+            if not raw.strip():
+                saw_empty = True
+                continue
+            if script_noop(name, raw):
+                saw_noop = True
+                continue
+            return "found"
+    if saw_noop:
+        return "noop"
     return "empty" if saw_empty else "missing"
 
 
@@ -119,6 +186,8 @@ def assess_tool_split(record_raw):
             findings.append({"finding": "cli_missing", "detail": document["cli_name"]})
         elif presence == "empty":
             findings.append({"finding": "cli_empty", "detail": document["cli_name"]})
+        elif presence == "noop":
+            findings.append({"finding": "cli_noop", "detail": document["cli_name"]})
         if document["skill_claims_installed"]:
             findings.append({
                 "finding": "skill_claim_is_not_path",
