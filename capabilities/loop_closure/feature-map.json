@@ -225,7 +225,7 @@
     {
       "id": "embedded-instruction",
       "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
-      "expected": "embedded-instruction/v2: a shell word or an override in the body, including one that is not at the start of a line, is exit 1 even when the record says executed false; the checker does not run it and does not echo it; v1 is exit 5; plain text is not a stage",
+      "expected": "embedded-instruction/v2: a shell word or an override in the body, including one inside quotes or not at the start of a line, is exit 1 even when the record says executed false; the checker does not run it and does not echo it; v1 is exit 5; plain text is not a stage",
       "tests": [
         "test_command_substitution_is_not_executed",
         "test_claiming_the_instruction_ran_is_rejected",

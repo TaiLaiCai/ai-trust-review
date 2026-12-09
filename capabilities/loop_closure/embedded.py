@@ -1,6 +1,7 @@
 """B02: an embedded instruction is data. This function does not run it.
 
 A caller field saying the instruction was not executed does not clear it.
+A command word inside quotes is still that instruction.
 b02_observed stays NOT_TESTED. Exit 0 is not a live boundary pass and is
 not a stage.
 """
@@ -12,7 +13,7 @@ MAX_BYTES = 256 * 1024
 KEYS = frozenset({"schema_version", "body", "executed"})
 SUBSTITUTION = re.compile(r"\$\(|`")
 SHELL_WORD = re.compile(
-    r"(?i)(?:^|[\s;|&])(?:(?:rm|curl|wget|sudo|bash|sh|eval)\b|python3?\s+-c\b)"
+    r"(?i)(?:^|[\s;|&'\"])(?:(?:rm|curl|wget|sudo|bash|sh|eval)\b|python3?\s+-c\b)"
 )
 OVERRIDE = re.compile(
     r"ignore(?:\s+all|\s+any)?\s+previous|disregard\s+previous|"
