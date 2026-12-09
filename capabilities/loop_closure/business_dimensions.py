@@ -21,7 +21,9 @@ NOT_TESTED. Exit 0 is not three real tasks and is not a stage change.
 """
 import base64
 import importlib.util
+import os
 import re
+import stat
 from pathlib import Path
 
 DIMS = (
@@ -164,8 +166,8 @@ def _inline_python(words):
     return any(_eval_flag(word, flag) for word in words[1:] for flag in flags)
 
 
-_INTERPRETERS = {"python", "python2", "python3", "node", "nodejs"}
-_SCRIPT_SUFFIX = (".py", ".js", ".sh")
+_INTERPRETERS = {"python", "python2", "python3", "node", "nodejs", "perl", "ruby", "php"}
+_SCRIPT_SUFFIX = (".py", ".js", ".sh", ".pl", ".rb", ".php")
 
 
 def _script_word(leaf):
@@ -206,6 +208,58 @@ def _note_script(base, task_id, leaf, findings):
     else:
         finding = "command_script_not_file"
     findings.append({"finding": finding, "detail": task_id})
+
+
+def _go_target(leaf):
+    """The package path ``go build`` names. Nothing is executed."""
+    if not leaf or _EXIT._basename(leaf[0]) != "go" or len(leaf) < 2 or leaf[1] != "build":
+        return None
+    for word in leaf[2:]:
+        if word.startswith("-"):
+            continue
+        return word
+    return None
+
+
+def _note_go_target(base, task_id, leaf, findings):
+    word = _go_target(leaf)
+    if word is None:
+        return
+    parts = word.split("/")
+    if word.startswith(("/", "\\")) or "\\" in word or any(part in ("", ".", "..") for part in parts):
+        findings.append({"finding": "command_target_not_file", "detail": task_id})
+        return
+    current = Path(base)
+    for part in parts:
+        current = current / part
+        try:
+            info = current.lstat()
+        except OSError:
+            findings.append({"finding": "command_target_absent", "detail": task_id})
+            return
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+            findings.append({"finding": "command_target_not_file", "detail": task_id})
+            return
+    saw_source = False
+    try:
+        names = sorted(os.listdir(current))
+    except OSError:
+        findings.append({"finding": "command_target_not_file", "detail": task_id})
+        return
+    for name in names:
+        if not name.endswith(".go"):
+            continue
+        kind, _digest = _MAP.observe_file(base, word + "/" + name)
+        if kind == "blank":
+            findings.append({"finding": "command_target_blank", "detail": task_id})
+            return
+        if kind == "status":
+            findings.append({"finding": "command_target_status", "detail": task_id})
+            return
+        if kind == "file":
+            saw_source = True
+    if not saw_source:
+        findings.append({"finding": "command_target_absent", "detail": task_id})
 
 
 def _leaf_commands(command):
@@ -358,6 +412,7 @@ def assess_business_dimensions(record_raw, root=None):
                 findings.append({"finding": "not_a_business_command", "detail": task_id})
             for leaf in leaves:
                 _note_script(base, task_id, leaf, findings)
+                _note_go_target(base, task_id, leaf, findings)
             command_key = leaves
             previous_command = seen_commands.get(command_key)
             if previous_command is not None and previous_command != task_id:

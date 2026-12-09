@@ -45,7 +45,7 @@ def plant_scripts(root, command):
 
 
 def _plant_script_paths(root, command):
-    for match in re.findall(r"[\w./-]+\.(?:py|js|sh)", command):
+    for match in re.findall(r"[\w./-]+\.(?:py|js|sh|pl|rb|php)", command):
         if match.startswith("/") or ".." in match.split("/"):
             continue
         relative = match[2:] if match.startswith("./") else match
@@ -244,10 +244,25 @@ class BusinessDimensionsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             code, loaded = parsed([event(root, "build-1", "go build ./cmd")], root)
-        self.assertEqual(code, 0)
-        self.assertEqual(loaded["findings"], [])
-        self.assertEqual(loaded["s2_05"], "NOT_TESTED")
-        self.assertFalse(loaded["counted"])
+            self.assertEqual(code, 1)
+            self.assertIn({"finding": "command_target_absent", "detail": "build-1"}, loaded["findings"])
+            self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+            self.assertFalse(loaded["command_executed"])
+            package = root / "cmd"
+            package.mkdir()
+            (package / "main.go").write_text("package main\nfunc main() {}\n", encoding="utf-8")
+            code, loaded = parsed([event(root, "build-1", "go build ./cmd")], root)
+            self.assertEqual(code, 0, loaded)
+            self.assertEqual(loaded["findings"], [])
+            self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+            self.assertFalse(loaded["counted"])
+            self.assertFalse(loaded["command_executed"])
+            (package / "main.go").write_text("PASS\n", encoding="utf-8")
+            code, loaded = parsed([event(root, "build-1", "go build ./cmd")], root)
+            self.assertEqual(code, 1)
+            self.assertIn({"finding": "command_target_status", "detail": "build-1"}, loaded["findings"])
+            self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+            self.assertFalse(loaded["command_executed"])
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             code, loaded = parsed([event(root, "node-1", "node tools/pack.js")], root)
