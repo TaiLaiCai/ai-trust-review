@@ -26,7 +26,7 @@
 
 **不信自述，只信可复跑。** Bot 自报的等级、技能哈希或「全部通过」，不能单独构成合格事件。配置成功、单测全绿、拒绝题本身，也不单独计入业务连胜。合格与否要有另一主体按当前 head 复跑。各能力地图里的 `independent_verification` 在没有复跑回执时保持 `NOT_TESTED`；`NOT_TESTED` 不能改写成 PASS。见 [标准入口](docs/standards/00-入口与统一判定.md)、[AGENTS.md](AGENTS.md)、[审查门槛.json](docs/standards/审查门槛.json) 的 `qualified_business_pass`。
 
-**分权制衡：生产者、预审、验收分离。** 生产者与验收者必须是不同主体；生产者等于验收者不能计为合格业务通过。同账号、同模型、共享上下文只能记技术复核，并写明独立性限制。预审（下面的四项检查，以及 [docs/pr-prereview.md](docs/pr-prereview.md) 里的中文评论）可以建议，不能批准，也不能合并。合并不自动发生，由主人当次点名的一方执行。见 [AGENTS.md](AGENTS.md)、[.github/CODEOWNERS](.github/CODEOWNERS)、[审查门槛.json](docs/standards/审查门槛.json)。
+**分权制衡：生产者、预审、验收分离。** 生产者与验收者必须是不同主体；生产者等于验收者不能计为合格业务通过。同账号、同模型、共享上下文只能记技术复核，并写明独立性限制。预审（下面的六项检查，以及 [docs/pr-prereview.md](docs/pr-prereview.md) 里的中文评论）可以建议，不能批准，也不能合并。合并不自动发生，由主人当次点名的一方执行。见 [AGENTS.md](AGENTS.md)、[.github/CODEOWNERS](.github/CODEOWNERS)、[审查门槛.json](docs/standards/审查门槛.json)。
 
 ---
 
@@ -52,7 +52,7 @@ flowchart TD
 
 ### 代码侧：PR、规则集必需检查、预审评论、合并
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) 在 `pull_request` 上运行七项作业。规则集必需的状态检查是六项（2026-11-12 只读读回，见下文）：`repository-contracts`、`capability-tests`、`event-gate`、`loop-history-v2`、`handoff-conventions`、`handoff-recipient-v11`。它们彼此没有 `needs` 依赖，都是只读 checkout（`persist-credentials: false`）：
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) 在 `pull_request` 上运行七项作业。规则集必需的状态检查是六项（2026-12-09 只读读回，见下文）：`repository-contracts`、`capability-tests`、`event-gate`、`loop-history-v2`、`handoff-conventions`、`handoff-recipient-v11`。它们彼此没有 `needs` 依赖，都是只读 checkout（`persist-credentials: false`）：
 
 | 作业 | 仓库里它实际做的事 |
 |---|---|
@@ -61,7 +61,7 @@ flowchart TD
 | `event-gate` | 运行 `control/gate` 测试，对示例账本做逐字节 `verify`；篡改后的账本必须退出 1（REGRESSION） |
 | `loop-history-v2` | 运行 `control/loop_status/tests`；发现 0 条测试则失败 |
 
-另有 `handoff-recipient-v11`、`handoff-conventions` 与 `review-independence` 三项夹具断言作业：前两项在各自测试套件之外再跑真实卡片的红绿退出码，且已列入规则集必需检查（2026-11-12 读回）；`review-independence`（[capabilities/review_independence](capabilities/review_independence/README.md)）断言审查独立性夹具（回执与平台 review 两路）的红绿退出码，并在 pull_request 上用工作流 token 实拉 PR Review API，要求非作者对当前 head 的平台认证 APPROVED 才绿（无可信审查证据即红，fail-closed）；`docs/reviews/independence/` 回执仅作补充证据。它不在规则集的必需检查里，列入与否由主人收尾。
+另有 `handoff-recipient-v11`、`handoff-conventions` 与 `review-independence` 三项夹具断言作业：前两项在各自测试套件之外再跑真实卡片的红绿退出码，且已列入规则集必需检查（2026-12-09 读回）；`review-independence`（[capabilities/review_independence](capabilities/review_independence/README.md)）断言审查独立性夹具（回执与平台 review 两路）的红绿退出码，并在 pull_request 上用工作流 token 实拉 PR Review API，要求非作者对当前 head 的平台认证 APPROVED 才绿（无可信审查证据即红，fail-closed）；`docs/reviews/independence/` 回执仅作补充证据。它在 ci.yml 里运行，不在规则集的必需检查里。2026-12-09 对 PR #97 的 GraphQL 读回里，这个作业的 `isRequired` 为 false。列入与否由主人收尾，本页不把它加进规则集。
 
 ```mermaid
 flowchart TD
@@ -71,6 +71,8 @@ flowchart TD
     b["capability-tests"]
     c["event-gate"]
     d["loop-history-v2"]
+    e["handoff-conventions"]
+    f["handoff-recipient-v11"]
   end
   pre["预审评论：建议合并 / 需修改 / 阻塞"]
   merge["总工程师合并"]
@@ -78,20 +80,24 @@ flowchart TD
   pr --> b --> pre
   pr --> c --> pre
   pr --> d --> pre
+  pr --> e --> pre
+  pr --> f --> pre
   pre --> merge
 ```
 
-Cursor Automation「信任审查 PR 预审」的约定写在 [docs/pr-prereview.md](docs/pr-prereview.md)。触发是 PR opened（任何人），在 Cursor 云端运行；允许的工具是 Memories 和 Comment on Pull Request，不允许 PR Approval。它以 `cursor[bot]` 发中文预审，结论只取「建议合并」「需修改」「阻塞」之一。这条自动化不在本仓库的 workflow 里。评论不能批准，也不能合并。要合并，三件事同时成立：规则集里的六项必需检查全绿、该预审结论为「建议合并」、总工程师核对。[AGENTS.md](AGENTS.md) 写明不自动合并。规则集的 `required_approving_review_count` 为 0；后两项是仓库约定，不是 status check。
+Cursor Automation「信任审查 PR 预审」的约定写在 [docs/pr-prereview.md](docs/pr-prereview.md)。触发是 PR opened（任何人），在 Cursor 云端运行；允许的工具是 Memories 和 Comment on Pull Request，不允许 PR Approval。它以 `cursor[bot]` 发中文预审，结论只取「建议合并」「需修改」「阻塞」之一。这条自动化不在本仓库的 workflow 里。评论不能批准，也不能合并。要合并，三件事同时成立：规则集里的六项必需检查全绿、该预审结论为「建议合并」、总工程师核对。[AGENTS.md](AGENTS.md) 写明不自动合并。规则集的 `required_approving_review_count` 为 0；后两项是仓库约定，不是 status check。`review-independence` 不在这六项里。六项全绿时，GitHub 的 `mergeable_state` 仍可能是 `blocked`；这不作为新增必需检查的理由，本页不写原因。
 
 2026-11-04 对 `TaiLaiCai/ai-trust-review` 做了只读 GitHub API 查询，没有修改规则集。读回时默认分支头是 `045ed7caaccf0f49b4255e87f63498b9b358d93e`。
 
 规则集 `main`（id `26351164`，[规则页](https://github.com/TaiLaiCai/ai-trust-review/rules/26351164)）`enforcement` 为 `active`，`target` 为 `branch`，`conditions.ref_name.include` 为 `~DEFAULT_BRANCH`，`updated_at` 为 `2026-11-04T07:42:31.783Z`，`current_user_can_bypass` 为 `never`。`GET /repos/TaiLaiCai/ai-trust-review/rulesets/26351164` 的 `required_status_checks` 包含这四项，`integration_id` 都是 `15368`：`repository-contracts`、`capability-tests`、`event-gate`、`loop-history-v2`。`strict_required_status_checks_policy` 为 false，`do_not_enforce_on_create` 为 false。同一条规则集还有 `deletion`、`non_fast_forward`，以及 `pull_request`（`required_approving_review_count` 为 0，`dismiss_stale_reviews_on_push` 为 false，`required_reviewers` 为空，`require_code_owner_review` 为 false，`require_last_push_approval` 为 false，`required_review_thread_resolution` 为 false，`require_extra_approval_for_unattributed_changes` 为 true，`allowed_merge_methods` 为 merge、squash、rebase）。`GET /repos/TaiLaiCai/ai-trust-review/rules/branches/main` 返回的有效规则与此相同。该提交的 check-runs 中，这四项的 `app.slug` 是 `github-actions`，`app.id` 是 `15368`，`conclusion` 都是 `success`。因此四项都已是该规则集的必需状态检查，并且限定在 integration `15368`；在这次提交上，该 id 对应 GitHub Actions。
 
-`GET /repos/TaiLaiCai/ai-trust-review/branches/main/protection` 返回 403，正文是 `Resource not accessible by integration`。`GET /repos/TaiLaiCai/ai-trust-review/branches/main` 里 `protected` 为 true，内嵌 `protection.enabled` 为 false，`required_status_checks.contexts` 为空。GraphQL 字段 `branchProtectionRules` 同样返回 `Resource not accessible by integration`。经典分支保护是否另有一套必需检查，本次查不到，保留**待确认**，原因是当前令牌读不了该端点。上面的四项必需检查来自规则集读回，不依赖这次没读到的经典保护正文。规则集若之后被改，以 GitHub 上的规则集为准，本段不会自动更新。
+`GET /repos/TaiLaiCai/ai-trust-review/branches/main/protection` 返回 403，正文是 `Resource not accessible by integration`。`GET /repos/TaiLaiCai/ai-trust-review/branches/main` 里 `protected` 为 true，内嵌 `protection.enabled` 为 false，`required_status_checks.contexts` 为空。GraphQL 字段 `branchProtectionRules` 同样返回 `Resource not accessible by integration`。经典分支保护是否另有一套必需检查，该日读回查不到，保留**待确认**。上面的四项必需检查来自该日的规则集读回，不依赖当时没读到的经典保护正文。规则集若之后被改，以 GitHub 上的规则集为准，本段不会自动更新。
 
-2026-11-12 的另一次只读读回：规则集 `26351164` 未再被写入（`updated_at` 为 `2026-11-07T09:35:45.375Z`），必需检查已增至六项，新增 `handoff-conventions`、`handoff-recipient-v11`，仍都挂在 integration `15368`；`review-independence` 不在其中。上文 2026-11-04 的「四项」是该日的历史读回。
+2026-11-12 的另一次只读读回（历史）：必需检查当时已是六项，新增 `handoff-conventions`、`handoff-recipient-v11`，仍都挂在 integration `15368`；`review-independence` 不在其中。上文 2026-11-04 的「四项」是该日的历史读回。
 
-2026-11-02 的训练记录写的是当时的三项 CI。第四项 `loop-history-v2` 后来接入 workflow（合并说明见 `c69d1ab`）。本次读回表明规则集已经把四项都列为必需。
+2026-12-09 23:22（Asia/Shanghai）对规则集 `26351164` 又做了一次只读读回，没有修改规则集。`updated_at` 为 `2026-11-29T13:18:00.370Z`（2026-11-29 21:18 Asia/Shanghai）。`required_status_checks` 仍是六项，`integration_id` 都是 `15368`：`repository-contracts`、`capability-tests`、`event-gate`、`loop-history-v2`、`handoff-conventions`、`handoff-recipient-v11`。`review-independence` 在 ci.yml 里运行，不在这六项里；同一读回中，PR #97 上该检查的 GraphQL `isRequired` 为 false。`pull_request` 的 `require_extra_approval_for_unattributed_changes` 为 false，`required_approving_review_count` 仍为 0。`GET /repos/TaiLaiCai/ai-trust-review/branches/main` 里 `protected` 为 true，内嵌 `protection.enabled` 为 true，`required_status_checks.contexts` 就是这六项。`GET /repos/TaiLaiCai/ai-trust-review/branches/main/protection` 仍返回 403，正文是 `Resource not accessible by integration`。经典分支保护是否另有一套必需检查，仍然读不到，保留**待确认**。同一读回里，PR #97 的六项必需检查结论都是 success，`mergeable_state` 仍是 `blocked`。这不作为新增必需检查的理由，本段不写原因。
+
+2026-11-02 的训练记录写的是当时的三项 CI。第四项 `loop-history-v2` 后来接入 workflow（合并说明见 `c69d1ab`）。2026-11-04 的读回表明，规则集当时已经把那四项列为必需。当前必需检查以 2026-12-09 的读回为准。
 
 ---
 
@@ -268,9 +274,9 @@ rm -f "$tampered"
 - **独立复跑。** `NOT_TESTED`：六份能力地图 [evidence_package](capabilities/evidence_package/feature-map.json)、[handoff_recipient](capabilities/handoff_recipient/feature-map.json)、[handoff_conventions](capabilities/handoff_conventions/feature-map.json)、[message_identity](capabilities/message_identity/feature-map.json)、[rerun_receipt](capabilities/rerun_receipt/feature-map.json)、[review_readonly](capabilities/review_readonly/feature-map.json) 的 `independent_verification` 均为 `status=NOT_TESTED`、`verifier=null`、`head_sha=null`。 [control/gate](control/gate/feature-map.json) 的 `independent_verification.status` 同为 `NOT_TESTED`。 [review_readonly](capabilities/review_readonly/feature-map.json) 的 `runtime_bot_integration` 与 `independent_acceptance` 同为 `NOT_TESTED`。 [handoff_conventions](capabilities/handoff_conventions/feature-map.json) 另记 `remote_capability_tests: NOT_TESTED`、`deployment: NOT_DEPLOYED`。 [loop_status](control/loop_status/README.md) 写明独立审阅待完成，旧检测器上的变红证据为 `NOT_TESTED`，不能用新测试代替。 [isolation_probe](capabilities/isolation_probe/feature-map.json) 的 `runtime_bot_integration` 与 `independent_acceptance` 同为 `NOT_TESTED`，跨 UID 受控主体与 Linux 后端亦为 `NOT_TESTED`。
 - **身份与隔离。** 平台 sender 认证（C4）已有可执行候选：[capabilities/message_identity](capabilities/message_identity/README.md) 把消息绑到平台机器字段给出的发件人，正文 `author_role` 不构成认证。它的独立复跑仍是 `NOT_TESTED`，未接入任何 Bot 流程（实际强制力 `text_only`），也不改变任何等级。H1/H2 写隔离未作为已实现项记录。收件人检查在训练记录中的强制力是 `text_only`。同账号不能证明独立性，见 [CODEOWNERS](.github/CODEOWNERS) 与训练记录。
 - **已部署副本与发布包。** 主机上的收件人检查，记录中的版本是 v1，不是本树的 v1.3。 [dist/v0.1.0](dist/v0.1.0/RELEASE-NOTES.md) 来自 main `e3f532a12a5a5219af451471d2452444bc178f79`，其中收件人检查为 v1.1，不含当前的 `review_readonly` 与 `loop_status`。
-- **规则集读回。** 2026-11-04 的只读查询里，四项 CI 都是规则集 `main` 的必需状态检查，见上文。
+- **规则集读回。** 2026-12-09 的只读读回里，规则集 `main` 的必需状态检查是六项，见上文。2026-11-04 的四项是该日历史读回。
 - **预审约定。** 见 [docs/pr-prereview.md](docs/pr-prereview.md)。该文件记载触发、工具、发言身份和三档结论；它不是从 Cursor 自动化配置接口导出的原文。评论字段和机器可读裁决行见 [docs/review-verdict-format.md](docs/review-verdict-format.md)。[README.en.md](README.en.md) 与本页其余结构一致；「验证分层与证据复用」只写在本页。
-- **待确认。** 「总工程师」与「主人」是否为同一主体。经典分支保护端点本次返回 403，是否另有必需检查见上文。
+- **待确认。** 「总工程师」与「主人」是否为同一主体。2026-12-09 读回里，经典分支保护端点仍返回 403，是否另有必需检查保持**待确认**，见上文。
 - **历史协作图。** [docs/assets/collaboration.svg](docs/assets/collaboration.svg) 是 2026-11-02 前后的示意图。图中名称只是文字标注。 [发布说明](dist/v0.1.0/RELEASE-NOTES.md) 写明：本项目与 xAI、Anthropic、OpenAI 无隶属或背书关系。
 
 [submissions/](submissions/README.md) 只存放脱敏候选索引，不是信用账本。协作约定见 [AGENTS.md](AGENTS.md)。未完成的工程项见 [路线图](docs/ROADMAP.md)。
