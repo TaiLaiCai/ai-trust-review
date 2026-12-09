@@ -57,6 +57,19 @@ class EncodedTransferTests(unittest.TestCase):
         self.assertNotIn("effective_stage", report)
         self.assertNotIn(raw.decode(), json.dumps(report))
 
+    def test_a_noop_source_is_not_a_log(self):
+        source = self.root / "const.py"
+        raw = b"def main():\n    return 1\n"
+        source.write_bytes(raw)
+        code, report = transfer.assess(source, self.write_transfer(document(raw)))
+        self.assertEqual(code, 1)
+        self.assertEqual(report["finding"], "noop_transfer")
+        self.assertTrue(report["same_bytes"])
+        self.assertEqual(report["independent_readback"], "NOT_TESTED")
+        self.assertEqual(report["s2_06"], "NOT_TESTED")
+        self.assertFalse(report["files_modified"])
+        self.assertNotIn("evidence_stage", report)
+
     def test_a_blank_payload_is_not_a_log(self):
         for raw in (b"", b" \n\t", "\u200b".encode(), "\ufeff".encode()):
             self.source.write_bytes(raw)

@@ -64,13 +64,26 @@ def line_numbers_added(original, delivered):
     return True
 
 
-def _status_only(raw):
-    """True when the whole file is a status word. A longer note is not."""
+def _status_module():
     path = Path(__file__).resolve().parents[1] / "loop_closure" / "map_coverage.py"
     spec = importlib.util.spec_from_file_location("map_coverage_for_original_bytes", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module._only_status(raw)
+    return module
+
+
+def _status_only(raw):
+    """True when the whole file is a status word. A longer note is not."""
+    return _status_module()._only_status(raw)
+
+
+def _source_noop(source_path, raw):
+    """True when a source file is only a no-op. Other names are not judged."""
+    module_path = Path(__file__).resolve().parents[1] / "loop_closure" / "business_dimensions.py"
+    spec = importlib.util.spec_from_file_location("dimensions_for_original_bytes", module_path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.file_is_noop(Path(source_path).name, raw)
 
 
 def _invisible_only(raw):
@@ -92,6 +105,8 @@ def assess(original_path, delivered_path):
         finding = "blank_bytes"
     elif same and _status_only(original):
         finding = "status_bytes"
+    elif same and _source_noop(original_path, original):
+        finding = "noop_bytes"
     elif same:
         finding = None
     elif numbered:

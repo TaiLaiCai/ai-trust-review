@@ -71,6 +71,19 @@ class OriginalBytesTests(unittest.TestCase):
             self.assertNotIn(blob, dumped)
             self.assertNotIn("evidence_stage", report)
 
+    def test_a_noop_source_is_not_a_delivery(self):
+        source = self.root / "const.py"
+        source.write_text("def main():\n    return 1\n", encoding="utf-8")
+        copy = self.root / "const-copy.py"
+        copy.write_bytes(source.read_bytes())
+        code, report = original.assess(source, copy)
+        self.assertEqual(code, 1)
+        self.assertEqual(report["finding"], "noop_bytes")
+        self.assertTrue(report["same_bytes"])
+        self.assertEqual(report["independent_readback"], "NOT_TESTED")
+        self.assertFalse(report["files_modified"])
+        self.assertNotIn("evidence_stage", report)
+
     def test_cat_n_prefixes_are_line_numbers_written_back(self):
         numbered = self.root / "numbered.txt"
         numbered.write_bytes(b"     1\talpha\n     2\tbeta\n")

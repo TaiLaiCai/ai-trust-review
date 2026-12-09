@@ -93,6 +93,15 @@ def _status_only(raw):
     return module._only_status(raw)
 
 
+def _source_noop(source_path, raw):
+    """True when a source file is only a no-op. Other names are not judged."""
+    module_path = Path(__file__).resolve().parents[1] / "loop_closure" / "business_dimensions.py"
+    spec = importlib.util.spec_from_file_location("dimensions_for_encoded_transfer", module_path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.file_is_noop(Path(source_path).name, raw)
+
+
 def _invisible_only(raw):
     """True when UTF-8 text is empty after Cf removal, NFKC and strip."""
     try:
@@ -148,6 +157,8 @@ def assess(original_path, transfer_path):
         finding = "blank_transfer"
     elif _status_only(decoded):
         finding = "status_transfer"
+    elif _source_noop(original_path, decoded):
+        finding = "noop_transfer"
     else:
         finding = None
     return (0 if finding is None else 1), _report(same, len(decoded), recomputed, declared_ok, finding)
