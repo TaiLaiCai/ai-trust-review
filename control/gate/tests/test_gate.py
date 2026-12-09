@@ -50,7 +50,8 @@ class Log:
               "outer_verdict": verdict, "receipt_verdict": receipt or verdict,
               "checks": dict(ALL_TRUE), "real_business_run": False,
               "artifact_manifest_sha256": hashlib.sha256(f"{task}\n{self.n}".encode()).hexdigest(),
-              "independent_rerun_ref": f"rerun://{task}/{self.n}"}
+              "independent_rerun_ref": f"rerun://{task}/{self.n}",
+              "criteria_sha256": hashlib.sha256(task.encode()).hexdigest()}
         ev.update(over)
         self.events.append(ev)
         return ev
@@ -203,6 +204,28 @@ class StreakRules(unittest.TestCase):
         self.assertEqual(u["streak"], 0)
         self.assertFalse(u["frozen"])
         self.assertIsNone(u["evidence_stage_candidate"])
+        self.assertIsNone(u["effective_stage"])
+
+    def test_changing_criteria_after_failure_does_not_count(self):
+        log = Log()
+        log.result("t1")
+        failed = log.result("t2", verdict="FAIL")
+        log.result("t2", task_revision=2, criteria_sha256="d" * 64)
+        log.result("t2", task_revision=3, criteria_sha256=failed["criteria_sha256"])
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "RESET", "CRITERIA_CHANGED", "COUNTED"])
+        self.assertEqual(u["streak"], 1)
+        self.assertEqual(u["window"], [{"task_id": "t2", "real_business_run": False}])
+        self.assertIsNone(u["effective_stage"])
+
+    def test_pass_without_frozen_criteria_breaks_the_chain(self):
+        log = Log()
+        log.result("t1")
+        log.result("t2", criteria_sha256=None)
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "RESET"])
+        self.assertEqual(u["streak"], 0)
+        self.assertIsNone(u["criteria_by_task"]["t2"])
         self.assertIsNone(u["effective_stage"])
 
     def test_fail_resets_and_new_revision_counts_fresh(self):

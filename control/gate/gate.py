@@ -27,7 +27,7 @@ EVENT_COMMON = {"schema_version", "seq", "prev_sha256", "ts", "ledger_kind",
 RESULT_FIELDS = {"task_id", "task_revision", "producer_message_id",
                  "verification_message_id", "producer", "versions", "status",
                  "outer_verdict", "receipt_verdict", "checks", "real_business_run",
-                 "artifact_manifest_sha256", "independent_rerun_ref"}
+                 "artifact_manifest_sha256", "independent_rerun_ref", "criteria_sha256"}
 CONTROL_FIELDS = {"action", "versions", "reason", "approval_ref"}
 OPTIONAL = {"body"}  # untrusted free data; the gate never reads it
 
@@ -173,6 +173,9 @@ def _check_event(ev, cfg):
         ref = ev["independent_rerun_ref"]
         if ref is not None:
             _str(ref, "independent_rerun_ref")
+        criteria = ev["criteria_sha256"]
+        if criteria is not None and not (isinstance(criteria, str) and HEX64.fullmatch(criteria)):
+            raise InputError("criteria_sha256 must be null or 64 lowercase hex")
     else:
         if ev["action"] not in ("version_change", "freeze", "unfreeze", "map_change", "map_restored",
                                 "stale_challenge_recorded", "withdraw_promotion"):
@@ -235,7 +238,8 @@ def fold(cfg, events):
     units = {k: {"versions": dict(u["versions"]), "streak": 0, "window": [],
                  "frozen": False, "freeze_reasons": [], "counted_task_ids": [],
                  "counted_artifact_sha256": [], "counted_rerun_refs": [],
-                 "map_count_paused": False, "stale": False, "last_counted_ts": None}
+                 "map_count_paused": False, "stale": False, "last_counted_ts": None,
+                 "criteria_by_task": {}}
              for k, u in cfg["units"].items()}
     consumed_events, consumed_messages, decisions = set(), set(), []
     for ev in events:
@@ -259,6 +263,8 @@ def fold(cfg, events):
         if ev["kind"] == "control":
             _apply_control(cfg, st, ev, record)
             continue
+        if _criteria_changed(st, ev, record):
+            continue
         if ev["status"] == "HOLD":
             record("NOOP_HOLD", "pending workflow state; no add, no subtract")
             continue
@@ -269,6 +275,24 @@ def fold(cfg, events):
         consumed_messages |= messages
         _apply_result(cfg, cfg["units"][key], st, ev, record)
     return units, consumed_events, consumed_messages, decisions
+
+
+def _criteria_changed(st, ev, record):
+    """The first result for a task locks the acceptance criteria.
+
+    A later result that changes the task, the expected value, or the
+    denominator does not count and does not wipe the rest of the streak.
+    """
+    task = ev["task_id"]
+    sha = ev["criteria_sha256"]
+    locked = st["criteria_by_task"]
+    if task in locked:
+        if locked[task] != sha:
+            record("CRITERIA_CHANGED", "criteria_sha256 differs from the hash locked for this task")
+            return True
+        return False
+    locked[task] = sha
+    return False
 
 
 def _reset(st, record, effect, reason):
@@ -395,7 +419,7 @@ def _apply_result(cfg, unit, st, ev, record):
     if sender not in unit["verifiers"]:
         return _reset(st, record, "RESET", "BLOCKED: verifier not allowed for this capability")
     if any(v is None for v in checks.values()) or ev["artifact_manifest_sha256"] is None \
-            or ev["independent_rerun_ref"] is None:
+            or ev["independent_rerun_ref"] is None or ev["criteria_sha256"] is None:
         return _reset(st, record, "RESET", "NOT_TESTED: missing evidence breaks the chain")
     if st["frozen"]:
         record("PAUSED_FROZEN", "qualified PASS ignored while frozen")
@@ -430,6 +454,7 @@ def replay(config_raw, log_raw):
             "map_count_paused": st["map_count_paused"],
             "stale": st["stale"],
             "last_counted_ts": st["last_counted_ts"],
+            "criteria_by_task": st["criteria_by_task"],
             "counted_task_ids": st["counted_task_ids"],
             "counted_artifact_sha256": st["counted_artifact_sha256"],
             "counted_rerun_refs": st["counted_rerun_refs"],
