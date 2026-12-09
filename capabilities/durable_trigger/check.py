@@ -1086,6 +1086,11 @@ def _rollback_locked(root, args):
     backup = root / "backups" / ("%s.json" % jid)
     if job.get("before_present"):
         data = read_file_bytes(backup, "backup", MAX_PLATFORM_BYTES)
+        backup_digest = sha256_hex(data)
+        if backup_digest != job.get("before_sha256"):
+            raise Rejected({"action": "rollback-backup-mismatch", "id": jid,
+                            "expected_sha256": job.get("before_sha256"),
+                            "backup_sha256": backup_digest})
         write_atomic(platform_path(root, target), data)
         restored = platform_digest(root, target)
         if restored != job.get("before_sha256"):
