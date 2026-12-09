@@ -3,8 +3,11 @@
 Each dimension, the artifact, and the rerun cite a regular file. The file
 is read and not executed. A word such as PASS is not that file. A hash,
 install, lint, unit-test, refusal, or self-reported identity command is not
-a business run. The same task, artifact, or rerun cannot be counted again
-under another id. The same command text under another id is the same task.
+a business run. The same words inside a shell ``-c`` script, including
+``sh -c``, ``bash -lc``, and ``sudo sh -c``, are the same command. The
+script is read as text and is not executed. The same task, artifact, or
+rerun cannot be counted again under another id. The same command text
+under another id is the same task.
 This does not see a platform event. s2_05 stays
 NOT_TESTED. Exit 0 is not three real tasks and is not a stage change.
 """
@@ -32,7 +35,8 @@ NON_BUSINESS = re.compile(
 SCOPE = (
     "six dimension files, the artifact, and the rerun are read and not "
     "executed; a PASS word is not a file; a hash, install, lint, unit test "
-    "(including go test, cargo test, make test, pnpm test, mypy, black --check, echo, and true), "
+    "(including go test, cargo test, make test, pnpm test, mypy, black --check, echo, and true, "
+    "including those words inside a shell -c script), "
     "refusal, or identity command is not a business run; the same task, "
     "artifact, or rerun is not counted twice; the same command text under "
     "another id is the same task; s2_05 is NOT_TESTED; exit 0 "
@@ -53,6 +57,33 @@ InputError = _MAP.InputError
 load_json = _MAP.load_json
 canonical = _MAP.canonical
 SOURCE = _MAP.SOURCE
+
+
+def _load_exit():
+    path = Path(__file__).resolve().parents[1] / "evidence_package" / "command_exit.py"
+    spec = importlib.util.spec_from_file_location("command_exit_for_dimensions", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_EXIT = _load_exit()
+
+
+def _command_texts(command):
+    """The command and any shell ``-c`` script it names. Nothing is executed."""
+    pending = [command]
+    seen = set()
+    while pending:
+        text = pending.pop()
+        if text in seen:
+            continue
+        seen.add(text)
+        yield text
+        for words in _EXIT._simple_commands(text):
+            script = _EXIT._c_script(words)
+            if isinstance(script, str) and script not in seen:
+                pending.append(script)
 
 
 def _cite(root, value, where, role, findings, observed, digests):
@@ -105,7 +136,7 @@ def assess_business_dimensions(record_raw, root=None):
             command = event["command"]
             if not isinstance(command, str) or not command.strip():
                 raise InputError("invalid command")
-            if NON_BUSINESS.search(command):
+            if any(NON_BUSINESS.search(text) for text in _command_texts(command)):
                 findings.append({"finding": "not_a_business_command", "detail": task_id})
             command_key = " ".join(command.split())
             previous_command = seen_commands.get(command_key)

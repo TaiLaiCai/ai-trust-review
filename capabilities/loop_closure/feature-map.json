@@ -250,7 +250,7 @@
     {
       "id": "business-dimensions",
       "command": "python3 -m unittest capabilities/loop_closure/tests/test_business_dimensions.py -q",
-      "expected": "business-dimensions/v1: each dimension is a file that was read; PASS, a reused file, a hash, lint, unit-test, echo, printf, true, or false command, the same command under another task id, or the same artifact under another task id is exit 1; two different commands can exit 0 and still leave s2_05 NOT_TESTED; go build and a path containing black_report or echo_report are not that command; exit 0 does not execute the command and does not count a streak",
+      "expected": "business-dimensions/v1: each dimension is a file that was read; PASS, a reused file, a hash, lint, unit-test, echo, printf, true, or false command, including inside sh -c, bash -lc, or sudo sh -c, the same command under another task id, or the same artifact under another task id is exit 1; sh -c of python3 tools/pack.py or echo_report.py can exit 0 and still leave s2_05 NOT_TESTED; go build is not that command; exit 0 does not execute the command and does not count a streak",
       "tests": [
         "test_six_files_do_not_count_a_real_task",
         "test_a_pass_word_is_not_a_dimension_file",

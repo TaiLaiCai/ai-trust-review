@@ -93,6 +93,8 @@ class BusinessDimensionsTest(unittest.TestCase):
             "go test ./...", "cargo test", "make test", "pnpm test", "tox",
             "mypy src", "pyright", "flake8 .", "cargo clippy", "black --check .",
             "echo done", "printf ok", "true", "false", "command echo done",
+            "sh -c 'echo done'", "bash -lc 'true'", "sudo sh -c 'false'",
+            "env sh -c 'printf ok'", "sh -c \"sh -c 'echo done'\"",
         ):
             with tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -130,6 +132,21 @@ class BusinessDimensionsTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(loaded["findings"], [])
         self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+        for command in (
+            "sh -c 'python3 tools/pack.py'",
+            "sh -c 'python3 tools/echo_report.py'",
+        ):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                marker = root / "ran"
+                code, loaded = parsed(
+                    [event(root, "pack-sh", f"{command}; touch {marker}")], root,
+                )
+                self.assertEqual(code, 0, command)
+                self.assertEqual(loaded["findings"], [])
+                self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+                self.assertFalse(loaded["command_executed"])
+                self.assertFalse(marker.exists())
 
     def test_the_same_artifact_under_another_task_id_is_not_counted(self):
         with tempfile.TemporaryDirectory() as directory:
