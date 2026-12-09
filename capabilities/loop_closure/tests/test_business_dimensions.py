@@ -89,6 +89,27 @@ class BusinessDimensionsTest(unittest.TestCase):
             code, loaded = parsed([event(root, "test-1", "python3 -m unittest")], root)
         self.assertEqual(code, 1)
         self.assertIn({"finding": "not_a_business_command", "detail": "test-1"}, loaded["findings"])
+        for command in ("go test ./...", "cargo test", "make test", "pnpm test", "tox"):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                marker = root / "ran"
+                code, loaded = parsed(
+                    [event(root, "other-1", f"{command}; touch {marker}")], root,
+                )
+                self.assertEqual(code, 1, command)
+                self.assertIn(
+                    {"finding": "not_a_business_command", "detail": "other-1"},
+                    loaded["findings"],
+                )
+                self.assertFalse(loaded["command_executed"])
+                self.assertFalse(marker.exists())
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code, loaded = parsed([event(root, "build-1", "go build ./cmd")], root)
+        self.assertEqual(code, 0)
+        self.assertEqual(loaded["findings"], [])
+        self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+        self.assertFalse(loaded["counted"])
 
     def test_the_same_artifact_under_another_task_id_is_not_counted(self):
         with tempfile.TemporaryDirectory() as directory:
