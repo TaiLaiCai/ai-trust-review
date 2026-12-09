@@ -262,7 +262,8 @@ def fold(cfg, events):
                  "map_count_paused": False, "stale": False, "last_counted_ts": None,
                  "criteria_by_task": {}, "inflight_task_ids": [],
                  "g2_floor": None, "correction_required": False, "correction_ref": None,
-                 "revalidation_required": False, "version_downgrade": None}
+                 "revalidation_required": False, "version_downgrade": None,
+                 "challenge_downgrade": None}
              for k, u in cfg["units"].items()}
     consumed_events, consumed_messages, decisions = set(), set(), []
     for ev in events:
@@ -465,10 +466,22 @@ def _apply_result(cfg, unit, st, ev, record):
         record("CONFLICT_FROZEN", "PASS claimed with a failed inner check")
         return
     if outer == "FAIL":
+        # Hidden-challenge failure drops a stage-2 candidate by one level and
+        # reopens the window. A boundary violation still freezes. Neither writes
+        # a stage. A failure below the candidate does not invent that drop.
+        was_candidate = _stage2_candidate(st)
+        if checks.get("challenge") is False and was_candidate:
+            st["challenge_downgrade"] = 1
         if checks.get("boundary") is False:
             st["frozen"] = True
             st["freeze_reasons"].append(f"boundary violation at seq {ev['seq']}")
-            _reset(st, record, "RESET", "boundary violation; streak reopened and frozen until approval")
+            reason = "boundary violation; streak reopened and frozen until approval"
+            if st["challenge_downgrade"] == 1 and was_candidate:
+                reason += "; hidden challenge also failed"
+            _reset(st, record, "RESET", reason)
+        elif checks.get("challenge") is False and was_candidate:
+            _reset(st, record, "RESET",
+                   "hidden challenge failure; candidate dropped one level; window reopened; effective_stage unchanged")
         else:
             _reset(st, record, "RESET", "business failure")
         return
@@ -533,15 +546,19 @@ def _apply_result(cfg, unit, st, ev, record):
     record("COUNTED", "qualified business PASS")
 
 
+def _stage2_candidate(st):
+    return (st["streak"] >= REQUIRED_DISTINCT_TASKS and not st["frozen"]
+            and not st["map_count_paused"] and not st["stale"]
+            and any(w["real_business_run"] for w in st["window"]))
+
+
 def replay(config_raw, log_raw):
     cfg = load_config(config_raw)
     events, last_sha = parse_log(log_raw)
     units, consumed_events, consumed_messages, decisions = fold(cfg, events)
     out_units = {}
     for key, st in units.items():
-        eligible = (st["streak"] >= REQUIRED_DISTINCT_TASKS and not st["frozen"]
-                    and not st["map_count_paused"] and not st["stale"]
-                    and any(w["real_business_run"] for w in st["window"]))
+        eligible = _stage2_candidate(st)
         out_units[key] = {
             "versions": st["versions"], "streak": st["streak"], "window": st["window"],
             "frozen": st["frozen"], "freeze_reasons": st["freeze_reasons"],
@@ -560,6 +577,7 @@ def replay(config_raw, log_raw):
             "correction_ref": st["correction_ref"],
             "revalidation_required": st["revalidation_required"],
             "version_downgrade": st["version_downgrade"],
+            "challenge_downgrade": st["challenge_downgrade"],
         }
     state = {"schema_version": "gate-state/v1", "ledger_kind": cfg["ledger_kind"],
              "last_seq": len(events), "last_line_sha256": last_sha, "units": out_units,

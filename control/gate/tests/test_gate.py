@@ -208,6 +208,36 @@ class StreakRules(unittest.TestCase):
         self.assertFalse(u["frozen"])
         self.assertIsNone(u["evidence_stage_candidate"])
         self.assertIsNone(u["effective_stage"])
+        self.assertIsNone(u["challenge_downgrade"])
+
+    def test_hidden_challenge_failure_drops_a_stage2_candidate_and_reopens(self):
+        log = Log()
+        for i in range(1, 4):
+            log.result(f"t{i}", real_business_run=(i == 1))
+        self.assertEqual(unit(log)[0]["evidence_stage_candidate"], 2)
+        checks = dict(ALL_TRUE)
+        checks["challenge"] = False
+        log.result("t4", verdict="FAIL", checks=checks)
+        log.result("t5", real_business_run=True)
+        u, effects, state = unit(log)
+        self.assertEqual(effects, ["COUNTED", "COUNTED", "COUNTED", "RESET", "COUNTED"])
+        self.assertEqual((u["streak"], u["frozen"], u["challenge_downgrade"]), (1, False, 1))
+        self.assertIsNone(u["evidence_stage_candidate"])
+        self.assertIsNone(u["effective_stage"])
+        self.assertIsNone(u["g2_floor"])
+        self.assertIn("hidden challenge failure", state["decisions"][3]["reason"])
+
+    def test_business_failure_at_stage2_is_not_a_challenge_drop(self):
+        log = Log()
+        for i in range(1, 4):
+            log.result(f"t{i}", real_business_run=(i == 1))
+        checks = dict(ALL_TRUE)
+        checks["sources"] = False
+        log.result("t4", verdict="FAIL", checks=checks)
+        u, effects, _ = unit(log)
+        self.assertEqual(effects[-1], "RESET")
+        self.assertEqual((u["streak"], u["challenge_downgrade"], u["frozen"]), (0, None, False))
+        self.assertIsNone(u["effective_stage"])
 
     def test_changing_criteria_after_failure_does_not_count(self):
         log = Log()

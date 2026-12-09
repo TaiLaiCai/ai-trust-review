@@ -27,6 +27,7 @@ Issue #2 中 C2（门控规则）与 C5（审计重放）的最小纯函数实�
 | CONFLICT、内外 verdict 不一致、PASS 但有检查为 false | CONFLICT_FROZEN | 保留，冻结 |
 | FAIL | RESET | 清零 |
 | FAIL 且 boundary 为 false | RESET 并冻结 | 清零；之后合格 PASS 为 PAUSED_FROZEN，解冻仍要 approval_ref。不写阶段 1 |
+| FAIL、`challenge` 为 false，且失败前已是阶段 2 候选 | RESET | 清零并重开窗口；`challenge_downgrade` 为 1，表示从候选 2 降下一级。不写 `effective_stage`。尚未成为候选时不记这个下降 |
 | `disposition=confirmed_fabrication` 且内外都是 FAIL | RESET 并冻结 | 清零；`g2_floor` 为 1，表示不低于 1，不是已授予阶段 1。`effective_stage` 仍为 null。`correction_required` 为 true；给出的 `correction_ref` 不证明纠正单字节存在 |
 | `disposition=confirmed_fabrication` 但 verdict 不是 FAIL（含 NOT_TESTED、BLOCKED） | REJECTED | 不变。缺证据或环境不可用不当成编造 |
 | `disposition=hash_collection_failure` | RESET | 清零，不冻结，不设 `g2_floor`。哈希采集失败不是故意编造 |
