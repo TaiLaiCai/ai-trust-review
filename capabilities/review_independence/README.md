@@ -41,7 +41,7 @@ python3 -m unittest discover -s capabilities/review_independence/tests -v
 
 ## 边界与 NOT_TESTED
 
-- 本作业只是 CI 作业，且不在规则集必需检查里。GitHub ruleset `main`（id 26351164）2026-11-12 只读读回的必需检查是六项（`repository-contracts`、`capability-tests`、`event-gate`、`loop-history-v2`、`handoff-conventions`、`handoff-recipient-v11`）；把 `review-independence` 列为必需是主人/编排者的收尾动作，本能力不改设置 API，ruleset 生效读回 NOT_TESTED。
+- 本作业在 `.github/workflows/ci.yml` 里运行，且不在规则集必需检查里。2026-12-09 23:22（Asia/Shanghai）只读读回：GitHub ruleset `main`（id 26351164）`updated_at` 为 `2026-11-29T13:18:00.370Z`（2026-11-29 21:18 Asia/Shanghai），必需检查是六项（`repository-contracts`、`capability-tests`、`event-gate`、`loop-history-v2`、`handoff-conventions`、`handoff-recipient-v11`），`integration_id` 都是 `15368`。同一读回里，PR #97 上本作业的 GraphQL `isRequired` 为 false。`require_extra_approval_for_unattributed_changes` 为 false。`GET /repos/TaiLaiCai/ai-trust-review/branches/main` 的 `protection.enabled` 为 true，`required_status_checks.contexts` 为这六项。`GET /repos/TaiLaiCai/ai-trust-review/branches/main/protection` 仍返回 403，经典分支保护是否另有一套必需检查保持待确认，本文件不写原因。六项必需检查全绿时 `mergeable_state` 仍可能是 `blocked`；这不作为把本作业列为必需检查的理由，本文件不写原因。把 `review-independence` 列为必需是主人/编排者的收尾动作，本能力不改设置 API，ruleset 生效读回 NOT_TESTED。
 - 原外部审查发现的处置（2026-11 修订，均 fail-closed）：（1）P2 回执 `runner.account` 可自写、无回执时作业绿 → 已改为平台 review 主门禁：无可信非作者 APPROVED 绑定当前 head 即红；`check` 回执路径保留但降为补充证据。（2）P1 树内回执自身过期 → 主门禁改用平台 review（树外、经 GitHub API），树内回执按设计过期变红，不产生假绿。（3）`reviews` 门禁只认 APPROVED 与 `commit_id` 绑定，不验证回执内容真伪（那属于 rerun_receipt 的 verify），不提供 OS 隔离，不构成批准。
 - 「合入前 Pi 与 Hermes 都审完」是 AGENTS.md 的文档约定（主人补充规则，2026-11-09）；机器强制部分是平台 review 门禁与回执检查两项，本工具不核验角色清单之外的内容。
 - 独立验收 NOT_TESTED：需另一主体（如执行·Hermes）在新 head 上复跑本套件与夹具断言。
