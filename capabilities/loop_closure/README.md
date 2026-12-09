@@ -67,7 +67,7 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 
 ## 决策记录 · decision-log/v1
 
-`assess_decisions(previous_raw, current_raw, root=None)` 在 [decisions.py](decisions.py)。它核对 [证据模板](../../docs/standards/05-审查记录与证据模板.md) 第 7 节的追加表：当前字节必须以前一份原文开头。用一行 `pass` 换掉原来的 `fail` 或 `hold` → `history_overwritten`。每一行六个制表符字段，结果只能是 `pass`、`fail`、`hold`。证据是 `路径<空格>64位sha256`，路径必须是 root 下的普通文件，读到的 SHA256 必须与记录一致，否则记 `evidence_absent` 或 `evidence_sha_mismatch`。文件不执行。摘要相符仍不是业务 PASS。`credit_ledger` 恒为 false。退出 0 不是阶段变化。
+`assess_decisions(previous_raw, current_raw, root=None)` 在 [decisions.py](decisions.py)。它核对 [证据模板](../../docs/standards/05-审查记录与证据模板.md) 第 7 节的追加表：当前字节必须以前一份原文开头。用一行 `pass` 换掉原来的 `fail` 或 `hold` → `history_overwritten`。每一行六个制表符字段，结果只能是 `pass`、`fail`、`hold`。证据是 `路径<空格>64位sha256`，路径必须是 root 下的普通文件，读到的 SHA256 必须与记录一致，否则记 `evidence_absent` 或 `evidence_sha_mismatch`。文件不执行。摘要相符仍不是业务 PASS。后一行 `pass` 再引用前面某行 `pass` 已经读到的同一份字节记 `same_evidence`。先 `fail` 再 `pass`、两行 `pass` 指向不同文件，都可以退出 0。`credit_ledger` 恒为 false。退出 0 不是阶段变化。
 
 ## 技能绑定 · skill-binding/v2
 

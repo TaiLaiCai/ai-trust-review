@@ -167,10 +167,11 @@
     {
       "id": "decision-log",
       "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
-      "expected": "decision-log/v1: current bytes must start with the previous log; evidence is the file bytes; a mismatched or missing file is exit 1; exit 0 is not a business PASS and is not a stage change",
+      "expected": "decision-log/v1: current bytes must start with the previous log; evidence is the file bytes; a mismatched or missing file, or a later pass on the same bytes, is exit 1; a fail followed by a pass on that file can exit 0; exit 0 is not a business PASS and is not a stage change",
       "tests": [
         "test_replacing_a_fail_with_a_pass_is_history_overwritten",
         "test_appending_a_pass_keeps_the_fail",
+        "test_a_second_pass_on_the_same_bytes_is_not_another_success",
         "test_pass_result_is_not_a_stage",
         "test_a_sha_that_does_not_match_the_file_is_not_evidence",
         "test_a_missing_evidence_file_is_not_evidence",

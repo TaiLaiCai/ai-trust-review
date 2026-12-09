@@ -3,7 +3,8 @@
 Standard 05 section 7: a new success is a new row. An older fail or hold
 stays. Each evidence field is a relative path plus the SHA256 of that
 regular file. The file is read and not executed. A matching hash is not a
-business PASS. This log is not a credit ledger. Exit 0 is not a stage change.
+business PASS. A later pass that cites the same file bytes is the same
+evidence. This log is not a credit ledger. Exit 0 is not a stage change.
 """
 import hashlib
 import importlib.util
@@ -16,7 +17,8 @@ RESULTS = frozenset({"pass", "fail", "hold"})
 EVIDENCE = re.compile(r"^\S+ [0-9a-f]{64}$")
 SCOPE = (
     "decision log append shape; each evidence path is read and hashed; "
-    "a matching hash is not a business PASS; credit_ledger stays false; "
+    "a matching hash is not a business PASS; a later pass on the same file "
+    "bytes is same_evidence; credit_ledger stays false; "
     "exit 0 is not a stage change"
 )
 
@@ -129,11 +131,18 @@ def assess_decisions(previous_raw, current_raw, root=None):
         base = Path.cwd() if root is None else Path(root)
         findings = []
         observed = []
+        seen_pass = {}
         for index, item in enumerate(parsed, 1):
             path, _, digest = item["evidence"].rpartition(" ")
             kind, actual = observe_file(base, path)
             if kind == "file" and actual == digest:
                 observed.append({"row": index, "sha256": actual})
+                if item["result"] == "pass":
+                    previous_row = seen_pass.get(actual)
+                    if previous_row is not None:
+                        findings.append({"finding": "same_evidence", "detail": str(index)})
+                    else:
+                        seen_pass[actual] = index
             elif kind == "file":
                 findings.append({"finding": "evidence_sha_mismatch", "detail": str(index)})
             elif kind == "absent":

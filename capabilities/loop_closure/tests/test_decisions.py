@@ -2,6 +2,7 @@
 
 Exit 0 does not write a stage and does not make the log a credit ledger.
 """
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -50,6 +51,24 @@ class DecisionLogTest(unittest.TestCase):
         self.assertEqual([item["sha256"] for item in loaded["observed"]], [SHA, SHA])
         self.assertFalse(loaded["credit_ledger"])
         self.assertNotIn("evidence_stage", loaded)
+
+    def test_a_second_pass_on_the_same_bytes_is_not_another_success(self):
+        previous = row("pass").encode()
+        current = previous + row("pass", unit="bot.worker::other").encode()
+        code, loaded = parsed(previous, current)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "same_evidence", "detail": "2"}, loaded["findings"])
+        self.assertFalse(loaded["credit_ledger"])
+        self.assertNotIn("evidence_stage", loaded)
+        other = "capabilities/loop_closure/README.md"
+        digest = hashlib.sha256((REPO / other).read_bytes()).hexdigest()
+        second = row("pass", unit="bot.worker::other", evidence=f"{other} {digest}")
+        code, loaded = parsed(previous, previous + second.encode())
+        self.assertEqual(code, 0)
+        self.assertEqual(loaded["findings"], [])
+        self.assertEqual(loaded["row_count"], 2)
+        self.assertFalse(loaded["credit_ledger"])
+        self.assertEqual(loaded["observed"][1]["sha256"], digest)
 
     def test_pass_result_is_not_a_stage(self):
         code, loaded = parsed(b"", row("pass").encode())
