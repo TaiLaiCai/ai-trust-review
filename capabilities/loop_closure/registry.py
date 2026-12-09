@@ -1,16 +1,18 @@
 """Correction-index columns and markdown registry tables.
 
-Pure functions: no clock, no network, no filesystem. The caller supplies the
-test-registration bytes. Exit 0 means this call found no column or test-name
-finding. It does not mean a correction was red then green, and it does not
-mean a loop is closed.
+The registration path is read from a directory root. Caller-supplied source
+bytes are not that file. The file is not executed. Exit 0 means this call
+found no column or test-name finding. It does not mean a correction was red
+then green, and it does not mean a loop is closed.
 
 old_impl_red_green is always NOT_TESTED. This module does not run an old
 implementation and does not invent that result.
 """
 import ast
 import importlib.util
+import os
 import re
+import stat
 from datetime import datetime
 from pathlib import Path
 
@@ -40,14 +42,13 @@ REQUIRED_COLUMNS = (
 )
 ENTRY_KEYS = set(REQUIRED_COLUMNS)
 INDEX_SCOPE = (
-    "correction index columns and caller-supplied test bytes only; "
-    "old-implementation red/green is NOT_TESTED; file existence on a real "
-    "tree and CI execution are not checked here; exit 0 is not loop closure "
-    "and not a stage change"
+    "correction index columns; the registration file is read and not executed; "
+    "caller source bytes are refused; old-implementation red/green is NOT_TESTED; "
+    "CI execution is not checked; exit 0 is not loop closure and not a stage change"
 )
 TABLE_SCOPE = (
-    "registry column structure only; a hidden column is a finding; "
-    "exit 0 is not loop closure and not a stage change"
+    "registry column structure; the registration file is read and not executed; "
+    "a hidden column is a finding; exit 0 is not loop closure and not a stage change"
 )
 
 
@@ -79,11 +80,46 @@ def timestamp(value):
         raise InputError("invalid calendar time or offset") from None
 
 
-def registrations_of(value):
-    if not isinstance(value, dict) or any(
-            not isinstance(key, str) or not isinstance(blob, bytes) for key, blob in value.items()):
-        raise InputError("registrations must map test id to source bytes")
-    return value
+def root_of(value):
+    if isinstance(value, dict) or isinstance(value, (bytes, bytearray)):
+        raise InputError("caller source bytes are not the registration file")
+    try:
+        info = os.lstat(value)
+    except (OSError, TypeError, ValueError) as error:
+        reason = getattr(error, "strerror", None) or type(error).__name__
+        raise InputError(f"registration root is not a directory: {reason}") from None
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+        raise InputError("registration root is not a directory")
+    return Path(value)
+
+
+def read_registration(root, relative):
+    """Return file bytes, or None when the path is not a regular file. Not executed."""
+    if not isinstance(relative, str) or not relative or relative.startswith(("/", "\\")) or "\\" in relative:
+        return None
+    parts = relative.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return None
+    current = Path(root)
+    for part in parts[:-1]:
+        current = current / part
+        try:
+            info = current.lstat()
+        except OSError:
+            return None
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+            return None
+    try:
+        fd = os.open(current / parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > 1024 * 1024:
+            return None
+        return os.read(fd, info.st_size)
+    finally:
+        os.close(fd)
 
 
 def visible_text(raw):
@@ -102,7 +138,7 @@ def concealed_label(raw):
     return label or "unnamed"
 
 
-def check_registration(value, registrations, findings, where):
+def check_registration(value, root, findings, where):
     text = value.strip() if isinstance(value, str) else ""
     if "::" not in text or not normalize_name(text):
         findings.append({"finding": "empty_test_name", "detail": where})
@@ -111,8 +147,8 @@ def check_registration(value, registrations, findings, where):
     if not path or not normalize_name(name):
         findings.append({"finding": "empty_test_name", "detail": where})
         return
-    blob = registrations.get(text)
-    if not isinstance(blob, bytes):
+    blob = read_registration(root, path)
+    if blob is None:
         findings.append({"finding": "missing_test_name", "detail": text})
         return
     try:
@@ -139,11 +175,11 @@ def finish(schema, findings, scope, extra):
     return code, canonical(body)
 
 
-def assess_index(index_raw, registrations):
+def assess_index(index_raw, root):
     """Return (exit_code, canonical_json_bytes). 0 / 1 / 5. Never a red/green PASS."""
     try:
         document = load_json(index_raw, "index")
-        known = registrations_of(registrations)
+        known = root_of(root)
         if not isinstance(document, dict) or set(document) != {"schema_version", "entries"}:
             raise InputError("index fields mismatch")
         if document["schema_version"] != "correction-index/v1":
@@ -205,10 +241,10 @@ def separator(cells):
     return bool(cells) and all(re.fullmatch(r":?-{3,}:?", cell.replace(" ", "")) for cell in cells)
 
 
-def assess_registry_table(table_text, registrations):
+def assess_registry_table(table_text, root):
     """Return (exit_code, canonical_json_bytes). Hidden or missing columns are exit 1."""
     try:
-        known = registrations_of(registrations)
+        known = root_of(root)
         if not isinstance(table_text, str) or not table_text.strip():
             raise InputError("registry table is empty")
         lines = [line.strip() for line in table_text.splitlines() if line.strip()]

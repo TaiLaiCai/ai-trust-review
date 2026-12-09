@@ -1,16 +1,16 @@
 import importlib.util
 import json
 from pathlib import Path
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+REPO = ROOT.parents[1]
 spec = importlib.util.spec_from_file_location("registry", ROOT / "registry.py")
 r = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(r)
 
-SOURCE = Path(__file__).read_bytes()
 REG = "capabilities/loop_closure/tests/test_registry.py::test_index_clear_keeps_red_green_not_tested"
-KNOWN = {REG: SOURCE}
 OLD = "a" * 64
 NEW = "b" * 64
 TS = "2026-11-02T09:00+08:00"
@@ -56,31 +56,45 @@ def findings(result):
 
 
 class IndexTests(unittest.TestCase):
+    def test_caller_bytes_are_not_the_registration_file(self):
+        forged = {REG: b"def test_index_clear_keeps_red_green_not_tested(self):\n    pass\n"}
+        code, raw = r.assess_index(index([entry()]), forged)
+        self.assertEqual(code, 5)
+        self.assertEqual(parsed((code, raw))["result"], "INPUT_ERROR")
+        self.assertEqual(parsed((code, raw))["old_impl_red_green"], "NOT_TESTED")
+
     def test_forged_def_in_comment_or_string_is_missing(self):
-        names = "capabilities/loop_closure/tests/fake.py::test_index_clear_keeps_red_green_not_tested"
-        forged = {
-            names: ("# def test_index_clear_keeps_red_green_not_tested(self):\n" "pass\n").encode(),
-            REG: SOURCE,
-        }
-        code, raw = r.assess_index(index([entry(test=names)]), forged)
+        names = "fake.py::test_index_clear_keeps_red_green_not_tested"
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "fake.py").write_text(
+                "# def test_index_clear_keeps_red_green_not_tested(self):\npass\n",
+                encoding="utf-8",
+            )
+            code, raw = r.assess_index(index([entry(test=names)]), directory)
         self.assertEqual(code, 1)
         self.assertIn("missing_test_name", findings((code, raw)))
 
     def test_forged_def_inside_string_literal_is_missing(self):
-        names = "capabilities/loop_closure/tests/fake.py::test_index_clear_keeps_red_green_not_tested"
-        blob = ('DOC = """\ndef test_index_clear_keeps_red_green_not_tested(self):\n"""\n').encode()
-        code, raw = r.assess_index(index([entry(test=names)]), {names: blob})
+        names = "fake.py::test_index_clear_keeps_red_green_not_tested"
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "fake.py").write_text(
+                'DOC = """\ndef test_index_clear_keeps_red_green_not_tested(self):\n"""\n',
+                encoding="utf-8",
+            )
+            code, raw = r.assess_index(index([entry(test=names)]), directory)
         self.assertEqual(code, 1)
         self.assertIn("missing_test_name", findings((code, raw)))
 
     def test_unparseable_registration_is_missing_not_crash(self):
-        names = "capabilities/loop_closure/tests/fake.py::test_index_clear_keeps_red_green_not_tested"
-        code, raw = r.assess_index(index([entry(test=names)]), {names: b"def (:"})
+        names = "fake.py::test_index_clear_keeps_red_green_not_tested"
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "fake.py").write_bytes(b"def (:")
+            code, raw = r.assess_index(index([entry(test=names)]), directory)
         self.assertEqual(code, 1)
         self.assertIn("missing_test_name", findings((code, raw)))
 
     def test_index_clear_keeps_red_green_not_tested(self):
-        code, raw = r.assess_index(index([entry()]), KNOWN)
+        code, raw = r.assess_index(index([entry()]), REPO)
         body = json.loads(raw)
         self.assertEqual(code, 0)
         self.assertEqual(body["result"], "NO_REGRESSION")
@@ -90,7 +104,7 @@ class IndexTests(unittest.TestCase):
         self.assertIn("NOT_TESTED", body["scope"])
 
     def test_soft_fix_is_not_rewritten_to_hard(self):
-        code, raw = r.assess_index(index([entry(fix="soft", closed=True)]), KNOWN)
+        code, raw = r.assess_index(index([entry(fix="soft", closed=True)]), REPO)
         body = json.loads(raw)
         self.assertEqual(code, 0)
         self.assertEqual(body["entries"][0]["fix_kind"], "soft")
@@ -102,7 +116,7 @@ class IndexTests(unittest.TestCase):
             entry(test="pkg/tests/test_missing.py::test_not_in_source", eid="C-2", ts=TS2),
             entry(test="pkg/tests/test_missing.py::\u200b", eid="C-3", ts="2026-11-02T11:00+08:00"),
         ]
-        code, raw = r.assess_index(index(rows), KNOWN)
+        code, raw = r.assess_index(index(rows), REPO)
         self.assertEqual(code, 1)
         got = findings((code, raw))
         self.assertEqual(got.count("empty_test_name"), 2)
@@ -110,7 +124,7 @@ class IndexTests(unittest.TestCase):
         self.assertEqual(parsed((code, raw))["old_impl_red_green"], "NOT_TESTED")
 
     def test_equal_impl_shas_are_a_finding(self):
-        code, raw = r.assess_index(index([entry(new=OLD)]), KNOWN)
+        code, raw = r.assess_index(index([entry(new=OLD)]), REPO)
         self.assertEqual(code, 1)
         self.assertIn("impl_sha_not_distinct", findings((code, raw)))
 
@@ -123,7 +137,7 @@ class IndexTests(unittest.TestCase):
             b"",
         ]
         for raw in cases:
-            code, out = r.assess_index(raw, KNOWN)
+            code, out = r.assess_index(raw, REPO)
             self.assertEqual(code, 5, raw[:80])
             self.assertEqual(parsed((code, out))["result"], "INPUT_ERROR")
             self.assertEqual(parsed((code, out))["old_impl_red_green"], "NOT_TESTED")
@@ -132,7 +146,7 @@ class IndexTests(unittest.TestCase):
 
 class TableTests(unittest.TestCase):
     def test_exact_columns_pass(self):
-        code, raw = r.assess_registry_table(table(COLUMNS, [valid_row()]), KNOWN)
+        code, raw = r.assess_registry_table(table(COLUMNS, [valid_row()]), REPO)
         body = json.loads(raw)
         self.assertEqual(code, 0)
         self.assertEqual(body["result"], "NO_REGRESSION")
@@ -142,7 +156,7 @@ class TableTests(unittest.TestCase):
     def test_hidden_table_column(self):
         headers = list(COLUMNS)
         headers[3] = "<!-- test_registration -->"
-        code, raw = r.assess_registry_table(table(headers, [valid_row()]), KNOWN)
+        code, raw = r.assess_registry_table(table(headers, [valid_row()]), REPO)
         self.assertEqual(code, 1)
         got = findings((code, raw))
         self.assertIn("hidden_table_column", got)
@@ -150,14 +164,14 @@ class TableTests(unittest.TestCase):
 
         hidden = list(valid_row())
         hidden[3] = f'<span style="display:none">{REG}</span>'
-        code, raw = r.assess_registry_table(table(COLUMNS, [hidden]), KNOWN)
+        code, raw = r.assess_registry_table(table(COLUMNS, [hidden]), REPO)
         self.assertEqual(code, 1)
         self.assertIn("hidden_table_column", findings((code, raw)))
         self.assertEqual(parsed((code, raw))["result"], "REGRESSION")
 
         boolean = list(COLUMNS)
         boolean[3] = "<span hidden>test_registration</span>"
-        code, raw = r.assess_registry_table(table(boolean, [valid_row()]), KNOWN)
+        code, raw = r.assess_registry_table(table(boolean, [valid_row()]), REPO)
         self.assertEqual(code, 1)
         self.assertIn("hidden_table_column", findings((code, raw)))
         self.assertNotEqual(parsed((code, raw))["result"], "NO_REGRESSION")
@@ -171,7 +185,7 @@ class TableTests(unittest.TestCase):
         ):
             headers = list(COLUMNS)
             headers[3] = form
-            code, raw = r.assess_registry_table(table(headers, [valid_row()]), KNOWN)
+            code, raw = r.assess_registry_table(table(headers, [valid_row()]), REPO)
             self.assertEqual(code, 1, form)
             self.assertIn("hidden_table_column", findings((code, raw)), form)
             self.assertNotEqual(parsed((code, raw))["result"], "NO_REGRESSION", form)
@@ -179,7 +193,7 @@ class TableTests(unittest.TestCase):
     def test_missing_reordered_and_empty_test_names(self):
         short = [name for name in COLUMNS if name != "test_registration"]
         short_row = [cell for cell, name in zip(valid_row(), COLUMNS) if name != "test_registration"]
-        code, raw = r.assess_registry_table(table(short, [short_row]), KNOWN)
+        code, raw = r.assess_registry_table(table(short, [short_row]), REPO)
         self.assertEqual(code, 1)
         self.assertIn("registry_columns_mismatch", findings((code, raw)))
 
@@ -187,13 +201,13 @@ class TableTests(unittest.TestCase):
         swapped_h[0], swapped_h[1] = swapped_h[1], swapped_h[0]
         swapped_r = valid_row()
         swapped_r[0], swapped_r[1] = swapped_r[1], swapped_r[0]
-        code, raw = r.assess_registry_table(table(swapped_h, [swapped_r]), KNOWN)
+        code, raw = r.assess_registry_table(table(swapped_h, [swapped_r]), REPO)
         self.assertEqual(code, 1)
         self.assertIn("registry_columns_mismatch", findings((code, raw)))
 
         blank = valid_row(test="   ")
         unknown = valid_row(test="pkg/tests/test_missing.py::test_not_in_source", ts=TS2, eid="C-2")
-        code, raw = r.assess_registry_table(table(COLUMNS, [blank, unknown]), KNOWN)
+        code, raw = r.assess_registry_table(table(COLUMNS, [blank, unknown]), REPO)
         self.assertEqual(code, 1)
         got = findings((code, raw))
         self.assertIn("empty_test_name", got)
@@ -203,13 +217,13 @@ class TableTests(unittest.TestCase):
     def test_fullwidth_header_still_matches_column(self):
         headers = list(COLUMNS)
         headers[3] = "\uff54est_registration"
-        code, raw = r.assess_registry_table(table(headers, [valid_row()]), KNOWN)
+        code, raw = r.assess_registry_table(table(headers, [valid_row()]), REPO)
         self.assertEqual((code, parsed((code, raw))["result"]), (0, "NO_REGRESSION"))
 
     def test_bad_table_is_input_error_not_regression(self):
-        self.assertEqual(r.assess_registry_table("", KNOWN)[0], 5)
-        self.assertEqual(r.assess_registry_table(table(COLUMNS, [valid_row(ts="2026-11-02T09:00Z")]), KNOWN)[0], 5)
-        code, raw = r.assess_registry_table("not a table", KNOWN)
+        self.assertEqual(r.assess_registry_table("", REPO)[0], 5)
+        self.assertEqual(r.assess_registry_table(table(COLUMNS, [valid_row(ts="2026-11-02T09:00Z")]), REPO)[0], 5)
+        code, raw = r.assess_registry_table("not a table", REPO)
         self.assertEqual(code, 5)
         self.assertEqual(parsed((code, raw))["result"], "INPUT_ERROR")
 

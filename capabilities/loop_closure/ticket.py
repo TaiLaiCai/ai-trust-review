@@ -81,11 +81,11 @@ def acceptance(value):
     return value
 
 
-def assess_ticket(ticket_raw, registrations):
+def assess_ticket(ticket_raw, root):
     """Return (exit_code, canonical_json_bytes). 0 / 1 / 5."""
     try:
         document = load_json(ticket_raw, "ticket")
-        known = _REG.registrations_of(registrations)
+        known = _REG.root_of(root)
         if not isinstance(document, dict) or set(document) != set(TICKET_KEYS):
             raise InputError("ticket fields mismatch")
         if document["schema_version"] != "correction-ticket/v1":

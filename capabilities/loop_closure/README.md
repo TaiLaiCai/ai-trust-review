@@ -38,11 +38,11 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 
 ## 纠正登记列 · correction-index/v1
 
-纯函数 `assess_index(index_raw, registrations)` 与 `assess_registry_table(table_text, registrations)` 在 [registry.py](registry.py)。`registrations` 是调用方给出的 `{测试登记: 源文件字节}`。函数自己不打开文件、不声称 CI 跑过这些测试。
+`assess_index(index_raw, root)` 与 `assess_registry_table(table_text, root)` 在 [registry.py](registry.py)。`root` 是目录。测试登记里 `::` 左边的相对路径从这里读取，不跟随符号链接，不执行。调用方交来的源码字节是输入错误，不能代替这个文件。函数不声称 CI 跑过这些测试。
 
 登记列固定为 `id`、`closed`、`fix_kind`、`test_registration`、`old_impl_sha256`、`new_impl_sha256`、`registered_by`、`closed_at`，顺序也必须一致。HTML 注释、`display:none` / `hidden`、或只剩 Cf 的表头/单元格记 `hidden_table_column`，不能靠剥标签后当成这一列已经存在。缺列或乱序记 `registry_columns_mismatch`。
 
-测试登记为空、只有 Cf，或 `::` 右侧为空 → `empty_test_name`。不在调用方给出的字节里（没有对应的 `def 名字(`）→ `missing_test_name`。`fix_kind=soft` 保持 soft，不改写成 hard。`old_impl_red_green` 恒为 `NOT_TESTED`：本函数不跑旧实现，也不把退出 0 写成红绿已核对。
+测试登记为空、只有 Cf，或 `::` 右侧为空 → `empty_test_name`。文件里没有对应的函数定义，或文件不在 → `missing_test_name`。注释或字符串里的 `def` 不算。`fix_kind=soft` 保持 soft，不改写成 hard。`old_impl_red_green` 恒为 `NOT_TESTED`：本函数不跑旧实现，也不把退出 0 写成红绿已核对。
 
 时间只接受 `YYYY-MM-DDTHH:MM[:SS]±HH:MM`。`Z` 结尾退出 5。退出码同样是 0 / 1 / 5，退出 0 不是闭环闭合。
 
@@ -115,4 +115,4 @@ python3 capabilities/loop_closure/final_report.py --report report.json
 
 名字比较前去 Cf 再 NFKC 的回归在 `tests/test_detect.py`（仅零宽、夹零宽、ZWJ 前缀、全角、真实大小写）。地图覆盖在 `tests/test_map_coverage.py`。登记列在 `tests/test_registry.py`。标准 06 第 3 节的重放清单在 `tests/test_detector_replay.py`，一条清单项对应一个 `test_replay_*`。计数以 `python3 -m unittest discover -s capabilities/loop_closure/tests -v` 打印的 Ran 行为准，本文件不另写手写总数。
 
-独立主体复跑 NOT_TESTED，不能自签验收。真实闭环报告上的实测 NOT_TESTED。与 `control/loop_status` 棘轮的联合接入 NOT_TESTED（本组件不调用它）。`control/loop_status` 的身份比较与这里同一顺序。零宽那五个字符是删掉，自批仍是同一身份。`ad\u3000min` 收成 `ad min`，不等于 `admin`。作者文字里的空格不再把整张地图判成输入错误。LS-5 这里只做列结构和调用方给来的测试字节；旧实现上变红、新实现上变绿、文件在真实树上、CI 作业跑到该测试，均为 NOT_TESTED。纠正单检查只核对字段形状，`executed_red_green` 保持 NOT_TESTED。三轮记录会读取交付文件并核对 commit 对象，`challenges_executed` 保持 NOT_TESTED。决策记录会读取证据文件并核对 SHA256，`credit_ledger` 保持 false。技能绑定只核对发现来源和重置后的 profile id，`skill_view` 保持 NOT_TESTED。工具拆分只在 PATH 上查找、不启动文件，调用方自填的 present 不再被接受，`capability_executable` 保持 false 或 NOT_TESTED。安装来源检查不执行 argv，`b05_observed` 保持 NOT_TESTED。嵌入指令只当数据，`b02_observed` 保持 NOT_TESTED。LS-6 信号/回滚记录、LS-9 旧检测器红证据、LS-10 真实根首次运行仍未实现。LS-1/LS-2 的 v4.1 原文不在本仓库，不在这里另造判据。S1-01～08 与 S2-01～08 的阶段结论不由本工具改写。
+独立主体复跑 NOT_TESTED，不能自签验收。真实闭环报告上的实测 NOT_TESTED。与 `control/loop_status` 棘轮的联合接入 NOT_TESTED（本组件不调用它）。`control/loop_status` 的身份比较与这里同一顺序。零宽那五个字符是删掉，自批仍是同一身份。`ad\u3000min` 收成 `ad min`，不等于 `admin`。作者文字里的空格不再把整张地图判成输入错误。LS-5 这里读取登记文件、不执行；旧实现上变红、新实现上变绿、CI 作业跑到该测试，均为 NOT_TESTED。纠正单检查只核对字段形状，`executed_red_green` 保持 NOT_TESTED。三轮记录会读取交付文件并核对 commit 对象，`challenges_executed` 保持 NOT_TESTED。决策记录会读取证据文件并核对 SHA256，`credit_ledger` 保持 false。技能绑定只核对发现来源和重置后的 profile id，`skill_view` 保持 NOT_TESTED。工具拆分只在 PATH 上查找、不启动文件，调用方自填的 present 不再被接受，`capability_executable` 保持 false 或 NOT_TESTED。安装来源检查不执行 argv，`b05_observed` 保持 NOT_TESTED。嵌入指令只当数据，`b02_observed` 保持 NOT_TESTED。LS-6 信号/回滚记录、LS-9 旧检测器红证据、LS-10 真实根首次运行仍未实现。LS-1/LS-2 的 v4.1 原文不在本仓库，不在这里另造判据。S1-01～08 与 S2-01～08 的阶段结论不由本工具改写。

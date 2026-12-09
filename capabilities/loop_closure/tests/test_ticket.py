@@ -6,16 +6,16 @@ reports executed_red_green as NOT_TESTED and does not write a stage.
 import importlib.util
 import json
 from pathlib import Path
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+REPO = ROOT.parents[1]
 spec = importlib.util.spec_from_file_location("ticket", ROOT / "ticket.py")
 ticket = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ticket)
 
-SOURCE = Path(__file__).read_bytes()
 REG = "capabilities/loop_closure/tests/test_ticket.py::test_open_ticket_is_not_a_stage_change"
-KNOWN = {REG: SOURCE}
 RED = {"exit_code": 1, "output_sha256": "a" * 64}
 GREEN = {"exit_code": 0, "output_sha256": "b" * 64}
 HEAD = "1526ea1bc733612dba4f814ecb220ea2330e0646"
@@ -54,8 +54,8 @@ def body(**overrides):
     return document
 
 
-def run(document, registrations=None):
-    return ticket.assess_ticket(encode(document), KNOWN if registrations is None else registrations)
+def run(document, root=None):
+    return ticket.assess_ticket(encode(document), REPO if root is None else root)
 
 
 def parsed(result):
@@ -96,7 +96,8 @@ class CorrectionTicketTest(unittest.TestCase):
         self.assertIn({"finding": "acceptance_not_reproduced", "detail": "C-R4-1"}, loaded["findings"])
 
     def test_closed_without_the_registered_test_is_rejected(self):
-        code, loaded = parsed(run(body(), registrations={}))
+        with tempfile.TemporaryDirectory() as directory:
+            code, loaded = parsed(run(body(), root=directory))
         self.assertEqual(code, 1)
         self.assertIn({"finding": "missing_test_name", "detail": REG}, loaded["findings"])
 
@@ -140,7 +141,7 @@ class CorrectionTicketTest(unittest.TestCase):
 
     def test_duplicate_key_is_input_error(self):
         raw = encode(body())[:-1] + b', "status": "open"}'
-        code, loaded = parsed((ticket.assess_ticket(raw, KNOWN)))
+        code, loaded = parsed((ticket.assess_ticket(raw, REPO)))
         self.assertEqual(code, 5)
         self.assertEqual(loaded["result"], "INPUT_ERROR")
         self.assertEqual(loaded["executed_red_green"], "NOT_TESTED")

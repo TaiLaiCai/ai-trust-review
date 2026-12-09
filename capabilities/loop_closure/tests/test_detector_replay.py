@@ -146,15 +146,12 @@ class DetectorReplay(unittest.TestCase):
             "| " + " | ".join("---" for _ in headers) + " |",
             "| " + " | ".join(row) + " |",
         ]) + "\n"
-        known = {"pkg/tests/test_x.py::test_ok": b"def test_ok(self):\n    pass\n"}
-        code, raw = registry.assess_registry_table(text, known)
+        code, raw = registry.assess_registry_table(text, REPO)
         self.assertEqual(code, 1)
         self.assertIn("hidden_table_column", [item["finding"] for item in parsed((code, raw))["findings"]])
         self.assertEqual(parsed((code, raw))["result"], "REGRESSION")
 
     def test_replay_missing_or_empty_test_name(self):
-        known = {"pkg/tests/test_x.py::test_ok": b"def test_ok(self):\n    pass\n"}
-
         def entry(eid, test, ts):
             return {"id": eid, "closed": True, "fix_kind": "hard", "test_registration": test,
                     "old_impl_sha256": OLD, "new_impl_sha256": NEW, "registered_by": "apo", "closed_at": ts}
@@ -163,7 +160,7 @@ class DetectorReplay(unittest.TestCase):
             entry("C-1", "", T1),
             entry("C-2", "pkg/tests/test_x.py::test_absent", T2),
         ]})
-        code, out = registry.assess_index(raw, known)
+        code, out = registry.assess_index(raw, REPO)
         self.assertEqual(code, 1)
         got = [item["finding"] for item in parsed((code, out))["findings"]]
         self.assertIn("empty_test_name", got)
