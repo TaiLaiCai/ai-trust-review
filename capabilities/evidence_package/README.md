@@ -15,7 +15,17 @@ python3 capabilities/evidence_package/verify.py capabilities/evidence_package/ex
 python3 -m unittest discover -s capabilities/evidence_package/tests -v
 ```
 
-只读，不执行文件、清单或日志中的命令，不联网，不修改证据/信用账本。包根是显式授权输入，不允许把不受信提交中的路径直接当作授权；本工具没有提供OS沙箱、H1/H2、持久快照或并发写隔离。检查期间应保持包静止；PASS只证明本次读到的字节。依然需要可信来源、独立验收、头提交绑定和实际平台读回。
+只读，不执行文件、清单或日志中的命令，不联网，不修改证据/信用账本。包根是显式授权输入，不允许把不受信提交中的路径直接当作授权；本工具没有提供OS沙箱、H1/H2、持久快照或并发写隔离。检查期间应保持包静止；PASS只证明本次读到的字节。依然需要可信来源、独立验收和实际平台读回。
+
+## 同一产物
+
+[bind.py](bind.py) 用 `git ls-tree` 和 `git cat-file` 读取提交里的 blob，不读工作区副本，不执行清单字节。`--commit` 与 `--ci-head` 都必须是 40 位小写十六进制，并且相等；清单里每个路径的 SHA256 必须等于该提交中的普通文件 blob。符号链接 blob 记 `not_a_regular_blob`。可选的 `ci-head-binding/v1` 文件只核对 `head_sha`，`conclusion: success` 不写阶段。可选的 `message-export/v1` 只比较 `result.artifact_manifest_sha256` 与清单文件本身的 SHA256；正文不参与绑定。缺消息或 CI 记录时对应字段是 `NOT_TESTED`。`s2_06` 恒为 `NOT_TESTED`：字节对齐不是独立验收，也不是阶段变化。
+
+退出码：`0` 提交、CI head 字符串和清单 blob 一致；`1` 对不上；`5` 输入读不了。
+
+```bash
+python3 capabilities/evidence_package/bind.py --repo . --commit <40hex> --ci-head <40hex> --manifest manifest.json
+```
 
 ## 地图与回滚
 
