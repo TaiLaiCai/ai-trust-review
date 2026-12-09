@@ -95,7 +95,21 @@ class SameArtifactTests(unittest.TestCase):
         code, report = self.assess(check_run_path=path)
         self.assertEqual(code, 1)
         self.assertEqual(report["ci_run_binding"], "MISMATCH")
+        self.assertIn("ci_run_not_observed", [item["finding"] for item in report["findings"]])
         self.assertNotIn("evidence_stage", report)
+
+    def test_a_matching_success_conclusion_is_not_a_check_run(self):
+        path = Path(self.temp.name) / "ci.json"
+        path.write_text(json.dumps({
+            "schema_version": "ci-head-binding/v1", "head_sha": self.commit,
+            "name": "capability-tests", "conclusion": "success"}))
+        code, report = self.assess(check_run_path=path)
+        self.assertEqual(code, 1)
+        self.assertEqual(report["ci_run_binding"], "NOT_TESTED")
+        self.assertIn({"finding": "ci_run_not_observed", "detail": "check-run file is not a GitHub check run"},
+                      report["findings"])
+        self.assertEqual(report["s2_06"], "NOT_TESTED")
+        self.assertFalse(report["same_bytes"])
 
     def test_message_result_digest_must_be_the_manifest_file(self):
         digest = hashlib.sha256(self.manifest.read_bytes()).hexdigest()

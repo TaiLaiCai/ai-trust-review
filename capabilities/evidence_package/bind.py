@@ -159,7 +159,7 @@ def _check_run(path, commit):
         raise InputError("check-run conclusion must be a non-empty string")
     if obj["head_sha"] != commit:
         return "MISMATCH"
-    return "MATCH"
+    return "NOT_TESTED"
 
 
 def _message(path, manifest_sha):
@@ -203,6 +203,10 @@ def assess(repo, commit, ci_head, manifest_path, check_run_path=None, message_pa
         ci_run = _check_run(check_run_path, commit)
         if ci_run == "MISMATCH":
             findings.append({"finding": "ci_run_mismatch", "detail": "head_sha"})
+        findings.append({
+            "finding": "ci_run_not_observed",
+            "detail": "check-run file is not a GitHub check run",
+        })
     message = "NOT_TESTED"
     if message_path is not None:
         message = _message(message_path, manifest_sha)
