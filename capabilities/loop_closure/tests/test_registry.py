@@ -141,15 +141,16 @@ class IndexTests(unittest.TestCase):
             old_path.write_text("def changed():\n    return 1\n", encoding="utf-8")
             new_path.write_text("def changed():\n    return 2\n", encoding="utf-8")
             reg = root / "t.py"
-            reg.write_text("def test_ok(self):\n    pass\n", encoding="utf-8")
-            code, raw = r.assess_index(index([entry(
-                test="t.py::test_ok",
-                old=f"old.py {hashlib.sha256(old_path.read_bytes()).hexdigest()}",
-                new=f"new.py {hashlib.sha256(new_path.read_bytes()).hexdigest()}",
-            )]), root)
-        loaded = json.loads(raw)
-        self.assertEqual(code, 1)
-        self.assertIn({"finding": "registration_empty", "detail": "t.py::test_ok"}, loaded["findings"])
+            for body in ("    pass\n", "    return\n", "    return None\n", "    assert True\n", "    assert 1 == 1\n"):
+                reg.write_text("def test_ok(self):\n" + body, encoding="utf-8")
+                code, raw = r.assess_index(index([entry(
+                    test="t.py::test_ok",
+                    old=f"old.py {hashlib.sha256(old_path.read_bytes()).hexdigest()}",
+                    new=f"new.py {hashlib.sha256(new_path.read_bytes()).hexdigest()}",
+                )]), root)
+                loaded = json.loads(raw)
+                self.assertEqual(code, 1, body)
+                self.assertIn({"finding": "registration_empty", "detail": "t.py::test_ok"}, loaded["findings"])
         self.assertEqual(loaded["old_impl_red_green"], "NOT_TESTED")
 
     def test_a_nested_function_is_not_the_registration(self):

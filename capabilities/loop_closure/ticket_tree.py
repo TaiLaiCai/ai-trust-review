@@ -4,7 +4,9 @@
 The registration is ``relative/path.py::function_name``. This tool opens that
 path under the given root and looks for a function definition in the AST.
 A ``def`` written inside a string, a comment, or another function does not
-count. A body that is only ``pass``, ``...``, or a docstring is not a test.
+count. A body that is only ``pass``, ``...``, a docstring, ``return``, ``return None``,
+or an assert of constants is not a test. ``return 1`` and ``assert result == 1``
+still count.
 The file is not executed. ``executed_red_green`` and ``s2_04`` stay NOT_TESTED.
 
 A soft fix marked closed is exit 1 even when the function is in the tree.
@@ -114,16 +116,35 @@ def function_node(source, name):
     return None
 
 
+def _constant_assert(test):
+    """True when an assert's condition is only constants. The file is not run."""
+    if isinstance(test, ast.Constant):
+        return True
+    if isinstance(test, ast.Compare) and isinstance(test.left, ast.Constant):
+        return all(isinstance(item, ast.Constant) for item in test.comparators)
+    if isinstance(test, ast.BoolOp):
+        return all(_constant_assert(value) for value in test.values)
+    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+        return _constant_assert(test.operand)
+    return False
+
+
+def _stmt_is_placeholder(stmt):
+    if isinstance(stmt, ast.Pass):
+        return True
+    if isinstance(stmt, ast.Return):
+        return stmt.value is None or (isinstance(stmt.value, ast.Constant) and stmt.value.value is None)
+    if isinstance(stmt, ast.Expr):
+        value = stmt.value
+        return isinstance(value, ast.Constant) and (isinstance(value.value, str) or value.value is Ellipsis)
+    if isinstance(stmt, ast.Assert):
+        return _constant_assert(stmt.test)
+    return False
+
+
 def body_is_placeholder(node):
     """True when the function body does not contain a check. The file is not run."""
-    for stmt in node.body:
-        if isinstance(stmt, ast.Pass):
-            continue
-        value = stmt.value if isinstance(stmt, ast.Expr) else None
-        if isinstance(value, ast.Constant) and (isinstance(value.value, str) or value.value is Ellipsis):
-            continue
-        return False
-    return True
+    return all(_stmt_is_placeholder(stmt) for stmt in node.body)
 
 
 def assess(root, ticket_raw):

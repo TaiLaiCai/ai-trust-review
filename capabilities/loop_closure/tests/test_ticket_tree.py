@@ -73,7 +73,15 @@ class TicketTreeTests(unittest.TestCase):
 
     def test_a_placeholder_body_is_not_a_test(self):
         source = self.root / "capabilities" / "sample" / "test_sample.py"
-        for body in ("    pass\n", "    ...\n", "    \"\"\"only a docstring\"\"\"\n"):
+        for body in (
+            "    pass\n",
+            "    ...\n",
+            "    \"\"\"only a docstring\"\"\"\n",
+            "    return\n",
+            "    return None\n",
+            "    assert True\n",
+            "    assert 1 == 1\n",
+        ):
             source.write_text("def test_real():\n" + body, encoding="utf-8")
             code, report = tree.assess(self.root, self.ticket())
             self.assertEqual(code, 1, body)
@@ -82,6 +90,12 @@ class TicketTreeTests(unittest.TestCase):
             self.assertFalse(report["executed"])
             self.assertEqual(report["s2_04"], "NOT_TESTED")
             self.assertEqual(report["executed_red_green"], "NOT_TESTED")
+        source.write_text("def test_real():\n    assert result == 1\n", encoding="utf-8")
+        code, report = tree.assess(self.root, self.ticket())
+        self.assertEqual(code, 0, report)
+        self.assertIsNone(report["finding"])
+        self.assertEqual(report["s2_04"], "NOT_TESTED")
+        self.assertFalse(report["executed"])
 
     def test_a_def_inside_a_string_is_not_the_registration(self):
         code, report = tree.assess(

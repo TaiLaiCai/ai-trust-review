@@ -221,16 +221,35 @@ def _collected_nodes(tree):
     return found
 
 
+def _constant_assert(test):
+    """True when an assert's condition is only constants. The file is not run."""
+    if isinstance(test, ast.Constant):
+        return True
+    if isinstance(test, ast.Compare) and isinstance(test.left, ast.Constant):
+        return all(isinstance(item, ast.Constant) for item in test.comparators)
+    if isinstance(test, ast.BoolOp):
+        return all(_constant_assert(value) for value in test.values)
+    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+        return _constant_assert(test.operand)
+    return False
+
+
+def _stmt_is_placeholder(stmt):
+    if isinstance(stmt, ast.Pass):
+        return True
+    if isinstance(stmt, ast.Return):
+        return stmt.value is None or (isinstance(stmt.value, ast.Constant) and stmt.value.value is None)
+    if isinstance(stmt, ast.Expr):
+        value = stmt.value
+        return isinstance(value, ast.Constant) and (isinstance(value.value, str) or value.value is Ellipsis)
+    if isinstance(stmt, ast.Assert):
+        return _constant_assert(stmt.test)
+    return False
+
+
 def _body_is_placeholder(node):
     """True when the function body does not contain a check. The file is not run."""
-    for stmt in node.body:
-        if isinstance(stmt, ast.Pass):
-            continue
-        value = stmt.value if isinstance(stmt, ast.Expr) else None
-        if isinstance(value, ast.Constant) and (isinstance(value.value, str) or value.value is Ellipsis):
-            continue
-        return False
-    return True
+    return all(_stmt_is_placeholder(stmt) for stmt in node.body)
 
 
 def finish(schema, findings, scope, extra):
