@@ -31,7 +31,9 @@ SCOPE = (
     "map coverage and independence; each measured source is a file that was "
     "read and not executed; an empty or whitespace-only file is not a "
     "measurement; a file that is only a status word is not a measurement; "
-    "the same measured bytes are not another step; a step command or "
+    "the same measured bytes are not another step; a command that names a "
+    "script, package, or manifest must have that file read, and a no-op file "
+    "is not a step; a step command or "
     "expected that says the stage already applied is step_claims_applied; "
     "exit 0 is not loop closure, not a history ratchet "
     "result, and not a stage change"
@@ -366,6 +368,20 @@ def parse_receipt(raw):
     return document
 
 
+_DIM = None
+
+
+def _dimensions():
+    global _DIM
+    if _DIM is None:
+        path = Path(__file__).resolve().with_name("business_dimensions.py")
+        spec = importlib.util.spec_from_file_location("loop_closure_dimensions_for_map", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _DIM = module
+    return _DIM
+
+
 def assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None, root=None):
     """Return (exit_code, canonical_json_bytes).
 
@@ -402,8 +418,10 @@ def assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None, root=Non
                 "detail": "map has no steps; a summary status is not evidence",
             })
         measured = []
+        noted = _dimensions()
         for step in document["steps"]:
             record_measured(base, step["id"], step["measured_source"], findings, measured)
+            noted.note_command_files(base, step["id"], step["command"], findings)
             if step_claims_applied(step):
                 findings.append({"finding": "step_claims_applied", "detail": step["id"]})
         if digest != expected_map_sha256 or receipt["map_sha256"] != digest:
@@ -524,6 +542,8 @@ def assess_capability_map(map_raw, receipt_raw=None, expected_map_sha256=None, a
                     findings.append({"finding": "missing_expected", "detail": step_id})
                 if step_claims_applied(step):
                     findings.append({"finding": "step_claims_applied", "detail": step_id})
+                if valid_command(step.get("command")):
+                    _dimensions().note_command_files(base, step_id, step.get("command"), findings)
                 source = step["measured_source"] if "measured_source" in step else step.get("actual_source")
                 record_measured(base, step_id, source, findings, measured)
         digest = hashlib.sha256(map_raw).hexdigest()

@@ -656,6 +656,24 @@ def _cite(root, value, where, role, findings, observed, digests):
     return None
 
 
+def note_command_files(base, step_id, command, findings):
+    """Read files a map step names. The command is not executed."""
+    if isinstance(command, list):
+        if not all(isinstance(part, str) for part in command):
+            return
+        text = " ".join(command)
+    elif isinstance(command, str):
+        text = command
+    else:
+        return
+    for leaf in _leaf_commands(text):
+        _note_script(base, step_id, leaf, findings)
+        _note_go_target(base, step_id, leaf, findings)
+        _note_make(base, step_id, leaf, findings)
+        _note_cargo(base, step_id, leaf, findings)
+        _note_build_manifest(base, step_id, leaf, findings)
+
+
 def assess_business_dimensions(record_raw, root=None):
     """Return (exit_code, canonical_json_bytes). 0 / 1 / 5."""
     try:

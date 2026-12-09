@@ -74,6 +74,31 @@ class MapCoverageTests(unittest.TestCase):
         self.assertEqual(parsed["findings"], [])
         self.assertEqual(parsed["measured"], [{"id": "s1", "sha256": FILE_SHA}])
 
+    def test_a_named_script_must_be_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            measured = root / "log.txt"
+            measured.write_text("measured log line\n", encoding="utf-8")
+            digest = hashlib.sha256(measured.read_bytes()).hexdigest()
+            missing = document([step("s1", "log.txt " + digest)])
+            missing["steps"][0]["command"] = "python3 tools/missing.py"
+            code, raw = run(missing, root=root)
+            self.assertEqual(code, 1)
+            self.assertIn("command_script_absent", names((code, raw)))
+            self.assertIn("not loop closure", body((code, raw))["scope"])
+            script = root / "tools" / "missing.py"
+            script.parent.mkdir()
+            script.write_text("def main():\n    pass\n", encoding="utf-8")
+            code, raw = run(missing, root=root)
+            self.assertEqual(code, 1)
+            self.assertIn("command_script_noop", names((code, raw)))
+            script.write_text("def main():\n    return 1\n", encoding="utf-8")
+            code, raw = run(missing, root=root)
+            self.assertEqual(code, 0, raw)
+            self.assertEqual(body((code, raw))["findings"], [])
+            self.assertEqual(body((code, raw))["result"], "NO_REGRESSION")
+            self.assertNotIn("CLOSED", body((code, raw))["result"])
+
     def test_empty_steps_rejected(self):
         code, raw = run(document([]), ids=())
         self.assertEqual(code, 1)
