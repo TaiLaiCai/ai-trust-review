@@ -19,7 +19,7 @@ python3 -m unittest discover -s capabilities/evidence_package/tests -v
 
 ## 同一产物
 
-[bind.py](bind.py) 用 `git ls-tree` 和 `git cat-file` 读取提交里的 blob，不读工作区副本，不执行清单字节。`--commit` 与 `--ci-head` 都必须是 40 位小写十六进制，并且相等；清单里每个路径的 SHA256 必须等于该提交中的普通文件 blob。符号链接 blob 记 `not_a_regular_blob`。可选的 `ci-head-binding/v1` 文件不是 GitHub 作业。`head_sha` 对不上记 `ci_run_mismatch`。对上时 `ci_run_binding` 仍是 `NOT_TESTED`，并记 `ci_run_not_observed`，退出码 1。`conclusion: success` 不写阶段。可选的 `message-export/v1` 只比较 `result.artifact_manifest_sha256` 与清单文件本身的 SHA256；正文不参与绑定。缺消息或 CI 记录时对应字段是 `NOT_TESTED`。`s2_06` 恒为 `NOT_TESTED`：字节对齐不是独立验收，也不是阶段变化。
+[bind.py](bind.py) 用 `git ls-tree` 和 `git cat-file` 读取提交里的 blob，不读工作区副本，不执行清单字节。`--commit` 与 `--ci-head` 都必须是 40 位小写十六进制，并且相等；清单里每个路径的 SHA256 必须等于该提交中的普通文件 blob。符号链接 blob 记 `not_a_regular_blob`。可选的 `ci-head-binding/v1` 文件不是 GitHub 作业。`head_sha` 对不上记 `ci_run_mismatch`。对上时 `ci_run_binding` 仍是 `NOT_TESTED`，并记 `ci_run_not_observed`，退出码 1。`conclusion: success` 不写阶段。可选的 `message-export/v1` 只比较 `result.artifact_manifest_sha256` 与清单文件本身的 SHA256；正文不参与绑定。摘要对不上记 `message_manifest_mismatch`，`message_binding` 为 `MISMATCH`。对上时 `message_binding` 仍是 `NOT_TESTED`，并记 `message_not_observed`，退出码 1。这份 JSON 不是平台消息。缺消息或 CI 记录时对应字段是 `NOT_TESTED`。`s2_06` 恒为 `NOT_TESTED`：字节对齐不是独立验收，也不是阶段变化。
 
 退出码：`0` 提交、CI head 字符串和清单 blob 一致；`1` 对不上；`5` 输入读不了。
 

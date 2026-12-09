@@ -178,7 +178,7 @@ def _message(path, manifest_sha):
         raise InputError("message artifact_manifest_sha256 must be 64 lowercase hex")
     if digest != manifest_sha:
         return "MISMATCH"
-    return "MATCH"
+    return "NOT_TESTED"
 
 
 def assess(repo, commit, ci_head, manifest_path, check_run_path=None, message_path=None):
@@ -212,6 +212,10 @@ def assess(repo, commit, ci_head, manifest_path, check_run_path=None, message_pa
         message = _message(message_path, manifest_sha)
         if message == "MISMATCH":
             findings.append({"finding": "message_manifest_mismatch", "detail": "artifact_manifest_sha256"})
+        findings.append({
+            "finding": "message_not_observed",
+            "detail": "message-export file is not a platform message",
+        })
     report = {
         "schema_version": "same-artifact/v1",
         "commit_sha": commit,

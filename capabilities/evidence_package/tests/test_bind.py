@@ -134,9 +134,13 @@ class SameArtifactTests(unittest.TestCase):
                                     "standard": "TRUST-REVIEW-1.0"}},
         }))
         code, report = self.assess(message_path=path)
-        self.assertEqual(code, 0, report)
-        self.assertEqual(report["message_binding"], "MATCH")
+        self.assertEqual(code, 1, report)
+        self.assertEqual(report["message_binding"], "NOT_TESTED")
+        self.assertIn({"finding": "message_not_observed",
+                       "detail": "message-export file is not a platform message"},
+                      report["findings"])
         self.assertEqual(report["s2_06"], "NOT_TESTED")
+        self.assertFalse(report["same_bytes"])
 
     def test_symlink_blob_is_not_the_target(self):
         (self.repo / "target.txt").write_bytes(b"secret\n")

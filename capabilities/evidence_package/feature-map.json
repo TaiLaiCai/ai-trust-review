@@ -45,7 +45,7 @@
     {
       "id": "same-artifact",
       "command": "python3 -m unittest discover -s capabilities/evidence_package/tests -q",
-      "expected": "git blob bytes, not the worktree, match the manifest; a pasted check-run success is ci_run_not_observed; a different CI head, message digest, symlink blob or missing commit is exit 1; s2_06 stays NOT_TESTED",
+      "expected": "git blob bytes, not the worktree, match the manifest; a pasted check-run success is ci_run_not_observed; a pasted message digest that matches the manifest file is message_not_observed; a different CI head, message digest, symlink blob or missing commit is exit 1; s2_06 stays NOT_TESTED",
       "tests": [
         "test_commit_blob_matches_after_worktree_changes",
         "test_manifest_bytes_are_not_executed",
