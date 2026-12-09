@@ -465,7 +465,14 @@ def _note_cargo(base, task_id, leaf, findings):
         if word.startswith("--manifest-path="):
             manifest = word.split("=", 1)[1]
         index += 1
-    _record_named_file(base, task_id, manifest or "Cargo.toml", findings)
+    relative = manifest or "Cargo.toml"
+    kind, _raw = _MAP.read_regular(base, relative)
+    if kind != "file":
+        _record_named_file(base, task_id, relative, findings)
+        return
+    parent = relative.rsplit("/", 1)[0] if "/" in relative else ""
+    source_dir = parent + "/src" if parent else "src"
+    _require_sources(base, task_id, source_dir, (".rs",), findings)
 
 
 _BUILD_MANIFESTS = {
@@ -495,6 +502,99 @@ def _note_one_of(base, task_id, names, findings):
     findings.append({"finding": finding, "detail": task_id})
 
 
+_SKIP_DIRS = {"node_modules", "target", "build", ".git", "dist"}
+
+
+def _source_files(base, directory, suffixes):
+    """Regular source files under directory. Symlinks are not followed."""
+    if directory in ("", "."):
+        start = Path(base)
+    else:
+        parts = directory.split("/")
+        if any(part in ("", ".", "..") for part in parts):
+            return []
+        start = Path(base)
+        for part in parts:
+            start = start / part
+            try:
+                info = start.lstat()
+            except OSError:
+                return []
+            if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+                return []
+    if not start.exists():
+        return []
+    found = []
+    for dirpath, dirnames, filenames in os.walk(start, followlinks=False):
+        kept = []
+        for name in dirnames:
+            if name in _SKIP_DIRS:
+                continue
+            child = Path(dirpath) / name
+            try:
+                info = child.lstat()
+            except OSError:
+                continue
+            if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+                continue
+            kept.append(name)
+        dirnames[:] = kept
+        for name in sorted(filenames):
+            if not name.endswith(suffixes):
+                continue
+            full = Path(dirpath) / name
+            try:
+                if stat.S_ISLNK(full.lstat().st_mode):
+                    continue
+            except OSError:
+                continue
+            found.append(full.relative_to(base).as_posix())
+            if len(found) >= 64:
+                return found
+    return found
+
+
+def _brace_noop(raw):
+    """True when no brace contains a statement. The file is not compiled."""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return True
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    text = re.sub(r"//.*?$", "", text, flags=re.M)
+    text = re.sub(r'"(?:\\.|[^"\\])*"', '""', text)
+    depth = 0
+    for char in text:
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth = max(0, depth - 1)
+        elif depth > 0 and not char.isspace():
+            return False
+    return True
+
+
+def _require_sources(base, task_id, directory, suffixes, findings):
+    paths = _source_files(base, directory, suffixes)
+    saw_noop = False
+    for relative in paths:
+        kind, raw = _MAP.read_regular(base, relative)
+        if kind == "file" and not _brace_noop(raw):
+            return
+        if kind == "file":
+            saw_noop = True
+    findings.append({
+        "finding": "command_target_noop" if saw_noop else "command_target_absent",
+        "detail": task_id,
+    })
+
+
+def _parent_dir(relative):
+    if "/" not in relative:
+        return "."
+    return relative.rsplit("/", 1)[0]
+
+
 def _note_build_manifest(base, task_id, leaf, findings):
     """Read the manifest a build tool names. The file is not executed."""
     if not leaf:
@@ -504,12 +604,32 @@ def _note_build_manifest(base, task_id, leaf, findings):
     sub = words[0] if words else ""
     names = _BUILD_MANIFESTS.get((program, sub))
     if names is not None:
-        _note_one_of(base, task_id, names, findings)
+        chosen = None
+        kinds = []
+        for name in names:
+            kind, _raw = _MAP.read_regular(base, name)
+            kinds.append(kind)
+            if kind == "file" and chosen is None:
+                chosen = name
+        if chosen is None:
+            _note_one_of(base, task_id, names, findings)
+            return
+        parent = _parent_dir(chosen)
+        source_dir = "src" if parent == "." else parent + "/src"
+        suffixes = (".java", ".kt") if program == "gradle" else (".java",)
+        if program == "bun":
+            source_dir = parent
+            suffixes = (".js", ".ts")
+        _require_sources(base, task_id, source_dir, suffixes, findings)
         return
     if program == "dotnet" and sub == "build":
         named = [word for word in words[1:] if word.endswith(".csproj")]
         if named:
-            _record_named_file(base, task_id, named[0], findings)
+            kind, _raw = _MAP.read_regular(base, named[0])
+            if kind != "file":
+                _record_named_file(base, task_id, named[0], findings)
+                return
+            _require_sources(base, task_id, _parent_dir(named[0]), (".cs",), findings)
             return
         try:
             found = sorted(name for name in os.listdir(base) if name.endswith(".csproj"))
@@ -519,7 +639,16 @@ def _note_build_manifest(base, task_id, leaf, findings):
         if not found:
             findings.append({"finding": "command_target_absent", "detail": task_id})
             return
-        _note_one_of(base, task_id, found, findings)
+        chosen = None
+        for name in found:
+            kind, _raw = _MAP.read_regular(base, name)
+            if kind == "file":
+                chosen = name
+                break
+        if chosen is None:
+            _note_one_of(base, task_id, found, findings)
+            return
+        _require_sources(base, task_id, _parent_dir(chosen), (".cs",), findings)
         return
     if program != "cmake":
         return
@@ -543,9 +672,15 @@ def _note_build_manifest(base, task_id, leaf, findings):
         index += 1
     if not source or source in (".", "./"):
         relative = "CMakeLists.txt"
+        source_dir = "."
     else:
-        relative = source.strip("/") + "/CMakeLists.txt"
-    _record_named_file(base, task_id, relative, findings)
+        source_dir = source.strip("/")
+        relative = source_dir + "/CMakeLists.txt"
+    kind, _raw = _MAP.read_regular(base, relative)
+    if kind != "file":
+        _record_named_file(base, task_id, relative, findings)
+        return
+    _require_sources(base, task_id, source_dir, (".c", ".cc", ".cpp"), findings)
 
 
 def _leaf_commands(command):

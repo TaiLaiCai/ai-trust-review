@@ -305,16 +305,31 @@ class BusinessDimensionsTest(unittest.TestCase):
             self.assertEqual(loaded["s2_05"], "NOT_TESTED")
             (root / "Cargo.toml").write_text("[package]\nname = \"demo\"\nversion = \"0.1.0\"\n", encoding="utf-8")
             code, loaded = parsed([event(root, "cargo-1", "cargo build")], root)
+            self.assertEqual(code, 1)
+            self.assertIn({"finding": "command_target_absent", "detail": "cargo-1"}, loaded["findings"])
+            source = root / "src" / "main.rs"
+            source.parent.mkdir()
+            source.write_text("fn main() {}\n", encoding="utf-8")
+            code, loaded = parsed([event(root, "cargo-1", "cargo build")], root)
+            self.assertEqual(code, 1)
+            self.assertIn({"finding": "command_target_noop", "detail": "cargo-1"}, loaded["findings"])
+            source.write_text("fn main() { println!(\"run\"); }\n", encoding="utf-8")
+            code, loaded = parsed([event(root, "cargo-1", "cargo build")], root)
             self.assertEqual(code, 0, loaded)
             self.assertEqual(loaded["findings"], [])
             self.assertEqual(loaded["s2_05"], "NOT_TESTED")
             self.assertFalse(loaded["command_executed"])
-        for command, name, body, task in (
-            ("mvn package", "pom.xml", "<project></project>\n", "mvn-1"),
-            ("gradle build", "build.gradle", "tasks.register('build')\n", "gradle-1"),
-            ("dotnet build", "App.csproj", "<Project></Project>\n", "dotnet-1"),
-            ("bun build", "package.json", "{\"name\":\"demo\"}\n", "bun-1"),
-            ("cmake -S .", "CMakeLists.txt", "cmake_minimum_required(VERSION 3.16)\n", "cmake-1"),
+        for command, name, body, source_rel, source_body, task in (
+            ("mvn package", "pom.xml", "<project></project>\n", "src/App.java",
+             "class App { int run(){ return 1; } }\n", "mvn-1"),
+            ("gradle build", "build.gradle", "tasks.register('build')\n", "src/App.kt",
+             "class App { fun run(): Int { return 1 } }\n", "gradle-1"),
+            ("dotnet build", "App.csproj", "<Project></Project>\n", "App.cs",
+             "class App { int Run(){ return 1; } }\n", "dotnet-1"),
+            ("bun build", "package.json", "{\"name\":\"demo\"}\n", "app.js",
+             "function build(){ return 1; }\n", "bun-1"),
+            ("cmake -S .", "CMakeLists.txt", "cmake_minimum_required(VERSION 3.16)\n", "main.c",
+             "int main(){ return 1; }\n", "cmake-1"),
         ):
             with tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -324,6 +339,12 @@ class BusinessDimensionsTest(unittest.TestCase):
                 self.assertFalse(loaded["command_executed"])
                 self.assertEqual(loaded["s2_05"], "NOT_TESTED")
                 (root / name).write_text(body, encoding="utf-8")
+                code, loaded = parsed([event(root, task, command)], root)
+                self.assertEqual(code, 1, command)
+                self.assertIn({"finding": "command_target_absent", "detail": task}, loaded["findings"])
+                source = root.joinpath(*source_rel.split("/"))
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_text(source_body, encoding="utf-8")
                 code, loaded = parsed([event(root, task, command)], root)
                 self.assertEqual(code, 0, loaded)
                 self.assertEqual(loaded["findings"], [])
