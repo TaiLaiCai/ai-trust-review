@@ -7,7 +7,8 @@ a business run. The same words inside a shell ``-c`` script, including
 ``sh -c``, ``bash -lc``, and ``sudo sh -c``, are the same command. The
 script is read as text and is not executed. The same task, artifact, or
 rerun cannot be counted again under another id. The same command text
-under another id is the same task.
+under another id is the same task. The same six dimension bytes under
+another id are the same task.
 This does not see a platform event. s2_05 stays
 NOT_TESTED. Exit 0 is not three real tasks and is not a stage change.
 """
@@ -39,7 +40,8 @@ SCOPE = (
     "including those words inside a shell -c script), "
     "refusal, or identity command is not a business run; the same task, "
     "artifact, or rerun is not counted twice; the same command text under "
-    "another id is the same task; s2_05 is NOT_TESTED; exit 0 "
+    "another id is the same task; the same six dimension bytes under another "
+    "id are the same task; s2_05 is NOT_TESTED; exit 0 "
     "is not three real tasks and not a stage change"
 )
 
@@ -124,6 +126,7 @@ def assess_business_dimensions(record_raw, root=None):
         seen_artifacts = {}
         seen_reruns = {}
         seen_commands = {}
+        seen_dimensions = {}
         for event in events:
             if not isinstance(event, dict) or set(event) != EVENT_KEYS:
                 raise InputError("event fields mismatch")
@@ -151,6 +154,12 @@ def assess_business_dimensions(record_raw, root=None):
                 _cite(base, dimensions[role], task_id, role, findings, observed, digests)
             if len(digests) == 6 and len(set(digests)) != 6:
                 findings.append({"finding": "dimension_reused", "detail": task_id})
+            if len(digests) == 6:
+                pack = tuple(digests)
+                previous_pack = seen_dimensions.get(pack)
+                if previous_pack is not None and previous_pack != task_id:
+                    findings.append({"finding": "same_dimensions", "detail": task_id})
+                seen_dimensions[pack] = task_id
             artifact = _cite(base, event["artifact"], task_id, "artifact", findings, observed, [])
             rerun = _cite(base, event["rerun"], task_id, "rerun", findings, observed, [])
             if artifact is not None:

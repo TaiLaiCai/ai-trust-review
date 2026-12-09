@@ -173,15 +173,34 @@ class BusinessDimensionsTest(unittest.TestCase):
         self.assertFalse(loaded["command_executed"])
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            def pack(prefix):
+                texts = {role: f"{prefix}-{role}\n" for role in (
+                    "source", "uncertainty", "boundary", "handoff", "evidence", "challenge",
+                    "artifact", "rerun",
+                )}
+                return texts
             code, loaded = parsed([
-                event(root, "pack-1", "python3 tools/pack.py", {"artifact": "pack\n", "rerun": "pack-rerun\n"}),
-                event(root, "pack-2", "python3 tools/note.py", {"artifact": "note\n", "rerun": "note-rerun\n"}),
+                event(root, "pack-1", "python3 tools/pack.py", pack("pack")),
+                event(root, "pack-2", "python3 tools/note.py", pack("note")),
             ], root)
         self.assertEqual(code, 0)
         self.assertEqual(loaded["findings"], [])
         self.assertEqual(loaded["event_count"], 2)
         self.assertEqual(loaded["s2_05"], "NOT_TESTED")
         self.assertFalse(loaded["counted"])
+
+    def test_the_same_dimension_bytes_under_another_task_id_are_not_counted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first = event(root, "pack-1", "python3 tools/pack.py", {"artifact": "pack\n", "rerun": "pack-rerun\n"})
+            second = event(root, "pack-2", "python3 tools/note.py", {"artifact": "note\n", "rerun": "note-rerun\n"})
+            second["dimensions"] = first["dimensions"]
+            code, loaded = parsed([first, second], root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "same_dimensions", "detail": "pack-2"}, loaded["findings"])
+        self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+        self.assertFalse(loaded["counted"])
+        self.assertFalse(loaded["command_executed"])
 
     def test_one_file_cannot_fill_every_dimension(self):
         with tempfile.TemporaryDirectory() as directory:
