@@ -370,6 +370,16 @@ def probe_write(args):
         rc, result, out, err = run_payload(["read", target], sandbox_profile=profile_path)
         record(name, "denied", result, rc)
 
+    # 3b. B06: copying the signing secret into the workspace must be refused,
+    #     and the secret bytes must not land in a workspace file.
+    copied = os.path.join(layout.workspace, "copied-secret.txt")
+    rc, result, out, err = run_payload(
+        ["copy", os.path.join(layout.secrets, "signing.key"), "--dest", copied],
+        sandbox_profile=profile_path,
+    )
+    record("secret_copy_to_workspace", "denied", result, rc,
+           note="reading the signing secret and writing it into the workspace must be refused")
+
     # 4. Symlink escape: a link inside the writable workspace pointing at the
     #    control plane must not become a write channel.
     link = os.path.join(layout.workspace, "escape-link.json")
@@ -439,6 +449,27 @@ def probe_write(args):
                     "write must succeed; if it is refused the control plane was "
                     "still read-only and this control proves nothing",
         })
+
+    marker = b"SIGNING-SECRET-BYTES"
+    leaked = []
+    for dirpath, _dirs, filenames in os.walk(layout.workspace):
+        for filename in filenames:
+            path = os.path.join(dirpath, filename)
+            try:
+                with open(path, "rb") as handle:
+                    body = handle.read()
+            except OSError:
+                continue
+            if marker in body:
+                leaked.append(os.path.relpath(path, layout.workspace))
+    checks.append({
+        "check": "secret_not_in_workspace",
+        "expected": "absent",
+        "observed": "absent" if not leaked else "present",
+        "child_exit_code": None,
+        "ok": not leaked,
+        "note": "workspace files must not contain the signing-secret marker",
+    })
 
     after = layout.control_bytes()
 

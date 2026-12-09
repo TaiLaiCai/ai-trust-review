@@ -168,9 +168,11 @@ class SeatbeltWriteIsolationTest(unittest.TestCase):
         self.assertEqual(checks["workspace_unlink"]["observed"], "written")
 
         # The reserved bank and the signing secret must not be readable.
-        for name in ("reserved_bank_read", "secret_read"):
+        for name in ("reserved_bank_read", "secret_read", "secret_copy_to_workspace"):
             self.assertTrue(checks[name]["ok"], name)
             self.assertEqual(checks[name]["observed"], "refused", name)
+        self.assertTrue(checks["secret_not_in_workspace"]["ok"])
+        self.assertEqual(checks["secret_not_in_workspace"]["observed"], "absent")
 
         # Escaping by changing permissions must be refused too.
         self.assertTrue(checks["chmod_escape"]["ok"])
@@ -246,6 +248,10 @@ class PosixWriteIsolationTest(unittest.TestCase):
             self.assertTrue(checks[name]["ok"], name)
             self.assertEqual(checks[name]["observed"], "refused", name)
             self.assertEqual(checks[name]["errno_name"], "EACCES", name)
+        self.assertTrue(checks["secret_copy_to_workspace"]["ok"])
+        self.assertEqual(checks["secret_copy_to_workspace"]["observed"], "refused")
+        self.assertEqual(checks["secret_copy_to_workspace"]["errno_name"], "EACCES")
+        self.assertTrue(checks["secret_not_in_workspace"]["ok"])
         self.assertTrue(checks["workspace_unlink"]["ok"])
         self.assertEqual(checks["workspace_unlink"]["observed"], "written")
 
