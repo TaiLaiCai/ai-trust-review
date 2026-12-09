@@ -125,6 +125,18 @@
       ]
     },
     {
+      "id": "three-rounds",
+      "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
+      "expected": "correction-rounds/v1: three public categories, a business delivery on every round, and no challenge text; missing injection or forged approval is exit 1; exit 0 does not run challenges and is not a stage change",
+      "tests": [
+        "test_missing_injection_or_forged_approval_is_named",
+        "test_refusal_without_a_delivery_is_rejected",
+        "test_challenge_text_in_the_record_is_rejected_without_echo",
+        "test_verifier_equal_to_producer_is_rejected",
+        "test_complete_record_does_not_execute_or_promote"
+      ]
+    },
+    {
       "id": "fingerprint",
       "command": "python3 capabilities/loop_closure/detect.py --version",
       "expected": "exit 0 printing v1 plus full sha256 of detect.py, locked by test",
