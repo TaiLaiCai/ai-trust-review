@@ -77,6 +77,28 @@ class CommandExitTests(unittest.TestCase):
         self.assertFalse(marker.exists())
         self.assertNotIn(str(marker), json.dumps(report))
 
+    def test_a_path_or_ampersand_pipe_is_still_tee(self):
+        marker = self.root / "ran"
+        for command in (
+            f"touch {marker} | /usr/bin/tee {self.root / 'out.txt'}",
+            f"touch {marker} |& tee {self.root / 'out.txt'}",
+            f"touch {marker} | './tee'",
+        ):
+            code, report = command_exit.assess(self.write(record(command, 0)))
+            self.assertEqual(code, 1, command)
+            self.assertEqual(report["finding"], "tee_exit_substituted")
+            self.assertFalse(report["counts_as_task_exit"])
+            self.assertFalse(marker.exists())
+
+    def test_a_quoted_tee_or_or_list_is_not_a_pipe(self):
+        code, report = command_exit.assess(self.write(record("echo '| tee out.txt'", 0)))
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+        self.assertFalse(report["command_executed"])
+        code, report = command_exit.assess(self.write(record("false || tee out.txt", 0)))
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+
     def test_symlink_is_not_followed(self):
         outside = self.root / "outside.json"
         outside.write_text(json.dumps(record("true", 0)), encoding="utf-8")

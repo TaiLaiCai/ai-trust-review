@@ -3,8 +3,10 @@
 
 A pipeline into tee returns tee's status unless the shell really had
 pipefail. The record's pipefail field is a claim, so it cannot clear the
-substitution. This tool does not execute the command and does not adopt
-the recorded code as the task exit. business_pass stays NOT_TESTED.
+substitution. A path such as ``| /usr/bin/tee`` and a ``|& tee`` pipe are
+the same substitution. Text inside quotes is not a pipe. This tool does
+not execute the command and does not adopt the recorded code as the task
+exit. business_pass stays NOT_TESTED.
 
 Exit codes: 0 the command text is not a tee pipeline; 1 it is; 5 the record
 cannot be read.
@@ -13,13 +15,11 @@ import argparse
 import json
 import os
 from pathlib import Path
-import re
 import stat
 import sys
 
 MAX_BYTES = 1024 * 1024
 KEYS = {"schema_version", "command", "exit_code", "pipefail"}
-TEE_PIPELINE = re.compile(r"\|\s*tee(\s|$)")
 
 
 class InputError(ValueError):
@@ -75,9 +75,85 @@ def load_record(path):
     return document
 
 
+def _word(text, start):
+    """Return one shell word and the index after it. Quotes are not executed."""
+    i = start
+    n = len(text)
+    out = []
+    quote = None
+    while i < n:
+        ch = text[i]
+        if quote:
+            if ch == quote:
+                quote = None
+            else:
+                out.append(ch)
+            i += 1
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            i += 1
+            continue
+        if ch.isspace() or ch in "|;<>&":
+            break
+        if ch == "\\":
+            if i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+            else:
+                i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out), i
+
+
+def _tee_command(word):
+    if not word:
+        return False
+    return word.rsplit("/", 1)[-1] == "tee"
+
+
+def tee_pipeline(command):
+    """True when an unquoted pipe's next command is tee, including a path."""
+    i = 0
+    n = len(command)
+    quote = None
+    while i < n:
+        ch = command[i]
+        if quote:
+            if ch == quote:
+                quote = None
+            elif ch == "\\" and quote == '"' and i + 1 < n:
+                i += 1
+            i += 1
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            i += 1
+            continue
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == "|" and i + 1 < n and command[i + 1] == "|":
+            i += 2
+            continue
+        if ch == "|":
+            j = i + 1
+            if j < n and command[j] == "&":
+                j += 1
+            while j < n and command[j].isspace():
+                j += 1
+            word, _ = _word(command, j)
+            if _tee_command(word):
+                return True
+        i += 1
+    return False
+
+
 def assess(path):
     document = load_record(path)
-    substituted = TEE_PIPELINE.search(document["command"]) is not None
+    substituted = tee_pipeline(document["command"])
     report = {
         "schema_version": "command-exit-check/v2",
         "recorded_exit_code": document["exit_code"],
