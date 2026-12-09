@@ -135,6 +135,21 @@ class CorrectionTicketTest(unittest.TestCase):
         self.assertEqual(loaded["fix_kind"], "soft")
         self.assertNotEqual(loaded["status"], "closed")
 
+    def test_an_unclosed_ticket_with_samples_did_not_run_them(self):
+        for status, kind in (("fixed-soft", "soft"), ("open", "hard")):
+            code, loaded = parsed(run(body(
+                status=status,
+                fix_kind=kind,
+                test_registration=None,
+                independent_acceptance={"status": "NOT_TESTED", "verifier": None, "head_sha": None},
+            )))
+            self.assertEqual(code, 1, status)
+            self.assertEqual(loaded["status"], status)
+            self.assertIn({"finding": "samples_not_executed", "detail": "C-R4-1"}, loaded["findings"])
+            self.assertEqual(loaded["executed_red_green"], "NOT_TESTED")
+            self.assertNotIn("evidence_stage", loaded)
+            self.assertNotEqual(loaded["status"], "closed")
+
     def test_complete_closed_record_does_not_execute_or_promote(self):
         code, loaded = parsed(run(body()))
         self.assertEqual(code, 1)

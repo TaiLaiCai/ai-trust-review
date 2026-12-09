@@ -53,7 +53,7 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 
 纯函数 `assess_ticket(ticket_raw, registrations)` 在 [ticket.py](ticket.py)。它核对 [标准 05](../../docs/standards/05-审查记录与证据模板.md) 第 7 节那条链的形状：现象、原始证据、影响能力、根因、架构/Lint/CI 三问、最小修复、红样本、绿样本、测试登记、独立验收、状态。不打开文件、不跑红绿命令、不关闭纠正单、不写阶段。
 
-`status` 只允许 `open`、`fixed-soft`、`closed`。`fix_kind=soft` 且 `status=closed` → `soft_marked_closed`，不改写成 hard 或 closed。`closed` 还要求三问都非空、红样本退出码非 0、绿样本退出码为 0、两份输出摘要不同、测试登记能在根目录的普通文件里找到函数定义、`independent_acceptance.status` 为 `reproduced`（大小写不敏感）且 verifier 非空。40 位 `head_sha` 必须是该根目录里的 commit，否则记 `head_not_in_repo`。红绿退出码是记录字段，没有执行，所以闭合的单一律记 `samples_not_executed`，退出码 1。未闭合的单若写成已复跑验收 → `acceptance_on_unclosed`。
+`status` 只允许 `open`、`fixed-soft`、`closed`。`fix_kind=soft` 且 `status=closed` → `soft_marked_closed`，不改写成 hard 或 closed。`closed` 还要求三问都非空、红样本退出码非 0、绿样本退出码为 0、两份输出摘要不同、测试登记能在根目录的普通文件里找到函数定义、`independent_acceptance.status` 为 `reproduced`（大小写不敏感）且 verifier 非空。40 位 `head_sha` 必须是该根目录里的 commit，否则记 `head_not_in_repo`。红绿退出码是记录字段，没有执行，所以闭合的单一律记 `samples_not_executed`，退出码 1。未闭合的单如果仍带红样本或绿样本，也记 `samples_not_executed`，状态不改写成 closed。红绿都是 null 的未闭合单仍可退出 0。未闭合的单若写成已复跑验收 → `acceptance_on_unclosed`。
 
 输出里 `executed_red_green` 恒为 `NOT_TESTED`。未闭合且形状没有别的 finding 时可以退出 0。那不是闭环闭合，也不是阶段变化。
 

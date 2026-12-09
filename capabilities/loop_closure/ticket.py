@@ -3,6 +3,8 @@
 The registration file is read from a directory. A closed ticket's acceptance
 head must be a commit object in that directory. Declared red and green exit
 codes are not a run: a closed ticket records samples_not_executed.
+An open or fixed-soft ticket that still carries a red or green sample
+records the same finding. Null samples on an unclosed ticket do not.
 executed_red_green is always NOT_TESTED. Exit 0 is not loop closure, not a
 closed correction, and not a stage change.
 """
@@ -32,8 +34,9 @@ TEXT_KEYS = ("phenomenon", "raw_evidence", "capability", "root_cause", "minimal_
 STATUSES = ("open", "fixed-soft", "closed")
 SCOPE = (
     "correction ticket shape; a closed acceptance head is a commit object; "
-    "declared red/green exits are not re-run and a closed ticket records "
-    "samples_not_executed; executed_red_green is NOT_TESTED; exit 0 is not "
+    "declared red/green exits are not re-run; a closed ticket, or an unclosed "
+    "ticket that still carries a sample, records samples_not_executed; "
+    "executed_red_green is NOT_TESTED; exit 0 is not "
     "loop closure, not a closed correction, and not a stage change"
 )
 
@@ -171,6 +174,8 @@ def assess_ticket(ticket_raw, root):
         else:
             if review["status"] != "NOT_TESTED" or review["verifier"] is not None or review["head_sha"] is not None:
                 findings.append({"finding": "acceptance_on_unclosed", "detail": document["id"]})
+            if red is not None or green is not None:
+                findings.append({"finding": "samples_not_executed", "detail": document["id"]})
         findings.sort(key=lambda item: (item["finding"], item["detail"]))
         code = 0 if not findings else 1
         body = {
