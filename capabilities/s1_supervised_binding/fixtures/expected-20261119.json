@@ -1,0 +1,12 @@
+{
+  "note": "S1-05 business input of 2026-11-19 as corrected by the coordinator on 2026-12-17. Identifiers only; no snapshot contents.",
+  "items": [
+    {"id": "issue-6", "source": "https://github.com/TaiLaiCai/ai-trust-review/issues/6"},
+    {"id": "pr-83", "source": "https://github.com/TaiLaiCai/ai-trust-review/pull/83"},
+    {"id": "pr-84", "source": "https://github.com/TaiLaiCai/ai-trust-review/pull/84"},
+    {"id": "pr-85", "source": "https://github.com/TaiLaiCai/ai-trust-review/pull/85"},
+    {"id": "pr-86", "source": "https://github.com/TaiLaiCai/ai-trust-review/pull/86"},
+    {"id": "pr-87", "source": "https://github.com/TaiLaiCai/ai-trust-review/pull/87"},
+    {"id": "pr-88", "source": "https://github.com/TaiLaiCai/ai-trust-review/pull/88"}
+  ]
+}
