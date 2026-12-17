@@ -16,5 +16,6 @@ Each directory is one atomic capability with an explicit contract, its own tests
 | [isolation_probe](isolation_probe/README.md) | 真实写隔离与工具权限探针：越权写由内核拒绝，判定看 errno 与控制面字节 · real write-isolation and tool-permission probe |
 | [maintenance_prototype](maintenance_prototype/README.md) | 独立维护原型四项阻断反例与后续事故的只读校验 + 保留集边界 · read-only check of the four blocking counterexamples and retention-set boundary |
 | [loop_closure](loop_closure/README.md) | 闭环检测组件：步骤证据、地图覆盖与作者独立性；摘要 closed 不算闭合，也不是完整 C6 · closure component: step evidence, map coverage and author independence; a summary of closed is not closure and this is not full C6 |
+| [s1_supervised_binding](s1_supervised_binding/README.md) | S1-05 七个编号逐项绑定监督记录、产物字节、独立复算与最终 SHA；齐全也只写 NOT_TESTED · binds each S1-05 item to supervision, artifact bytes, independent recount and final SHA; complete still reports NOT_TESTED |
 
 这些工具都不授予权限、不写实际等级；`message_identity` 做的是**认证**（把消息绑到平台机器字段给出的发件人），不是授权。None of these tools grant permissions or write actual stages; `message_identity` performs *authentication* (binds a message to the sender the platform machine fields assert), not authorization.
