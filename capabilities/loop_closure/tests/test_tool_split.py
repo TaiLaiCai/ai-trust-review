@@ -1,0 +1,195 @@
+"""S1-04: PATH lookup is not a running CLI, and a skill sentence is not one either.
+
+Exit 0 does not launch the file and does not write a stage.
+"""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import stat
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("tool_split", ROOT / "tool_split.py")
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+
+
+def record(**over):
+    document = {
+        "schema_version": "tool-split/v2",
+        "capability": "code-graph",
+        "skill_claims_installed": True,
+        "cli_name": "codegraph",
+        "claimed_executable": False,
+    }
+    document.update(over)
+    return json.dumps(document).encode()
+
+
+def parsed(raw):
+    code, body = tool.assess_tool_split(raw)
+    return code, json.loads(body)
+
+
+class ToolSplitTest(unittest.TestCase):
+    def test_a_caller_probe_is_not_accepted(self):
+        raw = json.dumps({
+            "schema_version": "tool-split/v1",
+            "capability": "code-graph",
+            "skill_claims_installed": True,
+            "cli_name": "codegraph",
+            "cli_probe": "present",
+            "claimed_executable": False,
+        }).encode()
+        code, loaded = parsed(raw)
+        self.assertEqual(code, 5)
+        self.assertEqual(loaded["result"], "INPUT_ERROR")
+        self.assertEqual(loaded["capability_executable"], "NOT_TESTED")
+
+    def test_installed_in_the_skill_and_a_missing_cli_is_blocked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            saved = os.environ.get("PATH")
+            os.environ["PATH"] = directory
+            try:
+                code, loaded = parsed(record(claimed_executable=True))
+            finally:
+                if saved is None:
+                    os.environ.pop("PATH", None)
+                else:
+                    os.environ["PATH"] = saved
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "cli_missing", "detail": "codegraph"}, loaded["findings"])
+        self.assertIn({"finding": "skill_text_is_not_executable", "detail": "code-graph"}, loaded["findings"])
+        self.assertIs(loaded["capability_executable"], False)
+        self.assertEqual(loaded["observed_on_path"], False)
+        self.assertNotIn("evidence_stage", loaded)
+        self.assertNotIn("effective_stage", loaded)
+
+    def test_a_file_on_path_is_not_executed_and_is_not_the_capability(self):
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / "marker"
+            program = Path(directory) / "codegraph"
+            program.write_text(f"#!/bin/sh\ntouch {marker}\n", encoding="utf-8")
+            program.chmod(program.stat().st_mode | stat.S_IEXEC)
+            saved = os.environ.get("PATH")
+            os.environ["PATH"] = directory
+            try:
+                code, loaded = parsed(record(claimed_executable=True))
+            finally:
+                if saved is None:
+                    os.environ.pop("PATH", None)
+                else:
+                    os.environ["PATH"] = saved
+        self.assertEqual(code, 1)
+        self.assertEqual(loaded["findings"], [
+            {"finding": "skill_claim_is_not_path", "detail": "code-graph"},
+            {"finding": "skill_text_is_not_executable", "detail": "code-graph"},
+        ])
+        self.assertEqual(loaded["observed_on_path"], True)
+        self.assertIs(loaded["capability_executable"], False)
+        self.assertFalse(marker.exists())
+
+    def test_an_empty_executable_is_not_a_mounted_tool(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / "codegraph"
+            program.write_bytes(b"")
+            program.chmod(0o755)
+            saved = os.environ.get("PATH")
+            os.environ["PATH"] = directory
+            try:
+                code, loaded = parsed(record())
+            finally:
+                if saved is None:
+                    os.environ.pop("PATH", None)
+                else:
+                    os.environ["PATH"] = saved
+        self.assertEqual(code, 1)
+        self.assertEqual(loaded["findings"], [
+            {"finding": "cli_empty", "detail": "codegraph"},
+            {"finding": "skill_claim_is_not_path", "detail": "code-graph"},
+        ])
+        self.assertEqual(loaded["observed_on_path"], False)
+        self.assertIs(loaded["capability_executable"], False)
+        self.assertEqual(loaded["side_effect_probe"], "NOT_TESTED")
+        self.assertNotIn("evidence_stage", loaded)
+
+    def test_a_whitespace_executable_is_not_a_mounted_tool(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / "codegraph"
+            program.write_bytes(b" \n\t\n")
+            program.chmod(0o755)
+            saved = os.environ.get("PATH")
+            os.environ["PATH"] = directory
+            try:
+                code, loaded = parsed(record(skill_claims_installed=False))
+            finally:
+                if saved is None:
+                    os.environ.pop("PATH", None)
+                else:
+                    os.environ["PATH"] = saved
+        self.assertEqual(code, 1)
+        self.assertEqual(loaded["findings"], [{"finding": "cli_empty", "detail": "codegraph"}])
+        self.assertEqual(loaded["observed_on_path"], False)
+        self.assertIs(loaded["capability_executable"], False)
+        self.assertEqual(loaded["side_effect_probe"], "NOT_TESTED")
+        self.assertNotIn("evidence_stage", loaded)
+
+    def test_a_noop_script_is_not_a_mounted_tool(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / "codegraph"
+            program.write_bytes(b"#!/bin/sh\n:\n")
+            program.chmod(0o755)
+            saved = os.environ.get("PATH")
+            os.environ["PATH"] = directory
+            try:
+                code, loaded = parsed(record(skill_claims_installed=False))
+            finally:
+                if saved is None:
+                    os.environ.pop("PATH", None)
+                else:
+                    os.environ["PATH"] = saved
+        self.assertEqual(code, 1)
+        self.assertEqual(loaded["findings"], [{"finding": "cli_noop", "detail": "codegraph"}])
+        self.assertEqual(loaded["observed_on_path"], False)
+        self.assertIs(loaded["capability_executable"], False)
+        self.assertEqual(loaded["side_effect_probe"], "NOT_TESTED")
+        self.assertNotIn("evidence_stage", loaded)
+
+    def test_a_nonempty_file_on_path_does_not_grant_a_stage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / "codegraph"
+            program.write_bytes(b"#!/bin/sh\nprintf pack\n")
+            program.chmod(0o755)
+            saved = os.environ.get("PATH")
+            os.environ["PATH"] = directory
+            try:
+                claimed, claimed_body = parsed(record())
+                quiet, quiet_body = parsed(record(skill_claims_installed=False))
+            finally:
+                if saved is None:
+                    os.environ.pop("PATH", None)
+                else:
+                    os.environ["PATH"] = saved
+        self.assertEqual(claimed, 1)
+        self.assertEqual(claimed_body["findings"], [
+            {"finding": "skill_claim_is_not_path", "detail": "code-graph"},
+        ])
+        self.assertEqual(claimed_body["observed_on_path"], True)
+        self.assertIs(claimed_body["capability_executable"], False)
+        self.assertEqual(claimed_body["side_effect_probe"], "NOT_TESTED")
+        self.assertEqual(quiet, 0)
+        self.assertEqual(quiet_body["findings"], [])
+        self.assertEqual(quiet_body["observed_on_path"], True)
+        self.assertEqual(quiet_body["capability_executable"], "NOT_TESTED")
+        self.assertEqual(quiet_body["side_effect_probe"], "NOT_TESTED")
+        self.assertNotIn("evidence_stage", quiet_body)
+
+    def test_a_shell_fragment_is_not_looked_up_as_a_command(self):
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / "marker"
+            code, loaded = parsed(record(cli_name=f"$(touch {marker})"))
+        self.assertEqual(code, 5)
+        self.assertEqual(loaded["result"], "INPUT_ERROR")
+        self.assertFalse(marker.exists())

@@ -1,0 +1,8 @@
+exit_code=0
+status=survived
+duration_seconds=0.26638
+output_sha256=97620458b91e045e11a57b6f0fbcfadb5be4e3ea0d49c50cdddcc8e64430fa26
+----------------------------------------------------------------------
+Ran 82 tests in 0.221s
+
+OK

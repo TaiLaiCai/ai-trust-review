@@ -18,7 +18,7 @@ python3 capabilities/message_identity/check.py attest \
 
 `verify` 打印完整判定 JSON。`attest` 成功时**只**打印恰好三个字段 `{adapter, sender, evidence_ref}` —— 这正是 [`control/gate/gate.py`](../../control/gate/gate.py) 的 `_authenticated()` 读的形状，可直接作为事件日志的 `auth` 字段消费；拒绝时 `attest` 不往标准输出写任何东西，把判定写到标准错误。
 
-只使用 Python 标准库。不联网（`check.py` 是纯函数），不写平台，不读密钥。
+`verify` 与 `attest` 只读本地文件，不联网。本地导出形状合格也是 `EXPORT_NOT_FETCHED`，退出码 1，不打印可消费的 attestation。`verify-live` 用环境变量 `PAPERCLIP_API_KEY` 拉取一条评论后再判定；只有这次响应可以退出 0。不写平台。密钥不落盘、不打印。
 
 ## 身份从哪里来
 
@@ -26,7 +26,7 @@ python3 capabilities/message_identity/check.py attest \
 
 | 事实 | 平台机器字段 |
 |---|---|
-| 发件人 | 消息的 `author_type` + `author_agent_id` / `author_user_id` |
+| 发件人 | 消息的 `author_type` + 恰好一个 `author_agent_id` 或 `author_user_id`。`on_behalf_of_user_id` 非空，或两个 id 同时非空，都不是在册 Bot 本人 |
 | 收件人 | issue 的 `assignee_agent_id` / `responsible_user_id` |
 | 平台归属 | issue 与 comment 各自的 `companyId`；平台 build 取自 `/health` 的 `version` |
 
@@ -38,9 +38,10 @@ python3 capabilities/message_identity/check.py attest \
 
 | 退出码 | verdict | 含义 / 下一步 |
 |---|---|---|
-| 0 | AUTHENTICATED | 机器字段绑定到在册发件人，收件人正确，能力/产物/SHA/版本一致（unit 未钉产物 SHA 与版本时为「未声明」）。可消费 attestation |
+| 0 | AUTHENTICATED | 本进程这次拉取到的消息，机器字段绑定到在册发件人，收件人正确，能力/产物/SHA/版本一致。可消费 attestation |
+| 1 | EXPORT_NOT_FETCHED | 本地导出文件不是这次拉取。机器字段仍会检查，矛盾仍按原退出码拒绝 |
 | 2 | （argparse） | 参数错误 |
-| 3 | REJECTED_UNAUTHENTICATED / REJECTED_FAKE_APPROVAL | 无机器字段发件人、平台 ID 不在册、正文声明与机器字段矛盾、批准无认证主体、发件人不在该能力的允许验收者内、消息已删除、能力/产物/SHA/版本不一致 → 不认证 |
+| 3 | REJECTED_UNAUTHENTICATED / REJECTED_FAKE_APPROVAL | 无机器字段发件人、平台 ID 不在册、代发（`on_behalf_of_user_id` 非空）、同时给出两个发件人 id、正文声明与机器字段矛盾、批准无认证主体、发件人不在该能力的允许验收者内、消息已删除、能力/产物/SHA/版本不一致 → 不认证 |
 | 4 | MISADDRESSED | 平台收件人不是本次运行服务的身份，或正文声明的收件人是别人 → 不执行、不转派、回问 |
 | 5 | INPUT_ERROR | 配置坏、导出坏、未知 unit/身份、未知 adapter/instance/company/platform_build、别名撞名、重复 JSON 键、超限 → 输入问题，不是关于发件人的判定 |
 | 6 | SELF_VERIFICATION | 发件人与该 unit 的生产者归一后是同一主体（含别名） → 不能自验 |

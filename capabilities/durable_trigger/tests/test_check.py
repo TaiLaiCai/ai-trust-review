@@ -605,6 +605,22 @@ class TestFailureRecovery(Base):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertEqual(payload(proc)["action"], "applied")
 
+    def test_tampered_backup_is_refused_before_any_platform_write(self):
+        self.prepare()
+        self.enqueue("t1", 0, "bot-a", "v1")
+        self.assertEqual(self.trigger().returncode, 0)
+        applied = self.platform_bytes("bot-a")
+        backup = os.path.join(self.root, "backups", "t1.json")
+        with open(backup, "wb") as fh:
+            fh.write(b'{"bot":"bot-a","stage":4,"config":{"mode":"manual"}}\n')
+        proc = run("rollback", "--root", self.root, "--trigger-id", "t1")
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        out = payload(proc)
+        self.assertEqual(out["action"], "rollback-backup-mismatch")
+        self.assertEqual(self.platform_bytes("bot-a"), applied)
+        state = payload(run("status", "--root", self.root))
+        self.assertEqual(state["jobs"]["t1"]["status"], "APPLIED")
+
     def test_rollback_restores_the_pre_apply_bytes(self):
         self.prepare()
         before = self.platform_bytes("bot-a")

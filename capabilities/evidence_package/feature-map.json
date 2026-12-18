@@ -41,6 +41,80 @@
         "test_count_and_byte_budgets",
         "test_nested_file_and_inert_content"
       ]
+    },
+    {
+      "id": "same-artifact",
+      "command": "python3 -m unittest discover -s capabilities/evidence_package/tests -q",
+      "expected": "git blob bytes, not the worktree, match the manifest; a pasted check-run success is ci_run_not_observed; a pasted message digest that matches the manifest file is message_not_observed; a different CI head, message digest, symlink blob or missing commit is exit 1; s2_06 stays NOT_TESTED",
+      "tests": [
+        "test_commit_blob_matches_after_worktree_changes",
+        "test_manifest_bytes_are_not_executed",
+        "test_wrong_manifest_digest_is_a_mismatch",
+        "test_ci_head_must_be_the_commit",
+        "test_check_run_for_another_head_does_not_bind",
+        "test_a_matching_success_conclusion_is_not_a_check_run",
+        "test_message_result_digest_must_be_the_manifest_file",
+        "test_symlink_blob_is_not_the_target",
+        "test_missing_commit_is_not_a_pass"
+      ]
+    },
+    {
+      "id": "encoded-transfer",
+      "command": "python3 -m unittest capabilities/evidence_package/tests/test_encoded_transfer.py -q",
+      "expected": "decoded bytes and a recomputed SHA256 must match a non-empty original that is not only a status word; a blank payload, a status-only payload, a printed digest that disagrees, a chat reflow, or truncated base64 exits 1; s2_06 stays NOT_TESTED",
+      "tests": [
+        "test_recomputed_digest_matches_the_original_file",
+        "test_a_blank_payload_is_not_a_log",
+        "test_a_printed_sha_is_not_accepted_when_it_disagrees",
+        "test_reflowed_text_is_not_the_original_log",
+        "test_a_changed_word_is_bytes_differ",
+        "test_truncated_base64_does_not_become_a_log",
+        "test_payload_text_is_not_executed",
+        "test_symlink_is_not_followed"
+      ]
+    },
+    {
+      "id": "ci-window",
+      "command": "python3 -m unittest capabilities/evidence_package/tests/test_ci_window.py -q",
+      "expected": "a pasted seven-day success streak stays runs_not_observed with window_met false and gate_window_met NOT_TESTED; the day count is still reported; a red day, a gap, two flips, or a green rerun keeps the red id; pull_request failures do not count as a business pass; m2_granted stays false; the payload is not executed",
+      "tests": [
+        "test_seven_shanghai_days_do_not_grant_m2",
+        "test_a_red_day_ends_the_streak_and_stays_listed",
+        "test_a_missing_day_and_an_unfinished_run_are_not_healthy",
+        "test_two_flips_in_fourteen_days_and_a_green_rerun_stay_red",
+        "test_a_pull_request_failure_does_not_restart_the_gate_window",
+        "test_pull_request_successes_are_not_the_gate_window",
+        "test_a_dispatch_or_other_branch_does_not_fill_a_gate_day",
+        "test_a_short_log_exits_one"
+      ]
+    },
+    {
+      "id": "required-checks",
+      "command": "python3 -m unittest capabilities/evidence_package/tests/test_required_checks.py -q",
+      "expected": "a pasted success list stays unbound with checks_not_observed; a head that is not a commit is head_not_in_repo; a red result, another head, a skip, or a missing job stays a finding; m2_granted stays false; the payload is not executed",
+      "tests": [
+        "test_the_required_list_is_the_workflow_and_is_not_empty",
+        "test_seven_successes_on_this_head_do_not_grant_m2",
+        "test_a_red_job_stays_red_beside_a_later_success",
+        "test_another_heads_success_does_not_bind_this_one",
+        "test_skipped_neutral_and_unfinished_are_not_success",
+        "test_a_missing_job_is_not_filled_by_an_extra_check",
+        "test_the_payload_is_not_executed"
+      ]
+    },
+    {
+      "id": "command-exit",
+      "command": "python3 -m unittest capabilities/evidence_package/tests/test_command_exit.py -q",
+      "expected": "a pipeline that runs tee, including a path, |& tee, command/env/busybox/sudo/xargs/nice/stdbuf/nohup in front of tee, and the same pipe inside sh -c or bash -lc, including when that whole command or script is base64, hex, percent-encoded, or HTML, is tee_exit_substituted exit 1 even when the record says pipefail; env echo tee, sudo echo tee, grep tee, a quoted | tee, and python3 -c are not that pipe; the recorded code is not adopted; the command is not executed; business_pass stays NOT_TESTED",
+      "tests": [
+        "test_a_direct_exit_is_not_a_tee_substitution",
+        "test_tee_zero_does_not_replace_the_original_command",
+        "test_a_nonzero_tee_status_is_still_not_the_original",
+        "test_a_pipefail_claim_does_not_clear_tee",
+        "test_the_command_text_is_not_executed",
+        "test_a_shell_c_script_that_pipes_to_tee_is_still_tee",
+        "test_symlink_is_not_followed"
+      ]
     }
   ],
   "independent_verification": {

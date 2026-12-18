@@ -69,7 +69,7 @@
       "approval-missing, stale-candidate, baseline-missing, readback-mismatch, other-bot-changed, injected failure, stale-lease -> job status APPLY_PENDING, never 'applied'",
       "abort --trigger-id releases a stuck APPLY_PENDING job -> ABORTED, cursor advances past it; a second abort -> exit 0 action=already-aborted; a non-pending job -> exit 1 action=abort-unavailable",
       "abort does not restore or delete the target when before_present is null; null is not 'file was absent'",
-      "rollback restores the pre-apply bytes atomically and verifies the readback; mismatch -> exit 1 action=rollback-failed",
+      "rollback compares the backup bytes to before_sha256 before writing; mismatch -> exit 1 action=rollback-backup-mismatch and zero platform writes; after writing, readback mismatch -> exit 1 action=rollback-failed",
       "rollback of an older APPLIED job is refused with zero writes when a newer APPLIED job owns the same target",
       "rollback of a never-applied job -> exit 1 action=rollback-unavailable; second rollback -> exit 0 action=already-rolled-back",
       "kill-switch --engage blocks new applies (exit 1 action=kill-switch-engaged) but still allows rollback"

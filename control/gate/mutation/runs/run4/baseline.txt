@@ -1,0 +1,26 @@
+exit_code=0
+status=survived
+duration_seconds=0.884034
+output_sha256=40d7853e988ced2a7e6af954b4d1e3e3aee438aacba912a03b9c826f1149e169
+usage: python3 -m unittest [-h] {replay,verify,seal,tally} ...
+
+Pure, replayable streak gate (C2/C5 candidate). Folds a hash-chained, append-
+only event log into a deterministic state. It never authenticates anyone
+itself (C4 adapter is out of scope), never writes a real ledger, never applies
+a stage, and has no path above stage 2.
+
+positional arguments:
+  {replay,verify,seal,tally}
+    replay              print canonical state
+    verify              compare replayed state to a stored ledger byte-for-
+                        byte
+    seal                fixture helper: chain draft events
+    tally               a failed veto is not offset by other passes
+
+options:
+  -h, --help            show this help message and exit
+
+----------------------------------------------------------------------
+Ran 99 tests in 0.837s
+
+OK

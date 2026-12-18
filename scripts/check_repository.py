@@ -48,6 +48,37 @@ def glob_capability_maps(root=ROOT):
     )
 
 
+STAGE_KEYS = frozenset({"evidence_stage", "effective_stage"})
+
+
+def granted_stage_hits(document, label, hits):
+    """A committed null stage is not a grant. A number or string is."""
+    if isinstance(document, dict):
+        for key, value in document.items():
+            if key in STAGE_KEYS and value is not None:
+                hits.append(f"{label}: {key}={value!r}")
+            else:
+                granted_stage_hits(value, label, hits)
+    elif isinstance(document, list):
+        for item in document:
+            granted_stage_hits(item, label, hits)
+
+
+def check_no_granted_stage(root=ROOT):
+    """S1-07: committed JSON must not record a stage as granted."""
+    hits = []
+    for path in sorted(root.rglob("*.json")):
+        if ".git" in path.parts:
+            continue
+        rel = path.relative_to(root).as_posix()
+        try:
+            document = json.loads(path.read_text())
+        except json.JSONDecodeError as error:
+            raise AssertionError(f"{rel}: not JSON ({error})") from None
+        granted_stage_hits(document, rel, hits)
+    assert not hits, "stage written as granted:\n" + "\n".join(hits)
+
+
 def check_capability_feature_maps(root=ROOT):
     found = glob_capability_maps(root)
     assert found, "no capability feature maps found"
@@ -110,6 +141,7 @@ def main():
             target = target.split("#")[0]
             assert (path.parent / target).is_file(), f"{path}: missing {target}"
     check_capability_feature_maps()
+    check_no_granted_stage()
     print("PASS: repository structure and standard contracts; runtime trust review NOT_TESTED")
 
 
