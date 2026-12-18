@@ -16,6 +16,7 @@ import errno
 import hashlib
 import json
 import os
+import re
 import stat
 import sys
 
@@ -97,7 +98,7 @@ def read_trusted(path, expected_sha, label):
     if not is_sha(expected_sha):
         raise ContractError(f"{label}: trusted SHA-256 must be 64 lowercase hex")
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError as exc:
         raise ContractError(f"{label}: cannot open {path}: {exc.strerror}") from None
     try:
@@ -105,7 +106,10 @@ def read_trusted(path, expected_sha, label):
             raise ContractError(f"{label}: not a regular file")
         data = b""
         while len(data) <= MAX_BYTES:
-            chunk = os.read(fd, 65536)
+            try:
+                chunk = os.read(fd, 65536)
+            except BlockingIOError:
+                break
             if not chunk:
                 break
             data += chunk
@@ -132,6 +136,20 @@ def nonempty_str(value):
     return isinstance(value, str) and value.strip() != ""
 
 
+def as_object(value):
+    return value if isinstance(value, dict) else {}
+
+
+def contains_id(data, item_id):
+    """True only when item_id appears as a whole token, not as a substring of a longer id."""
+    if not nonempty_str(item_id) or not isinstance(data, (bytes, bytearray)):
+        return False
+    pattern = re.compile(
+        rb"(?<![A-Za-z0-9_-])" + re.escape(item_id.encode("utf-8")) + rb"(?![A-Za-z0-9_-])"
+    )
+    return pattern.search(data) is not None
+
+
 def load_item_list(data, label):
     if not isinstance(data, dict) or not isinstance(data.get("items"), list) or not data["items"]:
         raise ContractError(f"{label}: needs a non-empty items list")
@@ -150,11 +168,15 @@ def canonical_items(items):
     """Digest input for final_sha256: every item's id, source and SHA fields."""
     rows = []
     for item in items:
+        if not isinstance(item, dict):
+            continue
+        artifact = as_object(item.get("artifact"))
+        supervision = as_object(item.get("supervision"))
         rows.append({
             "id": item.get("id"),
             "source": item.get("source"),
-            "artifact_sha256": (item.get("artifact") or {}).get("sha256"),
-            "supervision_record_sha256": (item.get("supervision") or {}).get("record_sha256"),
+            "artifact_sha256": artifact.get("sha256"),
+            "supervision_record_sha256": supervision.get("record_sha256"),
         })
     rows.sort(key=lambda r: str(r["id"]))
     return json.dumps(rows, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -208,7 +230,7 @@ def check_item(root_fd, item, expected_source, producer, not_before, window):
                 problems.append("supervision_outside_window")
         record = check_file_ref(root_fd, {"path": sup.get("record_path"), "sha256": sup.get("record_sha256")},
                                 "supervision_record", problems)
-        if record is not None and nonempty_str(item.get("id")) and item["id"].encode("utf-8") not in record:
+        if record is not None and nonempty_str(item.get("id")) and not contains_id(record, item["id"]):
             problems.append("supervision_record_unrelated")
     check_file_ref(root_fd, item.get("artifact"), "artifact", problems)
     return problems
@@ -222,8 +244,8 @@ def check(binding, expected_items, excluded_items, root_fd, not_before):
     producer = binding.get("producer")
     if not nonempty_str(producer):
         top.append("producer_absent")
-    start = parse_time((binding.get("window") or {}).get("start"))
-    end = parse_time((binding.get("window") or {}).get("end"))
+    start = parse_time(as_object(binding.get("window")).get("start"))
+    end = parse_time(as_object(binding.get("window")).get("end"))
     window = None
     if start is None or end is None or end <= start:
         top.append("window_invalid")
@@ -265,7 +287,13 @@ def check(binding, expected_items, excluded_items, root_fd, not_before):
         top.append("recount_absent")
     else:
         verifier = recount.get("verifier")
-        supervisors = {(i.get("supervision") or {}).get("supervisor") for i in items if isinstance(i, dict)}
+        supervisors = set()
+        for entry in items:
+            if not isinstance(entry, dict):
+                continue
+            supervision = entry.get("supervision")
+            if isinstance(supervision, dict) and nonempty_str(supervision.get("supervisor")):
+                supervisors.add(supervision["supervisor"])
         if not nonempty_str(verifier):
             top.append("recount_verifier_absent")
         elif verifier == producer:
@@ -282,12 +310,20 @@ def check(binding, expected_items, excluded_items, root_fd, not_before):
         observed = parse_time(recount.get("observed_at"))
         if observed is None or (window and not (window[0] <= observed <= window[1])):
             top.append("recount_time_invalid")
-        check_file_ref(root_fd, {"path": recount.get("output_path"), "sha256": recount.get("output_sha256")},
-                       "recount_output", top)
+        recount_out = check_file_ref(
+            root_fd,
+            {"path": recount.get("output_path"), "sha256": recount.get("output_sha256")},
+            "recount_output",
+            top,
+        )
+        if recount_out is not None:
+            missing = [i for i in expected if not contains_id(recount_out, i)]
+            if missing:
+                top.append("recount_output_missing_items:" + ",".join(missing))
 
     delivery = check_file_ref(root_fd, binding.get("delivery"), "delivery", top)
     if delivery is not None:
-        missing = [i for i in expected if i.encode("utf-8") not in delivery]
+        missing = [i for i in expected if not contains_id(delivery, i)]
         if missing:
             top.append("delivery_missing_items:" + ",".join(missing))
 
@@ -329,13 +365,21 @@ def main(argv=None):
         except OSError as exc:
             raise ContractError(f"--root: {exc.strerror}") from None
         try:
-            fd = os.open(args.binding, os.O_RDONLY | os.O_NOFOLLOW)
+            fd = os.open(args.binding, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         except OSError as exc:
             raise ContractError(f"binding: {exc.strerror}") from None
         try:
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 raise ContractError("binding: not a regular file")
-            raw = os.read(fd, MAX_BYTES + 1)
+            raw = b""
+            while len(raw) <= MAX_BYTES:
+                try:
+                    chunk = os.read(fd, 65536)
+                except BlockingIOError:
+                    break
+                if not chunk:
+                    break
+                raw += chunk
         finally:
             os.close(fd)
         if len(raw) > MAX_BYTES:

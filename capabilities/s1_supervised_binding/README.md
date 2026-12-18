@@ -4,19 +4,19 @@
 
 ## 输入
 
-- `fixtures/expected-20261119.json`：11 月 19 日业务输入的七个编号，即 Issue #6 与 PR #83–#88。只有编号和公开链接，不含快照内容。SHA256 `afbe353b80c32b5be2aa3f06b42fafb576d6d91dbb3cafaa45ac642619ac8660`。
-- `fixtures/excluded-20261108.json`：11 月 8 日仓库备用样例的七个链接。该样例的 2/0/4/1 只描述样例本身，不能绑定为 S1-05 业务输入。SHA256 `5b523ce7a0942824187f6c67d463cc7a27f98bf9ebab1a463191c9b5480ebd34`。
+- `fixtures/expected-20261119.json`：本检查器的候选期望集合，编号为 Issue #6 与 PR #83–#88。保留自 2026-12-17 协调方纠偏；未从 Issue #6 公开评论独立复算。只有编号和公开链接，不含快照内容。文件 SHA 以当前树为准，调用时须传入信任摘要。
+- `fixtures/excluded-20261108.json`：11 月 8 日仓库备用样例的七个链接。该样例的 2/0/4/1 只描述样例本身，不能绑定为 S1-05 业务输入。文件 SHA 以当前树为准。
 - 绑定文件 `s1-05-binding/v1`：由下次执行当场产生，不能事后补写。
 
 两份清单都必须带调用方信任的 SHA256 传入。摘要不符、两份清单有交集，都按契约错误退出。
 
 ```bash
+EXPECTED=capabilities/s1_supervised_binding/fixtures/expected-20261119.json
+EXCLUDED=capabilities/s1_supervised_binding/fixtures/excluded-20261108.json
 python3 capabilities/s1_supervised_binding/check.py \
   --binding BINDING.json --root ARTIFACT_ROOT \
-  --expected capabilities/s1_supervised_binding/fixtures/expected-20261119.json \
-  --expected-sha256 afbe353b80c32b5be2aa3f06b42fafb576d6d91dbb3cafaa45ac642619ac8660 \
-  --excluded capabilities/s1_supervised_binding/fixtures/excluded-20261108.json \
-  --excluded-sha256 5b523ce7a0942824187f6c67d463cc7a27f98bf9ebab1a463191c9b5480ebd34 \
+  --expected "$EXPECTED" --expected-sha256 "$(sha256sum "$EXPECTED" | awk '{print $1}')" \
+  --excluded "$EXCLUDED" --excluded-sha256 "$(sha256sum "$EXCLUDED" | awk '{print $1}')" \
   --not-before 新批次批准时间（ISO 8601，带时区）
 ```
 
@@ -31,8 +31,8 @@ python3 capabilities/s1_supervised_binding/check.py \
 整批还必须有：
 
 - 执行窗口起点不早于 `--not-before`；
-- 独立复算：复算人既不是生产者也不是监督人；退出码为整数 0；数量等于 7；复算时间在窗口内；输出文件 SHA256 对得上；
-- 交付文件写到全部七个编号；
+- 独立复算：复算人既不是生产者也不是监督人；退出码为整数 0；数量等于 7；复算时间在窗口内；输出文件 SHA256 对得上，并以整词写出全部七个编号；
+- 交付文件以整词写出全部七个编号（`issue-60` 不能代替 `issue-6`）；
 - `final_sha256` 等于按编号排序后，各项编号、来源、产物 SHA 与监督记录 SHA 的规范 JSON 摘要。
 
 文件路径只接受根目录内的相对路径。任一级是符号链接、含 `..`、是绝对路径或不是普通文件，都记为该项缺件。
