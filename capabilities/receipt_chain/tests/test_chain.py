@@ -1,4 +1,6 @@
 import copy
+import json
+from pathlib import Path
 import unittest
 
 from capabilities.receipt_chain.check import reconcile
@@ -24,6 +26,7 @@ class TestChain(unittest.TestCase):
         self.rows[-1]["sha256"] = self.rows[0]["sha256"]
         report = check(self.rows)
         self.assertEqual(report["state"], "CONFLICT")
+        self.assertEqual(report["independent_verification"], "NOT_TESTED")
         self.assertEqual(report["conflicts"], [(3, "reused_evidence")])
         self.assertEqual(report["missing"], ["outcome"])
 
@@ -48,22 +51,28 @@ class TestChain(unittest.TestCase):
         result = check(self.rows + [dict(first, sha256="b"*64), first])
         self.assertEqual(result["state"], "CONFLICT")
         self.assertEqual(result["first"]["dispatch"], first["sha256"])
+        self.assertEqual(result["independent_verification"], "NOT_TESTED")
         self.assertEqual(result["conflicts"], [(4, "digest")])
 
     def test_identity_checked_before_deduplication(self):
         for patch in (dict(task="other"), dict(head="f"*40)):
             result = check(self.rows + [dict(self.rows[1], **patch)])
+            self.assertEqual(result["state"], "CONFLICT")
+            self.assertEqual(result["independent_verification"], "NOT_TESTED")
             self.assertEqual(result["conflicts"], [(4, "identity")])
             self.assertFalse(result["duplicates"])
 
     def test_no_authorization_record(self):
         report = check(self.rows[1:] + self.rows)
         self.assertEqual(report["state"], "CONFLICT")
+        self.assertEqual(report["independent_verification"], "NOT_TESTED")
         self.assertEqual(report["conflicts"][0], (0, "order"))
 
     def test_processed_cannot_double_as_outcome(self):
         self.rows[-1]["sha256"] = self.rows[-2]["sha256"]
         report = check(self.rows)
+        self.assertEqual(report["state"], "CONFLICT")
+        self.assertEqual(report["independent_verification"], "NOT_TESTED")
         self.assertEqual(report["conflicts"], [(3, "reused_evidence")])
         self.assertEqual(report["missing"], ["outcome"])
 
@@ -76,3 +85,10 @@ class TestChain(unittest.TestCase):
             check(self.rows * 257)
         with self.assertRaises(ValueError):
             reconcile("", "a"*40, [])
+
+    def test_feature_map_matches_suite(self):
+        path = Path(__file__).resolve().parents[1] / "feature-map.json"
+        mapping = json.loads(path.read_text(encoding="utf-8"))
+        listed = [name for step in mapping["steps"] for name in step["tests"]]
+        discovered = unittest.defaultTestLoader.getTestCaseNames(TestChain)
+        self.assertCountEqual(listed, discovered)

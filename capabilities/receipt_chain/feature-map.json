@@ -46,6 +46,14 @@
       "tests": [
         "test_invalid"
       ]
+    },
+    {
+      "id": "map-coverage",
+      "command": "python3 -m unittest discover -s capabilities/receipt_chain/tests -v",
+      "expected": "地图中的每个用例名与实际发现的测试一一对应，无重复、遗漏或多余项。",
+      "tests": [
+        "test_feature_map_matches_suite"
+      ]
     }
   ],
   "independent_verification": {
