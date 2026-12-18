@@ -139,6 +139,8 @@ The three items below are public methods. This repository restates them in its o
 
 ## Capability modules
 
+[Receipt chain exercise](capabilities/receipt_chain/README.md) checks authorization records, dispatch, processing and outcomes for a single task and commit. Duplicate deliveries count once. Processing alone cannot establish an outcome. This exercise grants no authority or trust credit.
+
 The directories below are the paths that exist in the repository. [capabilities/README.md](capabilities/README.md) says these tools do not authenticate identity, do not grant permissions, and do not write an actual stage. [control/README.md](control/README.md) says real stages, policy-signing keys, the immutable ledger, and the reserved question bank are held by a separate controlled party. The control-plane index currently links only to `gate`. `loop_status` is a sibling directory, and CI job `loop-history-v2` runs its tests.
 
 | Directory | In one sentence |
