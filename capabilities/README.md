@@ -5,6 +5,7 @@ Each directory is one atomic capability with an explicit contract, its own tests
 
 | 能力 Capability | 作用 Purpose |
 |---|---|
+| [receipt_chain](receipt_chain/README.md) | 分阶段核对重复、冲突与缺测 · reconcile duplicates, conflicts and missing evidence per attempt |
 | [evidence_package](evidence_package/README.md) | 只读核对证据包字节与 SHA256 · read-only byte/SHA-256 verification of an evidence package |
 | [handoff_recipient](handoff_recipient/README.md) | 开工前收件人检查 · pre-start recipient check (misaddressed → exit 4) |
 | [handoff_conventions](handoff_conventions/README.md) | 未定义约定须回问 · undefined conventions must be clarified (exit 3) |

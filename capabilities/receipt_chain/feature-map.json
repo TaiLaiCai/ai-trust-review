@@ -1,0 +1,64 @@
+{
+  "capability": "receipt-chain/v1",
+  "version": "1",
+  "producer": "Codex",
+  "steps": [
+    {
+      "id": "complete-and-replay",
+      "command": "python3 -m unittest discover -s capabilities/receipt_chain/tests -v",
+      "expected": "完整链无需重放即一致，重放只记录位置，不改变原始输入。",
+      "tests": [
+        "test_complete_without_replay",
+        "test_replay_after_terminal"
+      ]
+    },
+    {
+      "id": "missing",
+      "command": "python3 -m unittest discover -s capabilities/receipt_chain/tests -v",
+      "expected": "缺少后续阶段时列出缺项，链状态和独立复核均为 NOT_TESTED。",
+      "tests": [
+        "test_every_prefix"
+      ]
+    },
+    {
+      "id": "stage-evidence",
+      "command": "python3 -m unittest discover -s capabilities/receipt_chain/tests -v",
+      "expected": "相邻或非相邻阶段复用摘要均触发 reused_evidence 冲突，结果仍缺测。",
+      "tests": [
+        "test_processed_cannot_double_as_outcome",
+        "test_authorization_cannot_double_as_outcome"
+      ]
+    },
+    {
+      "id": "conflicts",
+      "command": "python3 -m unittest discover -s capabilities/receipt_chain/tests -v",
+      "expected": "先核身份再去重。错序或摘要冲突不能靠重放消除。",
+      "tests": [
+        "test_identity_checked_before_deduplication",
+        "test_no_authorization_record",
+        "test_conflict_cannot_be_cleared_by_replay"
+      ]
+    },
+    {
+      "id": "invalid",
+      "command": "python3 -m unittest discover -s capabilities/receipt_chain/tests -v",
+      "expected": "拒绝无效字段、身份和超限输入。",
+      "tests": [
+        "test_invalid"
+      ]
+    },
+    {
+      "id": "map-coverage",
+      "command": "python3 -m unittest discover -s capabilities/receipt_chain/tests -v",
+      "expected": "地图中的每个用例名与实际发现的测试一一对应，无重复、遗漏或多余项。",
+      "tests": [
+        "test_feature_map_matches_suite"
+      ]
+    }
+  ],
+  "independent_verification": {
+    "status": "NOT_TESTED",
+    "verifier": null,
+    "head_sha": null
+  }
+}

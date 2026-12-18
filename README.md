@@ -139,6 +139,8 @@ Cursor Automation「信任审查 PR 预审」的约定写在 [docs/pr-prereview.
 
 ## 能力模块
 
+[回执链练习](capabilities/receipt_chain/README.md)把重复派发、旧版本回执和缺测拆成可复跑的反例。按同一任务、同一提交依次核对授权记录、派发、处理和结果。收到两次只计一次，处理完成仍需单独的结果证据。
+
 下列目录以仓库里的实际路径为准。[capabilities/README.md](capabilities/README.md) 写明：这些工具不认证身份、不授予权限、不写实际等级。[control/README.md](control/README.md) 写明：真实等级、策略签名密钥、不可变账本和保留题库由独立受控主体管理。控制面索引页目前只链到 `gate`；`loop_status` 是同级目录，由 CI 作业 `loop-history-v2` 跑测试。
 
 | 目录 | 一句话 |
