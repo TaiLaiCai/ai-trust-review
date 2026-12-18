@@ -13,10 +13,25 @@ class TestChain(unittest.TestCase):
         self.rows = [dict(task="case-1", head="a"*40, stage=s, sha256=str(i)*64)
                      for i, s in enumerate(("authorization", "dispatch", "processed", "outcome"))]
 
+    def test_complete_without_replay(self):
+        report = check(self.rows)
+        self.assertEqual(report["state"], "CONSISTENT")
+        self.assertEqual(report["duplicates"], [])
+        self.assertEqual(report["missing"], [])
+        self.assertEqual(report["independent_verification"], "NOT_TESTED")
+
+    def test_authorization_cannot_double_as_outcome(self):
+        self.rows[-1]["sha256"] = self.rows[0]["sha256"]
+        report = check(self.rows)
+        self.assertEqual(report["state"], "CONFLICT")
+        self.assertEqual(report["conflicts"], [(3, "reused_evidence")])
+        self.assertEqual(report["missing"], ["outcome"])
+
     def test_every_prefix(self):
         for i in range(4):
             result = check(self.rows[:i])
             self.assertEqual(result["state"], "NOT_TESTED")
+            self.assertEqual(result["independent_verification"], "NOT_TESTED")
             self.assertEqual(result["missing"], [r["stage"] for r in self.rows[i:]])
 
     def test_replay_after_terminal(self):

@@ -11,7 +11,13 @@ python3 capabilities/receipt_chain/check.py
 python3 -m unittest discover -s capabilities/receipt_chain/tests -v
 ```
 
-第一条命令按顺序演示只有派发记录、终态后重复投递、同阶段出现不同摘要。它只打印模拟报告。第二条命令执行公开测试，非零退出表示需要排查。
+第一条命令只打印三份模拟报告。
+
+1. 只有授权记录和派发记录，缺少处理和结果记录，状态为 `NOT_TESTED`。
+2. 完整链结束后再次收到相同的派发记录，状态仍为 `CONSISTENT`，重复位置为 `[4]`。
+3. 完整链结束后收到摘要不同的派发记录，状态为 `CONFLICT`，保留原始派发摘要。
+
+第二条命令执行公开测试，非零退出表示需要排查。[能力地图](feature-map.json)列出预期行为与对应测试。三份报告的独立复核状态均为 `NOT_TESTED`。
 
 ## 从卡点到审查动作
 
