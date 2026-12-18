@@ -1,0 +1,12 @@
+{
+  "note": "Candidate expected set for this checker: Issue #6 and PR #83–#88. Retained from the 2026-12-17 coordinator correction in the S1 handoff session. Not independently reproduced from Issue #6 public comments. Identifiers only; no snapshot contents.",
+  "items": [
+    {"id": "issue-6", "source": "https://github.com/TaiLaiCai/ai-trust-review/issues/6"},
+    {"id": "pr-83", "source": "https://github.com/TaiLaiCai/ai-trust-review/pull/83"},
+    {"id": "pr-84", "source": "https://github.com/TaiLaiCai/ai-trust-review/pull/84"},
+    {"id": "pr-85", "source": "https://github.com/TaiLaiCai/ai-trust-review/pull/85"},
+    {"id": "pr-86", "source": "https://github.com/TaiLaiCai/ai-trust-review/pull/86"},
+    {"id": "pr-87", "source": "https://github.com/TaiLaiCai/ai-trust-review/pull/87"},
+    {"id": "pr-88", "source": "https://github.com/TaiLaiCai/ai-trust-review/pull/88"}
+  ]
+}
