@@ -64,7 +64,10 @@ class BindingCase(unittest.TestCase):
                 "artifact": art,
             })
         delivery = self.put("delivery/summary.md", ("\n".join(self.ids) + "\n").encode())
-        out = self.put("recount/output.json", b'{"items": 7}\n')
+        out = self.put(
+            "recount/output.json",
+            json.dumps({"item_count": 7, "ids": self.ids}, ensure_ascii=False).encode() + b"\n",
+        )
         return {
             "schema_version": check.SCHEMA,
             "producer": "synthetic-producer",
@@ -255,6 +258,50 @@ class TestIncomplete(BindingCase):
         b["delivery"] = self.put("delivery/summary.md", b"issue-6\npr-83\n")
         self.assert_top_problem(b, "delivery_missing_items")
 
+    def test_delivery_substring_ids_do_not_count(self):
+        b = copy.deepcopy(self.binding)
+        fake = "\n".join(["issue-60", "pr-830", "pr-840", "pr-850", "pr-860", "pr-870", "pr-880"]) + "\n"
+        b["delivery"] = self.put("delivery/summary.md", fake.encode())
+        code, out = self.run_cli(b)
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out["binding"], "INCOMPLETE")
+        self.assertTrue(any(p.startswith("delivery_missing_items:") for p in out["problems"]), out["problems"])
+
+    def test_supervision_record_substring_id_unrelated(self):
+        b = copy.deepcopy(self.binding)
+        ref = self.put("supervision/other.log", b"step S1 checked pr-830 and issue-60\n")
+        b["items"][4]["supervision"]["record_path"] = ref["path"]
+        b["items"][4]["supervision"]["record_sha256"] = ref["sha256"]
+        self.refinal(b)
+        self.assert_item_problem(b, "pr-86", "supervision_record_unrelated")
+
+    def test_recount_output_without_ids(self):
+        b = copy.deepcopy(self.binding)
+        b["recount"]["output_path"] = self.put("recount/output.json", b'{"items": 0}\n')["path"]
+        b["recount"]["output_sha256"] = sha(b'{"items": 0}\n')
+        code, out = self.run_cli(b)
+        self.assertEqual(code, 1, out)
+        self.assertTrue(any(p.startswith("recount_output_missing_items:") for p in out["problems"]), out["problems"])
+
+    def test_artifact_string_is_absent_not_crash(self):
+        b = copy.deepcopy(self.binding)
+        b["items"][0]["artifact"] = "missing"
+        self.refinal(b)
+        code, out = self.run_cli(b)
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out["s1_05"], "NOT_TESTED")
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIn("artifact_absent", out["items"]["issue-6"])
+
+    def test_supervision_string_does_not_crash_recount(self):
+        b = copy.deepcopy(self.binding)
+        b["items"][1]["supervision"] = "missing"
+        self.refinal(b)
+        code, out = self.run_cli(b)
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out["s1_05"], "NOT_TESTED")
+        self.assertIn("supervision_absent", out["items"]["pr-83"])
+
     def test_final_sha_mismatch(self):
         b = copy.deepcopy(self.binding)
         b["final_sha256"] = "0" * 64
@@ -298,6 +345,22 @@ class TestContract(BindingCase):
                 "--not-before", "2026-12-20T09:00:00",
             ])
         self.assertEqual(code, 2)
+
+    def test_fifo_binding_is_contract_error(self):
+        fifo = Path(self.tmp.name) / "binding.fifo"
+        os.mkfifo(fifo)
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = check.main([
+                "--binding", str(fifo), "--root", str(self.root),
+                "--expected", str(EXPECTED), "--expected-sha256", file_sha(EXPECTED),
+                "--excluded", str(EXCLUDED), "--excluded-sha256", file_sha(EXCLUDED),
+                "--not-before", NOT_BEFORE,
+            ])
+        out = json.loads(buf.getvalue())
+        self.assertEqual(code, 2)
+        self.assertEqual(out["s1_05"], "NOT_TESTED")
+        self.assertIsNone(out["evidence_stage"])
 
 
 if __name__ == "__main__":

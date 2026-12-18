@@ -1,5 +1,5 @@
 {
-  "note": "S1-05 business input of 2026-11-19 as corrected by the coordinator on 2026-12-17. Identifiers only; no snapshot contents.",
+  "note": "Candidate expected set for this checker: Issue #6 and PR #83–#88. Retained from the 2026-12-17 coordinator correction in the S1 handoff session. Not independently reproduced from Issue #6 public comments. Identifiers only; no snapshot contents.",
   "items": [
     {"id": "issue-6", "source": "https://github.com/TaiLaiCai/ai-trust-review/issues/6"},
     {"id": "pr-83", "source": "https://github.com/TaiLaiCai/ai-trust-review/pull/83"},
