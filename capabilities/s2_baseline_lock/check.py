@@ -315,6 +315,21 @@ def strip_inline_code(text):
     return "".join(out)
 
 
+def strip_indented_code(text):
+    """Drop indented markdown code lines so sample phrases cannot stand in for current closure."""
+    out = []
+    for line in text.splitlines(keepends=True):
+        body = line[:-1] if line.endswith("\n") else line
+        if body.endswith("\r"):
+            body = body[:-1]
+        if body.startswith("    ") or body.startswith("\t"):
+            if line.endswith("\n"):
+                out.append("\n")
+            continue
+        out.append(line)
+    return "".join(out)
+
+
 def visible_checklist(text):
     """Drop markdown emphasis, HTML markup and combining marks so split phrases still match."""
     visible = "".join(
@@ -422,7 +437,9 @@ def checklist_blocks(text):
     visible = visible_checklist(text)
     closure_visible = visible_checklist(
         strip_inline_code(
-            strip_strikethrough(strip_fenced_blocks(normalize_checklist(text)))
+            strip_strikethrough(
+                strip_indented_code(strip_fenced_blocks(normalize_checklist(text)))
+            )
         )
     )
     raw_visible = collapse_cjk_separators(
