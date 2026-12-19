@@ -303,6 +303,7 @@ HEARSAY_MARKERS = (
     "知情人士称",
     "知情人士说",
     "有消息称",
+    "有消息说",
 )
 SUGGEST_MARKERS = (
     "建议写成",
