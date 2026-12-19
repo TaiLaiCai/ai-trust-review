@@ -96,6 +96,7 @@ SUGGEST_MARKERS = (
     "计划",
     "打算",
     "准备",
+    "拟写成",
 )
 UNLESS_MARKERS = (
     "除非",
