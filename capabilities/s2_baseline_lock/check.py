@@ -199,6 +199,7 @@ HEARSAY_MARKERS = (
     "有人获闻",
     "有人听闻",
     "有人风闻",
+    "有人耳闻",
 )
 SUGGEST_MARKERS = (
     "建议写成",
