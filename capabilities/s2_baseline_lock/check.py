@@ -183,6 +183,7 @@ HEARSAY_MARKERS = (
     "有人审阅",
     "有人校阅",
     "有人查阅",
+    "有人复阅",
 )
 SUGGEST_MARKERS = (
     "建议写成",
