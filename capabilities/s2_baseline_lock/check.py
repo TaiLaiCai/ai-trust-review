@@ -412,6 +412,7 @@ HEARSAY_MARKERS = (
     "来源谣闻",
     "来源风说",
     "来源巷议",
+    "来源口耳相传",
 )
 SUGGEST_MARKERS = (
     "建议写成",
