@@ -264,6 +264,23 @@ def unwrap_markdown_links(text):
     return MD_LINK_REF.sub(r"\1", text)
 
 
+def strip_fenced_blocks(text):
+    """Drop fenced markdown samples so they cannot stand in for current closure."""
+    out = []
+    i = 0
+    n = len(text)
+    while i < n:
+        if text.startswith("```", i):
+            close = text.find("```", i + 3)
+            if close < 0:
+                break
+            i = close + 3
+            continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
+
+
 def visible_checklist(text):
     """Drop markdown emphasis, HTML markup and combining marks so split phrases still match."""
     visible = "".join(
@@ -369,6 +386,7 @@ def checklist_blocks(text):
         problems.append("s1_closure_evidence_absent")
         return problems
     visible = visible_checklist(text)
+    closure_visible = visible_checklist(strip_fenced_blocks(normalize_checklist(text)))
     raw_visible = collapse_cjk_separators(
         collapse_cjk_whitespace(
             html.unescape(
@@ -388,7 +406,7 @@ def checklist_blocks(text):
         problems.append("s1_gates_still_open")
     if any(marker in hay for hay in haystacks for marker in _normalized_markers(LIMITED_MARKERS)):
         problems.append("s1_limited_pass_is_not_baseline")
-    if not has_positive_closure(visible):
+    if not has_positive_closure(closure_visible):
         problems.append("s1_closure_evidence_absent")
     return problems
 
