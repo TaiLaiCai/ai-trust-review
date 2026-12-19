@@ -90,6 +90,7 @@ CONDITIONAL_MARKERS = (
 HEARSAY_MARKERS = (
     "据称",
     "据说",
+    "据悉",
     "传闻",
 )
 SUGGEST_MARKERS = (
