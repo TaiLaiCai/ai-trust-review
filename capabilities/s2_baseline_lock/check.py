@@ -139,6 +139,29 @@ def normalize_checklist(text):
     )
 
 
+def _is_cjk(ch):
+    return "\u4e00" <= ch <= "\u9fff"
+
+
+def collapse_cjk_whitespace(text):
+    """Join CJK characters split by spaces, tabs or newlines so markers still match."""
+    out = []
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch.isspace() and out and _is_cjk(out[-1]):
+            j = i
+            while j < n and text[j].isspace():
+                j += 1
+            if j < n and _is_cjk(text[j]):
+                i = j
+                continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def visible_checklist(text):
     """Drop markdown emphasis, HTML markup and combining marks so split phrases still match."""
     visible = "".join(
@@ -146,7 +169,8 @@ def visible_checklist(text):
         if ch not in MARKDOWN_MARKS and unicodedata.category(ch) != "Mn"
     )
     visible = HTML_COMMENT.sub("", visible)
-    return HTML_TAG.sub("", visible)
+    visible = HTML_TAG.sub("", visible)
+    return collapse_cjk_whitespace(visible)
 
 
 def _negated_at(text, index):
