@@ -324,6 +324,7 @@ HEARSAY_MARKERS = (
     "据可靠消息",
     "可靠消息",
     "据坊间",
+    "坊间说",
 )
 SUGGEST_MARKERS = (
     "建议写成",
