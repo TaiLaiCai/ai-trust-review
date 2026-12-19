@@ -292,6 +292,7 @@ HEARSAY_MARKERS = (
     "有人私下断言",
     "有人私下强调",
     "旁人说",
+    "别人说",
 )
 SUGGEST_MARKERS = (
     "建议写成",
