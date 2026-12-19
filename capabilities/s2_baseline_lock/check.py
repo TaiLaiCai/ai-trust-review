@@ -299,6 +299,7 @@ HEARSAY_MARKERS = (
     "坊间传说",
     "马路消息",
     "马路新闻",
+    "据知情人士",
 )
 SUGGEST_MARKERS = (
     "建议写成",
