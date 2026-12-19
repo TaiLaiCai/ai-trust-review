@@ -203,6 +203,7 @@ HEARSAY_MARKERS = (
     "有人风传",
     "有人谣传",
     "有人传言",
+    "有人传说",
 )
 SUGGEST_MARKERS = (
     "建议写成",
