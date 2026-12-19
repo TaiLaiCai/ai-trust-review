@@ -320,6 +320,7 @@ HEARSAY_MARKERS = (
     "内部人士称",
     "内部人士说",
     "据内部人士",
+    "据可靠消息",
 )
 SUGGEST_MARKERS = (
     "建议写成",
