@@ -177,6 +177,23 @@ class TestBlocked(BaselineCase):
         self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
         self.assertIn("s1_gates_still_open", out["problems"])
 
+    def test_question_closure_phrase_blocks(self):
+        checklist = self.write("question.md", "S1 八项均已由主人书面闭合？\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out["baseline"], "BLOCKED")
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_ascii_question_closure_phrase_blocks(self):
+        checklist = self.write("question-ascii.md", "S1-01～08 已闭合?\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
     def test_negated_closure_phrase_blocks(self):
         checklist = self.write("negated.md", "并非「S1 八项均已由主人书面闭合」。\n")
         code, out = self.run_cli(closed_lock(), checklist)
@@ -272,6 +289,19 @@ class TestStructuralOnly(BaselineCase):
         self.assertIsNone(out["evidence_stage"])
         self.assertIsNone(out["effective_stage"])
         self.assertFalse(out["identity_authenticated"])
+
+    def test_declarative_closure_after_question_still_counts(self):
+        checklist = self.write(
+            "question-then-closed.md",
+            "S1 八项均已由主人书面闭合？\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
 
     def test_fullwidth_tilde_closure_phrase_still_counts(self):
         checklist = self.write("closed-range.md", "S1-01～08 已闭合。\n")

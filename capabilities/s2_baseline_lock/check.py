@@ -53,6 +53,8 @@ NEGATION_PREFIXES = (
     "不能当作",
 )
 QUOTE_CHARS = " \t「『\"'“‘（("
+QUESTION_MARKS = "?？"
+AFTER_CLOSURE_SKIP = " \t。．.！!」』\"'”’）)"
 
 
 class ContractError(Exception):
@@ -153,6 +155,11 @@ def _normalized_markers(markers):
     return tuple(normalize_checklist(marker) for marker in markers)
 
 
+def _questioned_at(text, index, marker):
+    rest = text[index + len(marker):].lstrip(AFTER_CLOSURE_SKIP)
+    return bool(rest) and rest[0] in QUESTION_MARKS
+
+
 def has_positive_closure(text):
     for marker in _normalized_markers(CLOSURE_MARKERS):
         start = 0
@@ -160,7 +167,7 @@ def has_positive_closure(text):
             index = text.find(marker, start)
             if index < 0:
                 break
-            if not _negated_at(text, index):
+            if not _negated_at(text, index) and not _questioned_at(text, index, marker):
                 return True
             start = index + 1
     return False
