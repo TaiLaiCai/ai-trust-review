@@ -417,6 +417,7 @@ HEARSAY_MARKERS = (
     "来源私下说",
     "来源私下讲",
     "来源私下传",
+    "来源私下议论",
 )
 SUGGEST_MARKERS = (
     "建议写成",
