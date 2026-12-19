@@ -25,11 +25,20 @@ SHA_HEX = set("0123456789abcdef")
 GATES = tuple(f"S1-0{i}" for i in range(1, 9))
 CLOSED = "CLOSED"
 OPEN_MARKERS = (
-    "S1-01～08 仍未闭合",
-    "S1-01～08 仍全部「未闭合」",
+    "未闭合",
+    "尚未闭合",
     "仍未闭合",
+    "仍开放",
+    "NOT_TESTED",
+    "BLOCKED",
 )
 LIMITED_MARKERS = ("S1 限域通过", "限域通过")
+# Positive closure evidence required before a checklist can leave BLOCKED.
+# Absence of open phrases is not enough.
+CLOSURE_MARKERS = (
+    "S1 八项均已由主人书面闭合",
+    "S1-01～08 已闭合",
+)
 
 
 class ContractError(Exception):
@@ -103,14 +112,16 @@ def read_trusted(path, expected_sha, label):
 
 def checklist_blocks(text):
     problems = []
+    if not isinstance(text, str) or text.strip() == "":
+        problems.append("s1_checklist_empty")
+        problems.append("s1_closure_evidence_absent")
+        return problems
     if any(marker in text for marker in OPEN_MARKERS):
         problems.append("s1_gates_still_open")
-    if any(marker in text for marker in LIMITED_MARKERS) and "S1-01～08" in text:
+    if any(marker in text for marker in LIMITED_MARKERS):
         problems.append("s1_limited_pass_is_not_baseline")
-    if "evidence_stage" in text and ("写成 1" in text or "写成 2" in text or "evidence_stage=1" in text or "evidence_stage=2" in text):
-        # The current checklist forbids writing stage 1 or 2; presence of the
-        # prohibition is not itself a pass. No extra finding.
-        pass
+    if not any(marker in text for marker in CLOSURE_MARKERS):
+        problems.append("s1_closure_evidence_absent")
     return problems
 
 

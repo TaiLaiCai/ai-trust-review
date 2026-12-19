@@ -127,7 +127,38 @@ class TestBlocked(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assertEqual(code, 1, out)
         self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertIn("s1_gates_still_open", out["problems"])
         self.assertFalse(out["s2_unlocked"])
+
+    def test_limited_pass_alone_blocks(self):
+        checklist = self.write("limited-only.md", "状态：S1 限域通过。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out["baseline"], "BLOCKED")
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertNotIn("s1_gates_still_open", out["problems"])
+
+    def test_empty_checklist_blocks(self):
+        checklist = self.write("empty.md", "\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_checklist_empty", out["problems"])
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+
+    def test_not_yet_closed_wording_blocks(self):
+        checklist = self.write("not-yet.md", "S1-01～08 尚未闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_gates_still_open", out["problems"])
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+
+    def test_open_wording_without_closure_phrase_blocks(self):
+        checklist = self.write("open.md", "状态：S1 限域通过。八项仍开放。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertIn("s1_gates_still_open", out["problems"])
 
 
 class TestStructuralOnly(BaselineCase):
@@ -158,7 +189,18 @@ class TestContract(BaselineCase):
 
     def test_duplicate_json_key(self):
         checklist = self.write("closed.md", "S1 八项均已由主人书面闭合。\n")
-        lock_path = self.write("lock.json", '{"schema_version":"s2-01-lock/v1","schema_version":"x"}')
+        # Both values are otherwise valid schema ids; only the duplicate-key
+        # check distinguishes this from a normal schema failure.
+        lock_path = self.write(
+            "lock.json",
+            '{"schema_version":"s2-01-lock/v1","schema_version":"s2-01-lock/v1",'
+            '"capability":"status-summary","capability_version":"apo-worker@0.2.1",'
+            '"standard_version":"TRUST-REVIEW-1.0","s1_report":{"capability":"status-summary",'
+            '"capability_version":"apo-worker@0.2.1","ruler":"synthetic-ruler","gates":{'
+            '"S1-01":"CLOSED","S1-02":"CLOSED","S1-03":"CLOSED","S1-04":"CLOSED",'
+            '"S1-05":"CLOSED","S1-06":"CLOSED","S1-07":"CLOSED","S1-08":"CLOSED"}},'
+            '"imported_from_capability":null,"evidence_stage":null}',
+        )
         buf = io.StringIO()
         with redirect_stdout(buf):
             code = check.main([
@@ -166,7 +208,10 @@ class TestContract(BaselineCase):
                 "--s1-checklist", str(checklist),
                 "--s1-checklist-sha256", sha(checklist.read_bytes()),
             ])
+        out = json.loads(buf.getvalue())
         self.assertEqual(code, 2)
+        self.assertIn("duplicate key", out["contract_error"])
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
 
     def test_fifo_checklist_is_contract_error(self):
         fifo = self.dir / "checklist.fifo"
@@ -181,6 +226,7 @@ class TestContract(BaselineCase):
             ])
         out = json.loads(buf.getvalue())
         self.assertEqual(code, 2)
+        self.assertIn("not a regular file", out["contract_error"])
         self.assertEqual(out["s2_01"], "NOT_TESTED")
         self.assertFalse(out["s2_unlocked"])
 
