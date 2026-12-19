@@ -69,6 +69,11 @@ CONDITIONAL_MARKERS = (
     "尚未确认",
     "是否",
 )
+HEARSAY_MARKERS = (
+    "据称",
+    "据说",
+    "传闻",
+)
 QUOTE_CHARS = " \t「『\"'“‘（("
 QUESTION_MARKS = "?？"
 AFTER_CLOSURE_SKIP = " \t。．.！!」』\"'”’）)"
@@ -256,6 +261,11 @@ def _conditional_at(text, index):
     return any(marker in prefix for marker in _normalized_markers(CONDITIONAL_MARKERS))
 
 
+def _hearsay_at(text, index):
+    prefix = _sentence_prefix(text, index)
+    return any(marker in prefix for marker in _normalized_markers(HEARSAY_MARKERS))
+
+
 def has_positive_closure(text):
     for marker in _normalized_markers(CLOSURE_MARKERS):
         start = 0
@@ -268,6 +278,7 @@ def has_positive_closure(text):
                 and not _questioned_at(text, index, marker)
                 and not _historical_at(text, index)
                 and not _conditional_at(text, index)
+                and not _hearsay_at(text, index)
             ):
                 return True
             start = index + 1
