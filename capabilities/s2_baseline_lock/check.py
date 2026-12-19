@@ -313,6 +313,7 @@ HEARSAY_MARKERS = (
     "网友说",
     "网友称",
     "据网友",
+    "据网络",
 )
 SUGGEST_MARKERS = (
     "建议写成",
