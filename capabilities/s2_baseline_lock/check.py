@@ -102,6 +102,7 @@ HEARSAY_MARKERS = (
 SUGGEST_MARKERS = (
     "建议写成",
     "建议",
+    "可以写成",
     "计划写成",
     "计划",
     "打算",
