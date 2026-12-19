@@ -180,6 +180,7 @@ HEARSAY_MARKERS = (
     "有人阅批",
     "有人批阅",
     "有人核阅",
+    "有人审阅",
 )
 SUGGEST_MARKERS = (
     "建议写成",
