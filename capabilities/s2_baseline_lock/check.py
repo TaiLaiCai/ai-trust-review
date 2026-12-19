@@ -381,6 +381,7 @@ HEARSAY_MARKERS = (
     "来源用印",
     "来源批示",
     "来源圈阅",
+    "来源阅示",
 )
 SUGGEST_MARKERS = (
     "建议写成",
