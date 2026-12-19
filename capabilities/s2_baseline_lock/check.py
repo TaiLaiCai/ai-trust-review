@@ -208,6 +208,7 @@ HEARSAY_MARKERS = (
     "有人风说",
     "有人巷议",
     "有人口耳相传",
+    "有人道听途说",
 )
 SUGGEST_MARKERS = (
     "建议写成",
