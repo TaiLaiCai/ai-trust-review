@@ -78,6 +78,9 @@ SUGGEST_MARKERS = (
     "建议写成",
     "建议",
 )
+UNLESS_MARKERS = (
+    "除非",
+)
 QUOTE_CHARS = " \t「『\"'“‘（("
 QUESTION_MARKS = "?？"
 AFTER_CLOSURE_SKIP = " \t。．.！!」』\"'”’）)"
@@ -275,6 +278,11 @@ def _suggest_at(text, index):
     return any(marker in prefix for marker in _normalized_markers(SUGGEST_MARKERS))
 
 
+def _unless_at(text, index):
+    prefix = _sentence_prefix(text, index)
+    return any(marker in prefix for marker in _normalized_markers(UNLESS_MARKERS))
+
+
 def has_positive_closure(text):
     for marker in _normalized_markers(CLOSURE_MARKERS):
         start = 0
@@ -289,6 +297,7 @@ def has_positive_closure(text):
                 and not _conditional_at(text, index)
                 and not _hearsay_at(text, index)
                 and not _suggest_at(text, index)
+                and not _unless_at(text, index)
             ):
                 return True
             start = index + 1
