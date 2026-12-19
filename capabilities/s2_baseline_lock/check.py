@@ -123,12 +123,20 @@ def read_trusted(path, expected_sha, label):
     return data
 
 
+MARKDOWN_MARKS = set("*_`")
+
+
 def normalize_checklist(text):
     """Match the text a reader sees: NFKC, then drop invisible Cf characters."""
     return "".join(
         ch for ch in unicodedata.normalize("NFKC", text)
         if unicodedata.category(ch) != "Cf"
     )
+
+
+def visible_checklist(text):
+    """Drop markdown emphasis so split phrases still match."""
+    return "".join(ch for ch in normalize_checklist(text) if ch not in MARKDOWN_MARKS)
 
 
 def _negated_at(text, index):
@@ -159,7 +167,7 @@ def checklist_blocks(text):
         problems.append("s1_checklist_empty")
         problems.append("s1_closure_evidence_absent")
         return problems
-    visible = normalize_checklist(text)
+    visible = visible_checklist(text)
     if visible.strip() == "":
         problems.append("s1_checklist_empty")
         problems.append("s1_closure_evidence_absent")

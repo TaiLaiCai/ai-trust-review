@@ -206,6 +206,29 @@ class TestBlocked(BaselineCase):
         self.assertEqual(code, 1, out)
         self.assertIn("s1_gates_still_open", out["problems"])
 
+    def test_markdown_split_limited_pass_blocks(self):
+        checklist = self.write(
+            "md-limited.md",
+            "限**域**通过。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_markdown_split_open_marker_blocks(self):
+        checklist = self.write(
+            "md-open.md",
+            "S1-01～08 仍**未**闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_gates_still_open", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
     def test_withdrawn_historical_closure_blocks(self):
         checklist = self.write("withdrawn.md", "旧记录写过 S1-01～08 已闭合，现已撤回。\n")
         code, out = self.run_cli(closed_lock(), checklist)
