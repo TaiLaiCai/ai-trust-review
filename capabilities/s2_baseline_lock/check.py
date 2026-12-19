@@ -281,6 +281,23 @@ def strip_fenced_blocks(text):
     return "".join(out)
 
 
+def strip_strikethrough(text):
+    """Drop markdown strikethrough so deleted phrases cannot stand in for current closure."""
+    out = []
+    i = 0
+    n = len(text)
+    while i < n:
+        if text.startswith("~~", i):
+            close = text.find("~~", i + 2)
+            if close < 0:
+                break
+            i = close + 2
+            continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
+
+
 def visible_checklist(text):
     """Drop markdown emphasis, HTML markup and combining marks so split phrases still match."""
     visible = "".join(
@@ -386,7 +403,9 @@ def checklist_blocks(text):
         problems.append("s1_closure_evidence_absent")
         return problems
     visible = visible_checklist(text)
-    closure_visible = visible_checklist(strip_fenced_blocks(normalize_checklist(text)))
+    closure_visible = visible_checklist(
+        strip_strikethrough(strip_fenced_blocks(normalize_checklist(text)))
+    )
     raw_visible = collapse_cjk_separators(
         collapse_cjk_whitespace(
             html.unescape(
