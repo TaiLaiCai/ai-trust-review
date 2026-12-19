@@ -193,6 +193,7 @@ HEARSAY_MARKERS = (
     "有人知晓",
     "有人得知",
     "有人获悉",
+    "有人获知",
 )
 SUGGEST_MARKERS = (
     "建议写成",
