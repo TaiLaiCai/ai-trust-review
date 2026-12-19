@@ -156,6 +156,7 @@ HEARSAY_MARKERS = (
     "有人核实",
     "有人批复",
     "有人批准",
+    "有人同意",
 )
 SUGGEST_MARKERS = (
     "建议写成",
