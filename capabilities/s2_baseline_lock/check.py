@@ -131,6 +131,7 @@ HEARSAY_MARKERS = (
     "自称",
     "声称",
     "宣称",
+    "号称",
 )
 SUGGEST_MARKERS = (
     "建议写成",
