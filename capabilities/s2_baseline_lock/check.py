@@ -337,6 +337,7 @@ HEARSAY_MARKERS = (
     "匿名消息",
     "据匿名人士",
     "匿名人士称",
+    "匿名人士说",
 )
 SUGGEST_MARKERS = (
     "建议写成",
