@@ -134,6 +134,7 @@ HEARSAY_MARKERS = (
     "号称",
     "所谓",
     "据传",
+    "据了解",
 )
 SUGGEST_MARKERS = (
     "建议写成",
