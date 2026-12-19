@@ -119,6 +119,7 @@ UNLESS_MARKERS = (
 )
 EXAMPLE_MARKERS = (
     "例如",
+    "比如",
 )
 QUOTE_CHARS = " \t「『\"'“‘（("
 QUESTION_MARKS = "?？"
