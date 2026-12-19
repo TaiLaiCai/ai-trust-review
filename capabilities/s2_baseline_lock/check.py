@@ -370,6 +370,7 @@ HEARSAY_MARKERS = (
     "来源核准",
     "来源核定",
     "来源审查",
+    "来源审定",
 )
 SUGGEST_MARKERS = (
     "建议写成",
