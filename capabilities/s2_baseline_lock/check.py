@@ -276,6 +276,12 @@ def _conditional_at(text, index):
     prefix = _sentence_prefix(text, index).lstrip()
     if prefix.startswith("若") and not prefix.startswith("若干"):
         return True
+    if (
+        prefix.startswith("当")
+        and not prefix.startswith("当前")
+        and not prefix.startswith("当然")
+    ):
+        return True
     return any(marker in prefix for marker in _normalized_markers(CONDITIONAL_MARKERS))
 
 
