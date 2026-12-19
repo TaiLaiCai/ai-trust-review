@@ -98,6 +98,7 @@ HEARSAY_MARKERS = (
     "据悉",
     "听说",
     "传闻",
+    "据闻",
 )
 SUGGEST_MARKERS = (
     "建议写成",
