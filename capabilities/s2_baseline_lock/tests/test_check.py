@@ -219,6 +219,29 @@ class TestBlocked(BaselineCase):
         self.assertIsNone(out["evidence_stage"])
         self.assertIsNone(out["effective_stage"])
 
+    def test_html_split_limited_pass_blocks(self):
+        checklist = self.write(
+            "html-limited.md",
+            "限<span>域</span>通过。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_html_comment_split_open_marker_blocks(self):
+        checklist = self.write(
+            "html-open.md",
+            "S1-01～08 仍<!--x-->未闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_gates_still_open", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
     def test_markdown_split_open_marker_blocks(self):
         checklist = self.write(
             "md-open.md",

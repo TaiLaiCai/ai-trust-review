@@ -16,6 +16,7 @@ import errno
 import hashlib
 import json
 import os
+import re
 import stat
 import sys
 import unicodedata
@@ -124,6 +125,8 @@ def read_trusted(path, expected_sha, label):
 
 
 MARKDOWN_MARKS = set("*_`")
+HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+HTML_TAG = re.compile(r"</?[A-Za-z][A-Za-z0-9:-]*\b[^>]*>")
 
 
 def normalize_checklist(text):
@@ -135,8 +138,10 @@ def normalize_checklist(text):
 
 
 def visible_checklist(text):
-    """Drop markdown emphasis so split phrases still match."""
-    return "".join(ch for ch in normalize_checklist(text) if ch not in MARKDOWN_MARKS)
+    """Drop markdown emphasis and HTML markup so split phrases still match."""
+    visible = "".join(ch for ch in normalize_checklist(text) if ch not in MARKDOWN_MARKS)
+    visible = HTML_COMMENT.sub("", visible)
+    return HTML_TAG.sub("", visible)
 
 
 def _negated_at(text, index):
