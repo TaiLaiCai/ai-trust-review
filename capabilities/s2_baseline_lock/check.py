@@ -335,6 +335,10 @@ def _example_at(text, index):
     return any(marker in prefix for marker in _normalized_markers(EXAMPLE_MARKERS))
 
 
+def _blockquote_at(text, index):
+    return _sentence_prefix(text, index).lstrip().startswith(">")
+
+
 def has_positive_closure(text):
     for marker in _normalized_markers(CLOSURE_MARKERS):
         start = 0
@@ -351,6 +355,7 @@ def has_positive_closure(text):
                 and not _suggest_at(text, index)
                 and not _unless_at(text, index)
                 and not _example_at(text, index)
+                and not _blockquote_at(text, index)
             ):
                 return True
             start = index + 1
