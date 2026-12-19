@@ -181,6 +181,28 @@ def collapse_cjk_whitespace(text):
     return "".join(out)
 
 
+CJK_SPLIT_SEPS = set("、，,./／·・")
+
+
+def collapse_cjk_separators(text):
+    """Join CJK characters split by ideographic commas, slashes or middle dots."""
+    out = []
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch in CJK_SPLIT_SEPS and out and _is_cjk(out[-1]):
+            j = i
+            while j < n and text[j] in CJK_SPLIT_SEPS:
+                j += 1
+            if j < n and _is_cjk(text[j]):
+                i = j
+                continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def unwrap_markdown_links(text):
     """Keep markdown link or image text so split phrases still match."""
     text = MD_IMAGE_INLINE.sub(r"\1", text)
@@ -198,7 +220,7 @@ def visible_checklist(text):
     visible = HTML_TAG.sub("", visible)
     visible = unwrap_markdown_links(visible)
     visible = "".join(ch for ch in visible if ch not in MARKDOWN_MARKS)
-    return collapse_cjk_whitespace(visible)
+    return collapse_cjk_separators(collapse_cjk_whitespace(visible))
 
 
 def _negated_at(text, index):
@@ -257,10 +279,12 @@ def checklist_blocks(text):
         problems.append("s1_closure_evidence_absent")
         return problems
     visible = visible_checklist(text)
-    raw_visible = collapse_cjk_whitespace(
-        "".join(
-            ch for ch in normalize_checklist(text)
-            if unicodedata.category(ch) != "Mn"
+    raw_visible = collapse_cjk_separators(
+        collapse_cjk_whitespace(
+            "".join(
+                ch for ch in normalize_checklist(text)
+                if unicodedata.category(ch) != "Mn"
+            )
         )
     )
     if visible.strip() == "":
