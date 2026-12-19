@@ -377,6 +377,7 @@ HEARSAY_MARKERS = (
     "来源签署",
     "来源盖章",
     "来源核签",
+    "来源签发",
 )
 SUGGEST_MARKERS = (
     "建议写成",
