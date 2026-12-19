@@ -60,6 +60,14 @@ HISTORICAL_MARKERS = (
     "写过",
     "引用",
 )
+CONDITIONAL_MARKERS = (
+    "如果",
+    "假如",
+    "倘若",
+    "待确认",
+    "尚未确认",
+    "是否",
+)
 QUOTE_CHARS = " \t「『\"'“‘（("
 QUESTION_MARKS = "?？"
 AFTER_CLOSURE_SKIP = " \t。．.！!」』\"'”’）)"
@@ -207,10 +215,21 @@ def _questioned_at(text, index, marker):
     return bool(rest) and rest[0] in QUESTION_MARKS
 
 
-def _historical_at(text, index):
+def _sentence_prefix(text, index):
     start = max(text.rfind("\n", 0, index), text.rfind("。", 0, index), text.rfind("．", 0, index))
-    prefix = text[start + 1:index]
+    return text[start + 1:index]
+
+
+def _historical_at(text, index):
+    prefix = _sentence_prefix(text, index)
     return any(marker in prefix for marker in _normalized_markers(HISTORICAL_MARKERS))
+
+
+def _conditional_at(text, index):
+    prefix = _sentence_prefix(text, index).lstrip()
+    if prefix.startswith("若") and not prefix.startswith("若干"):
+        return True
+    return any(marker in prefix for marker in _normalized_markers(CONDITIONAL_MARKERS))
 
 
 def has_positive_closure(text):
@@ -224,6 +243,7 @@ def has_positive_closure(text):
                 not _negated_at(text, index)
                 and not _questioned_at(text, index, marker)
                 and not _historical_at(text, index)
+                and not _conditional_at(text, index)
             ):
                 return True
             start = index + 1
