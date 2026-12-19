@@ -414,14 +414,13 @@ HTML_TAG = re.compile(r"</?[A-Za-z][A-Za-z0-9:-]*\b[^>]*>")
 def decode_html_markup(text):
     """Decode entities, then drop comments and tags, until the text is stable."""
     current = text
-    for _ in range(8):
+    while True:
         nxt = html.unescape(current)
         nxt = HTML_COMMENT.sub("", nxt)
         nxt = HTML_TAG.sub("", nxt)
         if nxt == current:
             return nxt
         current = nxt
-    return current
 MD_IMAGE_INLINE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
 MD_LINK_INLINE = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 MD_LINK_REF = re.compile(r"\[([^\]]*)\]\[[^\]]*\]")
