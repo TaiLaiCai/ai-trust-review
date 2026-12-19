@@ -304,6 +304,39 @@ class TestBlocked(BaselineCase):
         self.assertIsNone(out["evidence_stage"])
         self.assertIsNone(out["effective_stage"])
 
+    def test_html_entity_limited_pass_blocks(self):
+        checklist = self.write(
+            "html-entity-limited.md",
+            "限&#22495;通过。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_html_hex_entity_limited_pass_blocks(self):
+        checklist = self.write(
+            "html-hex-entity-limited.md",
+            "限&#x57DF;通过。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
+    def test_html_entity_open_marker_blocks(self):
+        checklist = self.write(
+            "html-entity-open.md",
+            "S1-01～08 仍未&#38381;合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_gates_still_open", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
     def test_html_comment_split_open_marker_blocks(self):
         checklist = self.write(
             "html-open.md",

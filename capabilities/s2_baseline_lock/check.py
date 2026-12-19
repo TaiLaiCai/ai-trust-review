@@ -14,6 +14,7 @@ incomplete, 2 contract error.
 import argparse
 import errno
 import hashlib
+import html
 import json
 import os
 import re
@@ -218,6 +219,7 @@ def visible_checklist(text):
     )
     visible = HTML_COMMENT.sub("", visible)
     visible = HTML_TAG.sub("", visible)
+    visible = html.unescape(visible)
     visible = unwrap_markdown_links(visible)
     visible = "".join(ch for ch in visible if ch not in MARKDOWN_MARKS)
     return collapse_cjk_separators(collapse_cjk_whitespace(visible))
@@ -281,9 +283,11 @@ def checklist_blocks(text):
     visible = visible_checklist(text)
     raw_visible = collapse_cjk_separators(
         collapse_cjk_whitespace(
-            "".join(
-                ch for ch in normalize_checklist(text)
-                if unicodedata.category(ch) != "Mn"
+            html.unescape(
+                "".join(
+                    ch for ch in normalize_checklist(text)
+                    if unicodedata.category(ch) != "Mn"
+                )
             )
         )
     )
