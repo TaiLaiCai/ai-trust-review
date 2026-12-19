@@ -342,6 +342,9 @@ def check(lock, checklist_text):
     claimed_baseline = lock.get("baseline")
     if claimed_baseline not in (None,):
         top.append("baseline_must_stay_unset")
+    claimed_identity = lock.get("identity_authenticated")
+    if claimed_identity not in (None, False):
+        top.append("identity_authenticated_must_stay_false")
 
     top.extend(checklist_blocks(checklist_text))
 

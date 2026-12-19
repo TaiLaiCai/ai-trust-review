@@ -160,6 +160,17 @@ class TestBlocked(BaselineCase):
         self.assertIsNone(out["evidence_stage"])
         self.assertIsNone(out["effective_stage"])
 
+    def test_lock_cannot_claim_identity_authenticated(self):
+        checklist = self.write("closed.md", "S1 八项均已由主人书面闭合。\n")
+        code, out = self.run_cli(closed_lock(identity_authenticated=True), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("identity_authenticated_must_stay_false", out["problems"])
+        self.assertFalse(out["identity_authenticated"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
     def test_limited_pass_checklist_blocks(self):
         checklist = self.write("limited.md", "状态：S1 限域通过。S1-01～08 仍未闭合。\n")
         code, out = self.run_cli(closed_lock(), checklist)
