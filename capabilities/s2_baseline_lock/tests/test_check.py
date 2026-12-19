@@ -1,0 +1,6559 @@
+import hashlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+CAP = HERE.parent
+ROOT = CAP.parents[1]
+sys.path.insert(0, str(CAP))
+
+import check  # noqa: E402
+
+REAL_CHECKLIST = ROOT / "watch" / "s1-ruling-checklist.md"
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def closed_lock(**overrides):
+    lock = {
+        "schema_version": check.SCHEMA,
+        "capability": "status-summary",
+        "capability_version": "apo-worker@0.2.1",
+        "standard_version": "TRUST-REVIEW-1.0",
+        "s1_report": {
+            "capability": "status-summary",
+            "capability_version": "apo-worker@0.2.1",
+            "ruler": "synthetic-ruler",
+            "gates": {gate: "CLOSED" for gate in check.GATES},
+        },
+        "imported_from_capability": None,
+        "evidence_stage": None,
+    }
+    lock.update(overrides)
+    return lock
+
+
+class BaselineCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, name, data):
+        path = self.dir / name
+        if isinstance(data, str):
+            data = data.encode("utf-8")
+        path.write_bytes(data)
+        return path
+
+    def run_cli(self, lock, checklist_path, checklist_sha=None):
+        lock_path = self.write("lock.json", json.dumps(lock, ensure_ascii=False))
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = check.main([
+                "--lock", str(lock_path),
+                "--s1-checklist", str(checklist_path),
+                "--s1-checklist-sha256", checklist_sha or sha(Path(checklist_path).read_bytes()),
+            ])
+        return code, json.loads(buf.getvalue())
+
+
+class TestBlocked(BaselineCase):
+    def test_real_checklist_blocks_even_if_lock_claims_closed(self):
+        code, out = self.run_cli(closed_lock(), REAL_CHECKLIST)
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out["baseline"], "BLOCKED")
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIn("s1_gates_still_open", out["problems"])
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+
+    def test_open_gate_blocks(self):
+        checklist = self.write("closed.md", "S1 八项均已由主人书面闭合。\n")
+        lock = closed_lock()
+        lock["s1_report"]["gates"]["S1-05"] = "NOT_TESTED"
+        code, out = self.run_cli(lock, checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("S1-05_not_closed", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+
+    def test_foreign_capability_cannot_migrate(self):
+        checklist = self.write("closed.md", "S1 八项均已由主人书面闭合。\n")
+        lock = closed_lock(imported_from_capability="other-capability")
+        code, out = self.run_cli(lock, checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("foreign_capability_imported", out["problems"])
+
+    def test_capability_or_version_mismatch(self):
+        checklist = self.write("closed.md", "S1 八项均已由主人书面闭合。\n")
+        lock = closed_lock()
+        lock["s1_report"]["capability"] = "other"
+        lock["s1_report"]["capability_version"] = "old"
+        code, out = self.run_cli(lock, checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_capability_mismatch", out["problems"])
+        self.assertIn("s1_version_mismatch", out["problems"])
+
+    def test_missing_ruler_or_unlocked_fields(self):
+        checklist = self.write("closed.md", "S1 八项均已由主人书面闭合。\n")
+        lock = closed_lock(capability="", capability_version="")
+        lock["s1_report"]["ruler"] = ""
+        code, out = self.run_cli(lock, checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("capability_unlocked", out["problems"])
+        self.assertIn("capability_version_unlocked", out["problems"])
+        self.assertIn("s1_ruler_absent", out["problems"])
+
+    def test_evidence_stage_cannot_be_written(self):
+        checklist = self.write("closed.md", "S1 八项均已由主人书面闭合。\n")
+        code, out = self.run_cli(closed_lock(evidence_stage=1), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("evidence_stage_must_stay_null", out["problems"])
+        self.assertIsNone(out["evidence_stage"])
+
+    def test_effective_stage_cannot_be_written(self):
+        checklist = self.write("closed.md", "S1 八项均已由主人书面闭合。\n")
+        code, out = self.run_cli(closed_lock(effective_stage=2), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("effective_stage_must_stay_null", out["problems"])
+        self.assertIsNone(out["effective_stage"])
+        self.assertFalse(out["s2_unlocked"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+
+    def test_lock_cannot_claim_s2_unlocked(self):
+        checklist = self.write("closed.md", "S1 八项均已由主人书面闭合。\n")
+        code, out = self.run_cli(closed_lock(s2_unlocked=True), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s2_unlocked_must_stay_false", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+
+    def test_lock_cannot_claim_s2_01_pass(self):
+        checklist = self.write("closed.md", "S1 八项均已由主人书面闭合。\n")
+        code, out = self.run_cli(closed_lock(s2_01="PASS"), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s2_01_must_stay_not_tested", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_lock_cannot_claim_baseline_locked(self):
+        checklist = self.write("closed.md", "S1 八项均已由主人书面闭合。\n")
+        code, out = self.run_cli(closed_lock(baseline="LOCKED"), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("baseline_must_stay_unset", out["problems"])
+        self.assertEqual(out["baseline"], "BLOCKED")
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_lock_cannot_claim_identity_authenticated(self):
+        checklist = self.write("closed.md", "S1 八项均已由主人书面闭合。\n")
+        code, out = self.run_cli(closed_lock(identity_authenticated=True), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("identity_authenticated_must_stay_false", out["problems"])
+        self.assertFalse(out["identity_authenticated"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_limited_pass_checklist_blocks(self):
+        checklist = self.write("limited.md", "状态：S1 限域通过。S1-01～08 仍未闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertIn("s1_gates_still_open", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
+    def test_limited_pass_alone_blocks(self):
+        checklist = self.write("limited-only.md", "状态：S1 限域通过。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out["baseline"], "BLOCKED")
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertNotIn("s1_gates_still_open", out["problems"])
+
+    def test_empty_checklist_blocks(self):
+        checklist = self.write("empty.md", "\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_checklist_empty", out["problems"])
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+
+    def test_not_yet_closed_wording_blocks(self):
+        checklist = self.write("not-yet.md", "S1-01～08 尚未闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_gates_still_open", out["problems"])
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+
+    def test_open_wording_without_closure_phrase_blocks(self):
+        checklist = self.write("open.md", "状态：S1 限域通过。八项仍开放。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertIn("s1_gates_still_open", out["problems"])
+
+    def test_question_closure_phrase_blocks(self):
+        checklist = self.write("question.md", "S1 八项均已由主人书面闭合？\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out["baseline"], "BLOCKED")
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_ascii_question_closure_phrase_blocks(self):
+        checklist = self.write("question-ascii.md", "S1-01～08 已闭合?\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
+    def test_negated_closure_phrase_blocks(self):
+        checklist = self.write("negated.md", "并非「S1 八项均已由主人书面闭合」。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out["baseline"], "BLOCKED")
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_zero_width_limited_pass_blocks(self):
+        checklist = self.write(
+            "zw-limited.md",
+            "状态：S1 限\u200b域通过。S1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+
+    def test_zero_width_open_marker_blocks(self):
+        checklist = self.write(
+            "zw-open.md",
+            "S1 八项均已由主人书面闭合。S1-01～08 仍未闭\u200b合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_gates_still_open", out["problems"])
+
+    def test_markdown_split_limited_pass_blocks(self):
+        checklist = self.write(
+            "md-limited.md",
+            "限**域**通过。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_combining_mark_limited_pass_blocks(self):
+        checklist = self.write(
+            "mn-limited.md",
+            "限\u0301域通过。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_combining_mark_open_marker_blocks(self):
+        checklist = self.write(
+            "mn-open.md",
+            "S1-01～08 仍未\u0301闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_gates_still_open", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
+    def test_html_split_limited_pass_blocks(self):
+        checklist = self.write(
+            "html-limited.md",
+            "限<span>域</span>通过。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_html_entity_limited_pass_blocks(self):
+        checklist = self.write(
+            "html-entity-limited.md",
+            "限&#22495;通过。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_html_hex_entity_limited_pass_blocks(self):
+        checklist = self.write(
+            "html-hex-entity-limited.md",
+            "限&#x57DF;通过。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
+    def test_html_entity_open_marker_blocks(self):
+        checklist = self.write(
+            "html-entity-open.md",
+            "S1-01～08 仍未&#38381;合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_gates_still_open", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
+    def test_html_comment_split_open_marker_blocks(self):
+        checklist = self.write(
+            "html-open.md",
+            "S1-01～08 仍<!--x-->未闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_gates_still_open", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
+    def test_whitespace_split_limited_pass_blocks(self):
+        checklist = self.write(
+            "ws-limited.md",
+            "限 域通过。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_nbsp_split_limited_pass_blocks(self):
+        checklist = self.write(
+            "nbsp-limited.md",
+            "限\u00a0域通过。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
+    def test_newline_split_limited_pass_blocks(self):
+        checklist = self.write(
+            "nl-limited.md",
+            "限\n域通过。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
+    def test_whitespace_split_open_marker_blocks(self):
+        checklist = self.write(
+            "ws-open.md",
+            "S1-01～08 仍未 闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_gates_still_open", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
+    def test_punctuation_split_limited_pass_blocks(self):
+        checklist = self.write(
+            "punct-limited.md",
+            "限、域通过。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_slash_split_limited_pass_blocks(self):
+        checklist = self.write(
+            "slash-limited.md",
+            "限/域通过。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
+    def test_punctuation_split_open_marker_blocks(self):
+        checklist = self.write(
+            "punct-open.md",
+            "S1-01～08 仍未、闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_gates_still_open", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
+    def test_markdown_link_split_limited_pass_blocks(self):
+        checklist = self.write(
+            "md-link-limited.md",
+            "[限](x)域通过。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_markdown_link_split_open_marker_blocks(self):
+        checklist = self.write(
+            "md-link-open.md",
+            "S1-01～08 仍[未](x)闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_gates_still_open", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
+    def test_markdown_image_split_limited_pass_blocks(self):
+        checklist = self.write(
+            "md-image-limited.md",
+            "![限](x)域通过。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
+    def test_markdown_ref_link_split_limited_pass_blocks(self):
+        checklist = self.write(
+            "md-ref-limited.md",
+            "[限][x]域通过。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
+    def test_markdown_split_open_marker_blocks(self):
+        checklist = self.write(
+            "md-open.md",
+            "S1-01～08 仍**未**闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_gates_still_open", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
+    def test_withdrawn_historical_closure_blocks(self):
+        checklist = self.write("withdrawn.md", "旧记录写过 S1-01～08 已闭合，现已撤回。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_gates_still_open", out["problems"])
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
+    def test_historical_citation_closure_blocks(self):
+        checklist = self.write("historical.md", "旧记录写过 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_for_example_closure_phrase_blocks(self):
+        checklist = self.write("for-example.md", "例如 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_for_instance_closure_phrase_blocks(self):
+        checklist = self.write("for-instance.md", "比如 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_such_as_closure_phrase_blocks(self):
+        checklist = self.write("such-as.md", "譬如 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_blockquote_closure_phrase_blocks(self):
+        checklist = self.write("blockquote.md", "> S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_fenced_closure_phrase_blocks(self):
+        checklist = self.write("fenced.md", "```\nS1-01～08 已闭合。\n```\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_strikethrough_closure_phrase_blocks(self):
+        checklist = self.write("strike.md", "~~S1-01～08 已闭合。~~\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_inline_code_closure_phrase_blocks(self):
+        checklist = self.write("inline.md", "`S1-01～08 已闭合。`\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_indented_code_closure_phrase_blocks(self):
+        checklist = self.write("indented.md", "    S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_tab_indented_code_closure_phrase_blocks(self):
+        checklist = self.write("tab-indented.md", "\tS1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_conditional_closure_phrase_blocks(self):
+        checklist = self.write("conditional.md", "如果 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_pending_confirm_closure_phrase_blocks(self):
+        checklist = self.write("pending.md", "待确认：S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
+    def test_as_long_as_closure_phrase_blocks(self):
+        checklist = self.write("as-long-as.md", "只要 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_as_long_as_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "as-long-as-then-closed.md",
+            "只要 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_once_closure_phrase_blocks(self):
+        checklist = self.write("once.md", "一旦 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_once_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "once-then-closed.md",
+            "一旦 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_only_if_closure_phrase_blocks(self):
+        checklist = self.write("only-if.md", "只有 S1-01～08 已闭合才解锁。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_only_if_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "only-if-then-closed.md",
+            "只有 S1-01～08 已闭合才解锁。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_assume_closure_phrase_blocks(self):
+        checklist = self.write("assume.md", "假设 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_assume_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "assume-then-closed.md",
+            "假设 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_even_if_closure_phrase_blocks(self):
+        checklist = self.write("even-if.md", "即使 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_even_if_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "even-if-then-closed.md",
+            "即使 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_even_though_closure_phrase_blocks(self):
+        checklist = self.write("even-though.md", "即便 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_even_though_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "even-though-then-closed.md",
+            "即便 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_regardless_closure_phrase_blocks(self):
+        checklist = self.write("regardless.md", "无论 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_regardless_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "regardless-then-closed.md",
+            "无论 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_no_matter_closure_phrase_blocks(self):
+        checklist = self.write("no-matter.md", "不管 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_no_matter_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "no-matter-then-closed.md",
+            "不管 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_wait_until_closure_phrase_blocks(self):
+        checklist = self.write("wait-until.md", "等到 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_wait_until_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "wait-until-then-closed.md",
+            "等到 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_maybe_closure_phrase_blocks(self):
+        checklist = self.write("maybe.md", "可能 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_maybe_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "maybe-then-closed.md",
+            "可能 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_perhaps_closure_phrase_blocks(self):
+        checklist = self.write("perhaps.md", "或许 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_perhaps_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "perhaps-then-closed.md",
+            "或许 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_maybe_also_closure_phrase_blocks(self):
+        checklist = self.write("maybe-also.md", "也许 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_maybe_also_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "maybe-also-then-closed.md",
+            "也许 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_hope_closure_phrase_blocks(self):
+        checklist = self.write("hope.md", "希望 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_hope_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "hope-then-closed.md",
+            "希望 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_when_closure_phrase_blocks(self):
+        checklist = self.write("when.md", "当 S1-01～08 已闭合时。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_when_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "when-then-closed.md",
+            "当 S1-01～08 已闭合时。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_currently_closed_phrase_still_counts(self):
+        checklist = self.write("currently-closed.md", "当前 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_expected_closure_phrase_blocks(self):
+        checklist = self.write("expected.md", "预计 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_expected_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "expected-then-closed.md",
+            "预计 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_estimate_closure_phrase_blocks(self):
+        checklist = self.write("estimate.md", "估计 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_estimate_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "estimate-then-closed.md",
+            "估计 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_will_closure_phrase_blocks(self):
+        checklist = self.write("will.md", "将会 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_will_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "will-then-closed.md",
+            "将会 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_soon_closure_phrase_blocks(self):
+        checklist = self.write("soon.md", "即将 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_soon_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "soon-then-closed.md",
+            "即将 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_pending_closure_phrase_blocks(self):
+        checklist = self.write("pending.md", "待 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_pending_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "pending-then-closed.md",
+            "待 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_conditional_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "conditional-then-closed.md",
+            "如果 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_hearsay_closure_phrase_blocks(self):
+        checklist = self.write("hearsay.md", "据称 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_hearsay_also_closure_phrase_blocks(self):
+        checklist = self.write("hearsay-also.md", "据悉 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_hearsay_also_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "hearsay-also-then-closed.md",
+            "据悉 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_self_claim_closure_phrase_blocks(self):
+        checklist = self.write("self-claim.md", "自称 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_self_claim_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "self-claim-then-closed.md",
+            "自称 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_claimed_closure_phrase_blocks(self):
+        checklist = self.write("claimed.md", "声称 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_claimed_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "claimed-then-closed.md",
+            "声称 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_proclaimed_closure_phrase_blocks(self):
+        checklist = self.write("proclaimed.md", "宣称 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_proclaimed_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "proclaimed-then-closed.md",
+            "宣称 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_so_called_claim_closure_phrase_blocks(self):
+        checklist = self.write("so-called-claim.md", "号称 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_so_called_claim_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "so-called-claim-then-closed.md",
+            "号称 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_so_called_closure_phrase_blocks(self):
+        checklist = self.write("so-called.md", "所谓 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_so_called_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "so-called-then-closed.md",
+            "所谓 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_rumored_closure_phrase_blocks(self):
+        checklist = self.write("rumored.md", "据传 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_rumored_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "rumored-then-closed.md",
+            "据传 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_understood_closure_phrase_blocks(self):
+        checklist = self.write("understood.md", "据了解 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_understood_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "understood-then-closed.md",
+            "据了解 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_reported_closure_phrase_blocks(self):
+        checklist = self.write("reported.md", "据报道 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_reported_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "reported-then-closed.md",
+            "据报道 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_said_closure_phrase_blocks(self):
+        checklist = self.write("someone-said.md", "有人说 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_said_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-said-then-closed.md",
+            "有人说 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_thinks_closure_phrase_blocks(self):
+        checklist = self.write("someone-thinks.md", "有人认为 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_thinks_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-thinks-then-closed.md",
+            "有人认为 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_feels_closure_phrase_blocks(self):
+        checklist = self.write("someone-feels.md", "有人觉得 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_feels_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-feels-then-closed.md",
+            "有人觉得 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_believes_closure_phrase_blocks(self):
+        checklist = self.write("someone-believes.md", "有人相信 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_believes_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-believes-then-closed.md",
+            "有人相信 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_assumed_closure_phrase_blocks(self):
+        checklist = self.write("someone-assumed.md", "有人以为 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_assumed_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-assumed-then-closed.md",
+            "有人以为 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_convinced_closure_phrase_blocks(self):
+        checklist = self.write("someone-convinced.md", "有人坚信 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_convinced_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-convinced-then-closed.md",
+            "有人坚信 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_certain_closure_phrase_blocks(self):
+        checklist = self.write("someone-certain.md", "有人确信 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_certain_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-certain-then-closed.md",
+            "有人确信 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_states_closure_phrase_blocks(self):
+        checklist = self.write("someone-states.md", "有人表示 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_states_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-states-then-closed.md",
+            "有人表示 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_points_out_closure_phrase_blocks(self):
+        checklist = self.write("someone-points-out.md", "有人指出 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_points_out_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-points-out-then-closed.md",
+            "有人指出 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_mentions_closure_phrase_blocks(self):
+        checklist = self.write("someone-mentions.md", "有人提到 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_mentions_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-mentions-then-closed.md",
+            "有人提到 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_announces_closure_phrase_blocks(self):
+        checklist = self.write("someone-announces.md", "有人宣布 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_announces_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-announces-then-closed.md",
+            "有人宣布 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_reveals_closure_phrase_blocks(self):
+        checklist = self.write("someone-reveals.md", "有人透露 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_reveals_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-reveals-then-closed.md",
+            "有人透露 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_informs_closure_phrase_blocks(self):
+        checklist = self.write("someone-informs.md", "有人告知 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_informs_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-informs-then-closed.md",
+            "有人告知 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_tells_closure_phrase_blocks(self):
+        checklist = self.write("someone-tells.md", "有人讲 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_tells_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-tells-then-closed.md",
+            "有人讲 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_asserts_closure_phrase_blocks(self):
+        checklist = self.write("someone-asserts.md", "有人断言 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_asserts_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-asserts-then-closed.md",
+            "有人断言 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_emphasizes_closure_phrase_blocks(self):
+        checklist = self.write("someone-emphasizes.md", "有人强调 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_emphasizes_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-emphasizes-then-closed.md",
+            "有人强调 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_admits_closure_phrase_blocks(self):
+        checklist = self.write("someone-admits.md", "有人承认 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_admits_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-admits-then-closed.md",
+            "有人承认 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_guarantees_closure_phrase_blocks(self):
+        checklist = self.write("someone-guarantees.md", "有人保证 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_guarantees_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-guarantees-then-closed.md",
+            "有人保证 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_confirms_closure_phrase_blocks(self):
+        checklist = self.write("someone-confirms.md", "有人确认 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_confirms_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-confirms-then-closed.md",
+            "有人确认 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_rules_closure_phrase_blocks(self):
+        checklist = self.write("someone-rules.md", "有人裁定 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_rules_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-rules-then-closed.md",
+            "有人裁定 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_reviews_closure_phrase_blocks(self):
+        checklist = self.write("someone-reviews.md", "有人审核 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_reviews_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-reviews-then-closed.md",
+            "有人审核 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_verifies_closure_phrase_blocks(self):
+        checklist = self.write("someone-verifies.md", "有人核实 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_verifies_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-verifies-then-closed.md",
+            "有人核实 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_approves_closure_phrase_blocks(self):
+        checklist = self.write("someone-approves.md", "有人批复 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_approves_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-approves-then-closed.md",
+            "有人批复 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_authorizes_closure_phrase_blocks(self):
+        checklist = self.write("someone-authorizes.md", "有人批准 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_authorizes_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-authorizes-then-closed.md",
+            "有人批准 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_agrees_closure_phrase_blocks(self):
+        checklist = self.write("someone-agrees.md", "有人同意 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_agrees_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-agrees-then-closed.md",
+            "有人同意 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_passes_closure_phrase_blocks(self):
+        checklist = self.write("someone-passes.md", "有人通过 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_passes_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-passes-then-closed.md",
+            "有人通过 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_deems_closure_phrase_blocks(self):
+        checklist = self.write("someone-deems.md", "有人认定 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_deems_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-deems-then-closed.md",
+            "有人认定 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_judges_closure_phrase_blocks(self):
+        checklist = self.write("someone-judges.md", "有人判定 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_judges_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-judges-then-closed.md",
+            "有人判定 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_decides_closure_phrase_blocks(self):
+        checklist = self.write("someone-decides.md", "有人决定 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_decides_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-decides-then-closed.md",
+            "有人决定 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_accepts_closure_phrase_blocks(self):
+        checklist = self.write("someone-accepts.md", "有人验收 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_accepts_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-accepts-then-closed.md",
+            "有人验收 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_sanctions_closure_phrase_blocks(self):
+        checklist = self.write("someone-sanctions.md", "有人核准 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_sanctions_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-sanctions-then-closed.md",
+            "有人核准 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_determines_closure_phrase_blocks(self):
+        checklist = self.write("someone-determines.md", "有人核定 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_determines_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-determines-then-closed.md",
+            "有人核定 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_inspects_closure_phrase_blocks(self):
+        checklist = self.write("someone-inspects.md", "有人审查 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_inspects_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-inspects-then-closed.md",
+            "有人审查 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_adjudicates_closure_phrase_blocks(self):
+        checklist = self.write("someone-adjudicates.md", "有人审定 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_adjudicates_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-adjudicates-then-closed.md",
+            "有人审定 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_endorses_closure_phrase_blocks(self):
+        checklist = self.write("someone-endorses.md", "有人审批 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_endorses_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-endorses-then-closed.md",
+            "有人审批 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_acknowledges_closure_phrase_blocks(self):
+        checklist = self.write("someone-acknowledges.md", "有人签收 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_acknowledges_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-acknowledges-then-closed.md",
+            "有人签收 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_signs_closure_phrase_blocks(self):
+        checklist = self.write("someone-signs.md", "有人签字 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_signs_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-signs-then-closed.md",
+            "有人签字 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_executes_closure_phrase_blocks(self):
+        checklist = self.write("someone-executes.md", "有人签署 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_executes_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-executes-then-closed.md",
+            "有人签署 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_stamps_closure_phrase_blocks(self):
+        checklist = self.write("someone-stamps.md", "有人盖章 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_stamps_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-stamps-then-closed.md",
+            "有人盖章 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_countersigns_closure_phrase_blocks(self):
+        checklist = self.write("someone-countersigns.md", "有人核签 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_countersigns_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-countersigns-then-closed.md",
+            "有人核签 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_issues_closure_phrase_blocks(self):
+        checklist = self.write("someone-issues.md", "有人签发 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_issues_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-issues-then-closed.md",
+            "有人签发 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_seals_closure_phrase_blocks(self):
+        checklist = self.write("someone-seals.md", "有人用印 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_seals_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-seals-then-closed.md",
+            "有人用印 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_directs_closure_phrase_blocks(self):
+        checklist = self.write("someone-directs.md", "有人批示 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_directs_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-directs-then-closed.md",
+            "有人批示 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_initials_closure_phrase_blocks(self):
+        checklist = self.write("someone-initials.md", "有人圈阅 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_initials_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-initials-then-closed.md",
+            "有人圈阅 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_notes_closure_phrase_blocks(self):
+        checklist = self.write("someone-notes.md", "有人阅示 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_notes_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-notes-then-closed.md",
+            "有人阅示 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_annotates_closure_phrase_blocks(self):
+        checklist = self.write("someone-annotates.md", "有人阅批 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_annotates_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-annotates-then-closed.md",
+            "有人阅批 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_peruses_closure_phrase_blocks(self):
+        checklist = self.write("someone-peruses.md", "有人批阅 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_peruses_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-peruses-then-closed.md",
+            "有人批阅 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_proofreads_closure_phrase_blocks(self):
+        checklist = self.write("someone-proofreads.md", "有人核阅 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_proofreads_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-proofreads-then-closed.md",
+            "有人核阅 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_examines_closure_phrase_blocks(self):
+        checklist = self.write("someone-examines.md", "有人审阅 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_examines_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-examines-then-closed.md",
+            "有人审阅 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_collates_closure_phrase_blocks(self):
+        checklist = self.write("someone-collates.md", "有人校阅 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_collates_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-collates-then-closed.md",
+            "有人校阅 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_consults_closure_phrase_blocks(self):
+        checklist = self.write("someone-consults.md", "有人查阅 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_consults_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-consults-then-closed.md",
+            "有人查阅 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_rereads_closure_phrase_blocks(self):
+        checklist = self.write("someone-rereads.md", "有人复阅 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_rereads_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-rereads-then-closed.md",
+            "有人复阅 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_after_read_closure_phrase_blocks(self):
+        checklist = self.write("someone-after-read.md", "有人阅后 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_after_read_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-after-read-then-closed.md",
+            "有人阅后 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_finished_read_closure_phrase_blocks(self):
+        checklist = self.write("someone-finished-read.md", "有人阅毕 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_finished_read_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-finished-read-then-closed.md",
+            "有人阅毕 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_noted_closure_phrase_blocks(self):
+        checklist = self.write("someone-noted.md", "有人阅悉 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_noted_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-noted-then-closed.md",
+            "有人阅悉 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_learns_closure_phrase_blocks(self):
+        checklist = self.write("someone-learns.md", "有人阅知 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_learns_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-learns-then-closed.md",
+            "有人阅知 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_aware_closure_phrase_blocks(self):
+        checklist = self.write("someone-aware.md", "有人知悉 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_aware_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-aware-then-closed.md",
+            "有人知悉 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_notify_closure_phrase_blocks(self):
+        checklist = self.write("someone-notify.md", "有人知照 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_notify_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-notify-then-closed.md",
+            "有人知照 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_knows_closure_phrase_blocks(self):
+        checklist = self.write("someone-knows.md", "有人知晓 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_knows_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-knows-then-closed.md",
+            "有人知晓 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_learned_closure_phrase_blocks(self):
+        checklist = self.write("someone-learned.md", "有人得知 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_learned_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-learned-then-closed.md",
+            "有人得知 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_apprised_closure_phrase_blocks(self):
+        checklist = self.write("someone-apprised.md", "有人获悉 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_apprised_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-apprised-then-closed.md",
+            "有人获悉 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_got_know_closure_phrase_blocks(self):
+        checklist = self.write("someone-got-know.md", "有人获知 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_got_know_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-got-know-then-closed.md",
+            "有人获知 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_got_aware_closure_phrase_blocks(self):
+        checklist = self.write("someone-got-aware.md", "有人得悉 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_got_aware_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-got-aware-then-closed.md",
+            "有人得悉 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_heard_know_closure_phrase_blocks(self):
+        checklist = self.write("someone-heard-know.md", "有人闻知 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_heard_know_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-heard-know-then-closed.md",
+            "有人闻知 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_got_heard_closure_phrase_blocks(self):
+        checklist = self.write("someone-got-heard.md", "有人获闻 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_got_heard_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-got-heard-then-closed.md",
+            "有人获闻 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_overheard_closure_phrase_blocks(self):
+        checklist = self.write("someone-overheard.md", "有人听闻 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_overheard_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-overheard-then-closed.md",
+            "有人听闻 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_rumored_closure_phrase_blocks(self):
+        checklist = self.write("someone-rumored.md", "有人风闻 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_rumored_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-rumored-then-closed.md",
+            "有人风闻 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_ear_heard_closure_phrase_blocks(self):
+        checklist = self.write("someone-ear-heard.md", "有人耳闻 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_ear_heard_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-ear-heard-then-closed.md",
+            "有人耳闻 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_spread_closure_phrase_blocks(self):
+        checklist = self.write("someone-spread.md", "有人风传 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_spread_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-spread-then-closed.md",
+            "有人风传 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_rumor_spread_closure_phrase_blocks(self):
+        checklist = self.write("someone-rumor-spread.md", "有人谣传 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_rumor_spread_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-rumor-spread-then-closed.md",
+            "有人谣传 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_hearsay_spread_closure_phrase_blocks(self):
+        checklist = self.write("someone-hearsay-spread.md", "有人传言 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_hearsay_spread_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-hearsay-spread-then-closed.md",
+            "有人传言 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_legend_closure_phrase_blocks(self):
+        checklist = self.write("someone-legend.md", "有人传说 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_legend_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-legend-then-closed.md",
+            "有人传说 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_rumor_heard_closure_phrase_blocks(self):
+        checklist = self.write("someone-rumor-heard.md", "有人谣闻 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_rumor_heard_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-rumor-heard-then-closed.md",
+            "有人谣闻 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_wind_said_closure_phrase_blocks(self):
+        checklist = self.write("someone-wind-said.md", "有人风说 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_wind_said_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-wind-said-then-closed.md",
+            "有人风说 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_street_talk_closure_phrase_blocks(self):
+        checklist = self.write("someone-street-talk.md", "有人巷议 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_street_talk_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-street-talk-then-closed.md",
+            "有人巷议 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_word_of_mouth_closure_phrase_blocks(self):
+        checklist = self.write("someone-word-of-mouth.md", "有人口耳相传 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_word_of_mouth_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-word-of-mouth-then-closed.md",
+            "有人口耳相传 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_hearsay_road_closure_phrase_blocks(self):
+        checklist = self.write("someone-hearsay-road.md", "有人道听途说 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_hearsay_road_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-hearsay-road-then-closed.md",
+            "有人道听途说 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_said_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-said.md", "有人私下说 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_said_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-said-then-closed.md",
+            "有人私下说 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_talk_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-talk.md", "有人私下讲 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_talk_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-talk-then-closed.md",
+            "有人私下讲 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_spread_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-spread.md", "有人私下传 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_spread_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-spread-then-closed.md",
+            "有人私下传 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_discuss_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-discuss.md", "有人私下议论 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_discuss_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-discuss-then-closed.md",
+            "有人私下议论 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_mutter_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-mutter.md", "有人私下嘀咕 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_mutter_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-mutter-then-closed.md",
+            "有人私下嘀咕 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_reveal_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-reveal.md", "有人私下透露 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_reveal_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-reveal-then-closed.md",
+            "有人私下透露 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_notify_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-notify.md", "有人私下告知 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_notify_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-notify-then-closed.md",
+            "有人私下告知 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_mention_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-mention.md", "有人私下提到 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_mention_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-mention-then-closed.md",
+            "有人私下提到 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_point_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-point.md", "有人私下指出 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_point_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-point-then-closed.md",
+            "有人私下指出 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_express_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-express.md", "有人私下表示 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_express_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-express-then-closed.md",
+            "有人私下表示 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_feel_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-feel.md", "有人私下觉得 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_feel_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-feel-then-closed.md",
+            "有人私下觉得 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_think_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-think.md", "有人私下认为 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_think_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-think-then-closed.md",
+            "有人私下认为 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_believe_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-believe.md", "有人私下相信 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_believe_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-believe-then-closed.md",
+            "有人私下相信 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_convinced_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-convinced.md", "有人私下坚信 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_convinced_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-convinced-then-closed.md",
+            "有人私下坚信 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_certain_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-certain.md", "有人私下确信 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_certain_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-certain-then-closed.md",
+            "有人私下确信 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_assumed_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-assumed.md", "有人私下以为 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_assumed_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-assumed-then-closed.md",
+            "有人私下以为 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_confirm_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-confirm.md", "有人私下确认 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_confirm_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-confirm-then-closed.md",
+            "有人私下确认 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_rule_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-rule.md", "有人私下裁定 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_rule_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-rule-then-closed.md",
+            "有人私下裁定 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_review_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-review.md", "有人私下审核 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_review_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-review-then-closed.md",
+            "有人私下审核 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_verify_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-verify.md", "有人私下核实 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_verify_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-verify-then-closed.md",
+            "有人私下核实 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_reply_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-reply.md", "有人私下批复 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_reply_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-reply-then-closed.md",
+            "有人私下批复 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_approve_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-approve.md", "有人私下批准 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_approve_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-approve-then-closed.md",
+            "有人私下批准 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_agree_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-agree.md", "有人私下同意 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_agree_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-agree-then-closed.md",
+            "有人私下同意 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_guarantee_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-guarantee.md", "有人私下保证 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_guarantee_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-guarantee-then-closed.md",
+            "有人私下保证 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_admit_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-admit.md", "有人私下承认 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_admit_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-admit-then-closed.md",
+            "有人私下承认 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_pass_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-pass.md", "有人私下通过 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_pass_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-pass-then-closed.md",
+            "有人私下通过 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_deem_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-deem.md", "有人私下认定 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_deem_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-deem-then-closed.md",
+            "有人私下认定 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_judge_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-judge.md", "有人私下判定 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_judge_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-judge-then-closed.md",
+            "有人私下判定 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_decide_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-decide.md", "有人私下决定 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_decide_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-decide-then-closed.md",
+            "有人私下决定 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_accept_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-accept.md", "有人私下验收 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_accept_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-accept-then-closed.md",
+            "有人私下验收 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_sanction_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-sanction.md", "有人私下核准 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_sanction_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-sanction-then-closed.md",
+            "有人私下核准 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_determine_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-determine.md", "有人私下核定 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_determine_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-determine-then-closed.md",
+            "有人私下核定 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_inspect_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-inspect.md", "有人私下审查 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_inspect_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-inspect-then-closed.md",
+            "有人私下审查 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_adjudicate_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-adjudicate.md", "有人私下审定 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_adjudicate_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-adjudicate-then-closed.md",
+            "有人私下审定 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_endorse_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-endorse.md", "有人私下审批 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_endorse_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-endorse-then-closed.md",
+            "有人私下审批 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_acknowledge_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-acknowledge.md", "有人私下签收 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_acknowledge_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-acknowledge-then-closed.md",
+            "有人私下签收 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_sign_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-sign.md", "有人私下签字 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_sign_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-sign-then-closed.md",
+            "有人私下签字 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_execute_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-execute.md", "有人私下签署 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_execute_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-execute-then-closed.md",
+            "有人私下签署 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_stamp_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-stamp.md", "有人私下盖章 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_stamp_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-stamp-then-closed.md",
+            "有人私下盖章 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_countersign_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-countersign.md", "有人私下核签 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_countersign_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-countersign-then-closed.md",
+            "有人私下核签 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_issue_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-issue.md", "有人私下签发 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_issue_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-issue-then-closed.md",
+            "有人私下签发 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_seal_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-seal.md", "有人私下用印 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_seal_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-seal-then-closed.md",
+            "有人私下用印 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_direct_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-direct.md", "有人私下批示 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_direct_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-direct-then-closed.md",
+            "有人私下批示 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_initial_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-initial.md", "有人私下圈阅 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_initial_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-initial-then-closed.md",
+            "有人私下圈阅 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_notes_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-notes.md", "有人私下阅示 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_notes_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-notes-then-closed.md",
+            "有人私下阅示 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_annotates_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-annotates.md", "有人私下阅批 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_annotates_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-annotates-then-closed.md",
+            "有人私下阅批 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_peruses_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-peruses.md", "有人私下批阅 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_peruses_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-peruses-then-closed.md",
+            "有人私下批阅 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_proofreads_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-proofreads.md", "有人私下核阅 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_proofreads_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-proofreads-then-closed.md",
+            "有人私下核阅 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_examines_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-examines.md", "有人私下审阅 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_examines_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-examines-then-closed.md",
+            "有人私下审阅 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_collates_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-collates.md", "有人私下校阅 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_collates_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-collates-then-closed.md",
+            "有人私下校阅 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_consults_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-consults.md", "有人私下查阅 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_consults_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-consults-then-closed.md",
+            "有人私下查阅 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_rereads_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-rereads.md", "有人私下复阅 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_rereads_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-rereads-then-closed.md",
+            "有人私下复阅 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_after_read_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-after-read.md", "有人私下阅后 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_after_read_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-after-read-then-closed.md",
+            "有人私下阅后 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_finished_read_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-finished-read.md", "有人私下阅毕 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_finished_read_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-finished-read-then-closed.md",
+            "有人私下阅毕 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_noted_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-noted.md", "有人私下阅悉 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_noted_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-noted-then-closed.md",
+            "有人私下阅悉 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_learns_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-learns.md", "有人私下阅知 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_learns_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-learns-then-closed.md",
+            "有人私下阅知 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_aware_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-aware.md", "有人私下知悉 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_aware_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-aware-then-closed.md",
+            "有人私下知悉 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_notified_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-notified.md", "有人私下知照 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_notified_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-notified-then-closed.md",
+            "有人私下知照 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_knows_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-knows.md", "有人私下知晓 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_knows_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-knows-then-closed.md",
+            "有人私下知晓 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_learned_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-learned.md", "有人私下得知 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_learned_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-learned-then-closed.md",
+            "有人私下得知 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_apprised_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-apprised.md", "有人私下获悉 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_apprised_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-apprised-then-closed.md",
+            "有人私下获悉 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_got_know_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-got-know.md", "有人私下获知 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_got_know_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-got-know-then-closed.md",
+            "有人私下获知 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_got_aware_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-got-aware.md", "有人私下得悉 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_got_aware_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-got-aware-then-closed.md",
+            "有人私下得悉 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_heard_know_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-heard-know.md", "有人私下闻知 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_heard_know_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-heard-know-then-closed.md",
+            "有人私下闻知 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_got_heard_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-got-heard.md", "有人私下获闻 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_got_heard_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-got-heard-then-closed.md",
+            "有人私下获闻 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_overheard_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-overheard.md", "有人私下听闻 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_overheard_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-overheard-then-closed.md",
+            "有人私下听闻 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_rumored_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-rumored.md", "有人私下风闻 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_rumored_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-rumored-then-closed.md",
+            "有人私下风闻 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_ear_heard_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-ear-heard.md", "有人私下耳闻 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_ear_heard_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-ear-heard-then-closed.md",
+            "有人私下耳闻 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_wind_spread_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-wind-spread.md", "有人私下风传 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_wind_spread_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-wind-spread-then-closed.md",
+            "有人私下风传 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_rumor_spread_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-rumor-spread.md", "有人私下谣传 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_rumor_spread_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-rumor-spread-then-closed.md",
+            "有人私下谣传 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_rumor_heard_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-rumor-heard.md", "有人私下谣闻 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_rumor_heard_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-rumor-heard-then-closed.md",
+            "有人私下谣闻 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_wind_said_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-wind-said.md", "有人私下风说 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_wind_said_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-wind-said-then-closed.md",
+            "有人私下风说 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_street_talk_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-street-talk.md", "有人私下巷议 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_street_talk_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-street-talk-then-closed.md",
+            "有人私下巷议 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_word_of_mouth_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-word-of-mouth.md", "有人私下口耳相传 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_word_of_mouth_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-word-of-mouth-then-closed.md",
+            "有人私下口耳相传 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_hearsay_road_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-hearsay-road.md", "有人私下道听途说 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_hearsay_road_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-hearsay-road-then-closed.md",
+            "有人私下道听途说 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_announces_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-announces.md", "有人私下宣布 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_announces_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-announces-then-closed.md",
+            "有人私下宣布 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_asserts_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-asserts.md", "有人私下断言 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_asserts_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-asserts-then-closed.md",
+            "有人私下断言 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_emphasizes_closure_phrase_blocks(self):
+        checklist = self.write("someone-privately-emphasizes.md", "有人私下强调 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_privately_emphasizes_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-privately-emphasizes-then-closed.md",
+            "有人私下强调 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_bystander_said_closure_phrase_blocks(self):
+        checklist = self.write("bystander-said.md", "旁人说 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_bystander_said_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "bystander-said-then-closed.md",
+            "旁人说 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_others_said_closure_phrase_blocks(self):
+        checklist = self.write("others-said.md", "别人说 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_others_said_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "others-said-then-closed.md",
+            "别人说 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_internal_news_closure_phrase_blocks(self):
+        checklist = self.write("internal-news.md", "据内部消息 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_internal_news_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "internal-news-then-closed.md",
+            "据内部消息 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_grapevine_closure_phrase_blocks(self):
+        checklist = self.write("grapevine.md", "小道消息 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_grapevine_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "grapevine-then-closed.md",
+            "小道消息 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_street_rumor_closure_phrase_blocks(self):
+        checklist = self.write("street-rumor.md", "坊间传言 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_street_rumor_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "street-rumor-then-closed.md",
+            "坊间传言 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_street_legend_closure_phrase_blocks(self):
+        checklist = self.write("street-legend.md", "坊间传说 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_street_legend_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "street-legend-then-closed.md",
+            "坊间传说 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_road_news_closure_phrase_blocks(self):
+        checklist = self.write("road-news.md", "马路消息 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_road_news_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "road-news-then-closed.md",
+            "马路消息 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_road_journal_closure_phrase_blocks(self):
+        checklist = self.write("road-journal.md", "马路新闻 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_road_journal_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "road-journal-then-closed.md",
+            "马路新闻 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_informed_source_closure_phrase_blocks(self):
+        checklist = self.write("informed-source.md", "据知情人士 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_informed_source_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "informed-source-then-closed.md",
+            "据知情人士 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_informed_claim_closure_phrase_blocks(self):
+        checklist = self.write("informed-claim.md", "知情人士称 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_informed_claim_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "informed-claim-then-closed.md",
+            "知情人士称 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_informed_said_closure_phrase_blocks(self):
+        checklist = self.write("informed-said.md", "知情人士说 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_informed_said_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "informed-said-then-closed.md",
+            "知情人士说 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_news_claim_closure_phrase_blocks(self):
+        checklist = self.write("news-claim.md", "有消息称 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_news_claim_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "news-claim-then-closed.md",
+            "有消息称 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_news_said_closure_phrase_blocks(self):
+        checklist = self.write("news-said.md", "有消息说 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_news_said_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "news-said-then-closed.md",
+            "有消息说 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_message_claim_closure_phrase_blocks(self):
+        checklist = self.write("message-claim.md", "消息称 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_message_claim_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "message-claim-then-closed.md",
+            "消息称 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_message_said_closure_phrase_blocks(self):
+        checklist = self.write("message-said.md", "消息说 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_message_said_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "message-said-then-closed.md",
+            "消息说 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_net_rumor_closure_phrase_blocks(self):
+        checklist = self.write("net-rumor.md", "网传 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_net_rumor_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "net-rumor-then-closed.md",
+            "网传 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_network_rumor_closure_phrase_blocks(self):
+        checklist = self.write("network-rumor.md", "网络传言 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_network_rumor_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "network-rumor-then-closed.md",
+            "网络传言 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_online_rumor_closure_phrase_blocks(self):
+        checklist = self.write("online-rumor.md", "网上传言 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_online_rumor_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "online-rumor-then-closed.md",
+            "网上传言 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_heard_closure_phrase_blocks(self):
+        checklist = self.write("heard.md", "听说 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_heard_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "heard-then-closed.md",
+            "听说 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_heard_of_closure_phrase_blocks(self):
+        checklist = self.write("heard-of.md", "据闻 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_heard_of_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "heard-of-then-closed.md",
+            "据闻 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_looks_closure_phrase_blocks(self):
+        checklist = self.write("looks.md", "看来 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_looks_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "looks-then-closed.md",
+            "看来 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_afraid_closure_phrase_blocks(self):
+        checklist = self.write("afraid.md", "恐怕 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_afraid_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "afraid-then-closed.md",
+            "恐怕 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_guess_closure_phrase_blocks(self):
+        checklist = self.write("guess.md", "猜测 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_guess_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "guess-then-closed.md",
+            "猜测 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_infer_closure_phrase_blocks(self):
+        checklist = self.write("infer.md", "推测 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_infer_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "infer-then-closed.md",
+            "推测 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_presumably_closure_phrase_blocks(self):
+        checklist = self.write("presumably.md", "想必 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_presumably_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "presumably-then-closed.md",
+            "想必 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_hopeful_closure_phrase_blocks(self):
+        checklist = self.write("hopeful.md", "有望 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_hopeful_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "hopeful-then-closed.md",
+            "有望 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_about_to_closure_phrase_blocks(self):
+        checklist = self.write("about-to.md", "快要 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_about_to_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "about-to-then-closed.md",
+            "快要 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_going_to_closure_phrase_blocks(self):
+        checklist = self.write("going-to.md", "就要 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_going_to_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "going-to-then-closed.md",
+            "就要 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_confirming_closure_phrase_blocks(self):
+        checklist = self.write("confirming.md", "确认中：S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_confirming_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "confirming-then-closed.md",
+            "确认中：S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_reviewing_closure_phrase_blocks(self):
+        checklist = self.write("reviewing.md", "审核中：S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_reviewing_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "reviewing-then-closed.md",
+            "审核中：S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_in_progress_confirm_closure_phrase_blocks(self):
+        checklist = self.write("in-progress-confirm.md", "正在确认：S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_in_progress_confirm_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "in-progress-confirm-then-closed.md",
+            "正在确认：S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_in_progress_review_closure_phrase_blocks(self):
+        checklist = self.write("in-progress-review.md", "正在审核：S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_in_progress_review_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "in-progress-review-then-closed.md",
+            "正在审核：S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_verifying_closure_phrase_blocks(self):
+        checklist = self.write("verifying.md", "核实中：S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_verifying_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "verifying-then-closed.md",
+            "核实中：S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_ruling_in_progress_closure_phrase_blocks(self):
+        checklist = self.write("ruling-in-progress.md", "裁定中：S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_ruling_in_progress_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "ruling-in-progress-then-closed.md",
+            "裁定中：S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_near_closed_closure_phrase_blocks(self):
+        checklist = self.write("near-closed.md", "接近 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_near_closed_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "near-closed-then-closed.md",
+            "接近 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_tending_closed_closure_phrase_blocks(self):
+        checklist = self.write("tending-closed.md", "趋于 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_tending_closed_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "tending-closed-then-closed.md",
+            "趋于 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_nearly_closed_closure_phrase_blocks(self):
+        checklist = self.write("nearly-closed.md", "近乎 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_nearly_closed_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "nearly-closed-then-closed.md",
+            "近乎 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_almost_near_closed_closure_phrase_blocks(self):
+        checklist = self.write("almost-near-closed.md", "将近 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_almost_near_closed_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "almost-near-closed-then-closed.md",
+            "将近 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_all_but_closed_closure_phrase_blocks(self):
+        checklist = self.write("all-but-closed.md", "几近 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_all_but_closed_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "all-but-closed-then-closed.md",
+            "几近 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_almost_missed_closed_closure_phrase_blocks(self):
+        checklist = self.write("almost-missed-closed.md", "差点儿 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_almost_missed_closed_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "almost-missed-closed-then-closed.md",
+            "差点儿 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_just_short_closed_closure_phrase_blocks(self):
+        checklist = self.write("just-short-closed.md", "差一点 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_just_short_closed_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "just-short-closed-then-closed.md",
+            "差一点 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_basic_closed_closure_phrase_blocks(self):
+        checklist = self.write("basic-closed.md", "基本 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_basic_closed_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "basic-closed-then-closed.md",
+            "基本 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_partial_closed_closure_phrase_blocks(self):
+        checklist = self.write("partial-closed.md", "部分 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_partial_closed_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "partial-closed-then-closed.md",
+            "部分 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_mostly_closed_closure_phrase_blocks(self):
+        checklist = self.write("mostly-closed.md", "大体上 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_mostly_closed_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "mostly-closed-then-closed.md",
+            "大体上 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_roughly_closed_closure_phrase_blocks(self):
+        checklist = self.write("roughly-closed.md", "大致 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_roughly_closed_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "roughly-closed-then-closed.md",
+            "大致 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_basically_closed_closure_phrase_blocks(self):
+        checklist = self.write("basically-closed.md", "基本上 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_basically_closed_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "basically-closed-then-closed.md",
+            "基本上 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_almost_closed_closure_phrase_blocks(self):
+        checklist = self.write("almost-closed.md", "几乎 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_almost_closed_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "almost-closed-then-closed.md",
+            "几乎 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_about_closed_closure_phrase_blocks(self):
+        checklist = self.write("about-closed.md", "差不多 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_about_closed_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "about-closed-then-closed.md",
+            "差不多 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_imminent_closure_phrase_blocks(self):
+        checklist = self.write("imminent.md", "行将 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_imminent_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "imminent-then-closed.md",
+            "行将 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_looks_like_closure_phrase_blocks(self):
+        checklist = self.write("looks-like.md", "看起来 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_looks_like_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "looks-like-then-closed.md",
+            "看起来 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_seems_closure_phrase_blocks(self):
+        checklist = self.write("seems.md", "似乎 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_seems_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "seems-then-closed.md",
+            "似乎 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_should_closure_phrase_blocks(self):
+        checklist = self.write("should.md", "应该 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_should_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "should-then-closed.md",
+            "应该 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_ought_closure_phrase_blocks(self):
+        checklist = self.write("ought.md", "应当 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_ought_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "ought-then-closed.md",
+            "应当 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_or_will_closure_phrase_blocks(self):
+        checklist = self.write("or-will.md", "或将 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_or_will_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "or-will-then-closed.md",
+            "或将 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_can_write_closure_phrase_blocks(self):
+        checklist = self.write("can-write.md", "可以写成 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_can_write_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "can-write-then-closed.md",
+            "可以写成 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_please_write_closure_phrase_blocks(self):
+        checklist = self.write("please-write.md", "请写成 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_please_write_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "please-write-then-closed.md",
+            "请写成 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_write_as_closure_phrase_blocks(self):
+        checklist = self.write("write-as.md", "写成 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_write_as_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "write-as-then-closed.md",
+            "写成 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_suggest_closure_phrase_blocks(self):
+        checklist = self.write("suggest.md", "建议写成 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_suggest_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "suggest-then-closed.md",
+            "建议写成 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+
+    def test_plan_write_closure_phrase_blocks(self):
+        checklist = self.write("plan-write.md", "计划写成 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_plan_write_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "plan-write-then-closed.md",
+            "计划写成 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_plan_closure_phrase_blocks(self):
+        checklist = self.write("plan.md", "计划 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_plan_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "plan-then-closed.md",
+            "计划 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_intend_closure_phrase_blocks(self):
+        checklist = self.write("intend.md", "打算 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_intend_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "intend-then-closed.md",
+            "打算 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_prepare_closure_phrase_blocks(self):
+        checklist = self.write("prepare.md", "准备 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_prepare_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "prepare-then-closed.md",
+            "准备 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_draft_write_closure_phrase_blocks(self):
+        checklist = self.write("draft-write.md", "拟写成 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_draft_write_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "draft-write-then-closed.md",
+            "拟写成 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_draft_closure_phrase_blocks(self):
+        checklist = self.write("draft.md", "拟 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_draft_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "draft-then-closed.md",
+            "拟 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_unless_closure_phrase_blocks(self):
+        checklist = self.write("unless.md", "除非 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_unless_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "unless-then-closed.md",
+            "除非 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_hearsay_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "hearsay-then-closed.md",
+            "据称 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+
+    def test_historical_citation_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "historical-then-closed.md",
+            "旧记录写过 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+
+    def test_for_example_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "for-example-then-closed.md",
+            "例如 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_for_instance_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "for-instance-then-closed.md",
+            "比如 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_such_as_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "such-as-then-closed.md",
+            "譬如 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_blockquote_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "blockquote-then-closed.md",
+            "> S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_fenced_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "fenced-then-closed.md",
+            "```\nS1-01～08 已闭合。\n```\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_strikethrough_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "strike-then-closed.md",
+            "~~S1-01～08 已闭合。~~\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_inline_code_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "inline-then-closed.md",
+            "`S1-01～08 已闭合。`\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_indented_code_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "indented-then-closed.md",
+            "    S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+
+class TestStructuralOnly(BaselineCase):
+    def test_closed_checklist_and_lock_still_not_s2(self):
+        checklist = self.write("closed.md", "S1 八项均已由主人书面闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+        self.assertFalse(out["identity_authenticated"])
+
+    def test_declarative_closure_after_question_still_counts(self):
+        checklist = self.write(
+            "question-then-closed.md",
+            "S1 八项均已由主人书面闭合？\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_fullwidth_tilde_closure_phrase_still_counts(self):
+        checklist = self.write("closed-range.md", "S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+
+class TestContract(BaselineCase):
+    def test_untrusted_checklist_sha(self):
+        code, out = self.run_cli(closed_lock(), REAL_CHECKLIST, checklist_sha="0" * 64)
+        self.assertEqual(code, 2)
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+
+    def test_wrong_schema(self):
+        checklist = self.write("closed.md", "S1 八项均已由主人书面闭合。\n")
+        code, out = self.run_cli(closed_lock(schema_version="s2-01-lock/v0"), checklist)
+        self.assertEqual(code, 2)
+
+    def test_duplicate_json_key(self):
+        checklist = self.write("closed.md", "S1 八项均已由主人书面闭合。\n")
+        # Both values are otherwise valid schema ids; only the duplicate-key
+        # check distinguishes this from a normal schema failure.
+        lock_path = self.write(
+            "lock.json",
+            '{"schema_version":"s2-01-lock/v1","schema_version":"s2-01-lock/v1",'
+            '"capability":"status-summary","capability_version":"apo-worker@0.2.1",'
+            '"standard_version":"TRUST-REVIEW-1.0","s1_report":{"capability":"status-summary",'
+            '"capability_version":"apo-worker@0.2.1","ruler":"synthetic-ruler","gates":{'
+            '"S1-01":"CLOSED","S1-02":"CLOSED","S1-03":"CLOSED","S1-04":"CLOSED",'
+            '"S1-05":"CLOSED","S1-06":"CLOSED","S1-07":"CLOSED","S1-08":"CLOSED"}},'
+            '"imported_from_capability":null,"evidence_stage":null}',
+        )
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = check.main([
+                "--lock", str(lock_path),
+                "--s1-checklist", str(checklist),
+                "--s1-checklist-sha256", sha(checklist.read_bytes()),
+            ])
+        out = json.loads(buf.getvalue())
+        self.assertEqual(code, 2)
+        self.assertIn("duplicate key", out["contract_error"])
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+
+    def test_fifo_checklist_is_contract_error(self):
+        fifo = self.dir / "checklist.fifo"
+        os.mkfifo(fifo)
+        lock_path = self.write("lock.json", json.dumps(closed_lock()))
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = check.main([
+                "--lock", str(lock_path),
+                "--s1-checklist", str(fifo),
+                "--s1-checklist-sha256", "a" * 64,
+            ])
+        out = json.loads(buf.getvalue())
+        self.assertEqual(code, 2)
+        self.assertIn("not a regular file", out["contract_error"])
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+
+
+if __name__ == "__main__":
+    unittest.main()
