@@ -52,6 +52,14 @@ NEGATION_PREFIXES = (
     "不得写成",
     "不能当作",
 )
+HISTORICAL_MARKERS = (
+    "旧记录写过",
+    "曾经写过",
+    "此前写过",
+    "历史上写过",
+    "写过",
+    "引用",
+)
 QUOTE_CHARS = " \t「『\"'“‘（("
 QUESTION_MARKS = "?？"
 AFTER_CLOSURE_SKIP = " \t。．.！!」』\"'”’）)"
@@ -199,6 +207,12 @@ def _questioned_at(text, index, marker):
     return bool(rest) and rest[0] in QUESTION_MARKS
 
 
+def _historical_at(text, index):
+    start = max(text.rfind("\n", 0, index), text.rfind("。", 0, index), text.rfind("．", 0, index))
+    prefix = text[start + 1:index]
+    return any(marker in prefix for marker in _normalized_markers(HISTORICAL_MARKERS))
+
+
 def has_positive_closure(text):
     for marker in _normalized_markers(CLOSURE_MARKERS):
         start = 0
@@ -206,7 +220,11 @@ def has_positive_closure(text):
             index = text.find(marker, start)
             if index < 0:
                 break
-            if not _negated_at(text, index) and not _questioned_at(text, index, marker):
+            if (
+                not _negated_at(text, index)
+                and not _questioned_at(text, index, marker)
+                and not _historical_at(text, index)
+            ):
                 return True
             start = index + 1
     return False
