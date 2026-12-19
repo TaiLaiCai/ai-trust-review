@@ -316,6 +316,9 @@ def check(lock, checklist_text):
     unlocked = lock.get("s2_unlocked")
     if unlocked not in (None, False):
         top.append("s2_unlocked_must_stay_false")
+    claimed = lock.get("s2_01")
+    if claimed not in (None, "NOT_TESTED"):
+        top.append("s2_01_must_stay_not_tested")
 
     top.extend(checklist_blocks(checklist_text))
 
