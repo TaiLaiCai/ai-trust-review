@@ -347,6 +347,7 @@ HEARSAY_MARKERS = (
     "来源表示",
     "来源指出",
     "来源提到",
+    "来源透露",
 )
 SUGGEST_MARKERS = (
     "建议写成",
