@@ -139,6 +139,7 @@ HEARSAY_MARKERS = (
     "有人说",
     "有人认为",
     "有人觉得",
+    "有人表示",
 )
 SUGGEST_MARKERS = (
     "建议写成",
