@@ -4,8 +4,8 @@
 S2-01 requires a complete stage-1 baseline and a locked capability and
 version, and forbids moving another capability's results in. This tool
 reads a caller-trusted S1 ruling checklist and a lock file. It never
-unlocks S2, never writes evidence_stage, and never treats a limited S1
-pass as a closed baseline.
+unlocks S2, never writes evidence_stage or effective_stage, and never
+treats a limited S1 pass as a closed baseline.
 
 Exit codes: 0 structural lock matches a checklist that no longer says
 the eight gates are open (still not an S2 ruling), 1 blocked or
@@ -178,6 +178,12 @@ def check(lock, checklist_text):
     stage = lock.get("evidence_stage")
     if stage not in (None,):
         top.append("evidence_stage_must_stay_null")
+    effective = lock.get("effective_stage")
+    if effective not in (None,):
+        top.append("effective_stage_must_stay_null")
+    unlocked = lock.get("s2_unlocked")
+    if unlocked not in (None, False):
+        top.append("s2_unlocked_must_stay_false")
 
     top.extend(checklist_blocks(checklist_text))
 

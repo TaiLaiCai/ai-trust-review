@@ -26,7 +26,7 @@ python3 capabilities/s2_baseline_lock/check.py \
 - 能力或版本未锁定，或与锁定文件内自报的 S1 报告字段不一致；
 - 从其他能力迁入成绩；
 - 任一门不是 `CLOSED`，或缺少具名 ruler；
-- 锁定文件把 `evidence_stage` 写成非 null。
+- 锁定文件把 `evidence_stage` 或 `effective_stage` 写成非 null，或把 `s2_unlocked` 写成 true。
 
 ## 输出与退出码
 

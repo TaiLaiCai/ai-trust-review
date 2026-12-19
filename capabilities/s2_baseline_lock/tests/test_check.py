@@ -122,6 +122,23 @@ class TestBlocked(BaselineCase):
         self.assertIn("evidence_stage_must_stay_null", out["problems"])
         self.assertIsNone(out["evidence_stage"])
 
+    def test_effective_stage_cannot_be_written(self):
+        checklist = self.write("closed.md", "S1 八项均已由主人书面闭合。\n")
+        code, out = self.run_cli(closed_lock(effective_stage=2), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("effective_stage_must_stay_null", out["problems"])
+        self.assertIsNone(out["effective_stage"])
+        self.assertFalse(out["s2_unlocked"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+
+    def test_lock_cannot_claim_s2_unlocked(self):
+        checklist = self.write("closed.md", "S1 八项均已由主人书面闭合。\n")
+        code, out = self.run_cli(closed_lock(s2_unlocked=True), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s2_unlocked_must_stay_false", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+
     def test_limited_pass_checklist_blocks(self):
         checklist = self.write("limited.md", "状态：S1 限域通过。S1-01～08 仍未闭合。\n")
         code, out = self.run_cli(closed_lock(), checklist)
