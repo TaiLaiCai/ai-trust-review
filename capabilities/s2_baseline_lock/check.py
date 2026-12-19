@@ -341,6 +341,7 @@ HEARSAY_MARKERS = (
     "有匿名人士",
     "匿名来源",
     "内部来源",
+    "据来源",
 )
 SUGGEST_MARKERS = (
     "建议写成",
