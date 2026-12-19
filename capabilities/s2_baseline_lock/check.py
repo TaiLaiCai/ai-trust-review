@@ -18,6 +18,7 @@ import json
 import os
 import stat
 import sys
+import unicodedata
 
 SCHEMA = "s2-01-lock/v1"
 MAX_BYTES = 16 * 1024 * 1024
@@ -29,16 +30,28 @@ OPEN_MARKERS = (
     "尚未闭合",
     "仍未闭合",
     "仍开放",
+    "已撤回",
     "NOT_TESTED",
     "BLOCKED",
 )
 LIMITED_MARKERS = ("S1 限域通过", "限域通过")
 # Positive closure evidence required before a checklist can leave BLOCKED.
-# Absence of open phrases is not enough.
+# Absence of open phrases is not enough. A negated occurrence is not evidence.
 CLOSURE_MARKERS = (
     "S1 八项均已由主人书面闭合",
     "S1-01～08 已闭合",
 )
+NEGATION_PREFIXES = (
+    "并非",
+    "不是",
+    "并未",
+    "没有",
+    "尚未",
+    "不能视为",
+    "不得写成",
+    "不能当作",
+)
+QUOTE_CHARS = " \t「『\"'“‘（("
 
 
 class ContractError(Exception):
@@ -110,17 +123,52 @@ def read_trusted(path, expected_sha, label):
     return data
 
 
+def normalize_checklist(text):
+    """Match the text a reader sees: NFKC, then drop invisible Cf characters."""
+    return "".join(
+        ch for ch in unicodedata.normalize("NFKC", text)
+        if unicodedata.category(ch) != "Cf"
+    )
+
+
+def _negated_at(text, index):
+    prefix = text[max(0, index - 16):index].rstrip(QUOTE_CHARS)
+    return any(prefix.endswith(marker) for marker in NEGATION_PREFIXES)
+
+
+def _normalized_markers(markers):
+    return tuple(normalize_checklist(marker) for marker in markers)
+
+
+def has_positive_closure(text):
+    for marker in _normalized_markers(CLOSURE_MARKERS):
+        start = 0
+        while True:
+            index = text.find(marker, start)
+            if index < 0:
+                break
+            if not _negated_at(text, index):
+                return True
+            start = index + 1
+    return False
+
+
 def checklist_blocks(text):
     problems = []
-    if not isinstance(text, str) or text.strip() == "":
+    if not isinstance(text, str):
         problems.append("s1_checklist_empty")
         problems.append("s1_closure_evidence_absent")
         return problems
-    if any(marker in text for marker in OPEN_MARKERS):
+    visible = normalize_checklist(text)
+    if visible.strip() == "":
+        problems.append("s1_checklist_empty")
+        problems.append("s1_closure_evidence_absent")
+        return problems
+    if any(marker in visible for marker in _normalized_markers(OPEN_MARKERS)):
         problems.append("s1_gates_still_open")
-    if any(marker in text for marker in LIMITED_MARKERS):
+    if any(marker in visible for marker in _normalized_markers(LIMITED_MARKERS)):
         problems.append("s1_limited_pass_is_not_baseline")
-    if not any(marker in text for marker in CLOSURE_MARKERS):
+    if not has_positive_closure(visible):
         problems.append("s1_closure_evidence_absent")
     return problems
 

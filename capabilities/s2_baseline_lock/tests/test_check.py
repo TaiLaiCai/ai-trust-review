@@ -177,6 +177,43 @@ class TestBlocked(BaselineCase):
         self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
         self.assertIn("s1_gates_still_open", out["problems"])
 
+    def test_negated_closure_phrase_blocks(self):
+        checklist = self.write("negated.md", "并非「S1 八项均已由主人书面闭合」。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out["baseline"], "BLOCKED")
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_zero_width_limited_pass_blocks(self):
+        checklist = self.write(
+            "zw-limited.md",
+            "状态：S1 限\u200b域通过。S1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+
+    def test_zero_width_open_marker_blocks(self):
+        checklist = self.write(
+            "zw-open.md",
+            "S1 八项均已由主人书面闭合。S1-01～08 仍未闭\u200b合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_gates_still_open", out["problems"])
+
+    def test_withdrawn_historical_closure_blocks(self):
+        checklist = self.write("withdrawn.md", "旧记录写过 S1-01～08 已闭合，现已撤回。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_gates_still_open", out["problems"])
+        self.assertNotIn("s1_closure_evidence_absent", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
 
 class TestStructuralOnly(BaselineCase):
     def test_closed_checklist_and_lock_still_not_s2(self):
@@ -189,6 +226,16 @@ class TestStructuralOnly(BaselineCase):
         self.assertIsNone(out["evidence_stage"])
         self.assertIsNone(out["effective_stage"])
         self.assertFalse(out["identity_authenticated"])
+
+    def test_fullwidth_tilde_closure_phrase_still_counts(self):
+        checklist = self.write("closed-range.md", "S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
 
 
 class TestContract(BaselineCase):
