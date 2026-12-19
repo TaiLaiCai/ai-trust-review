@@ -126,9 +126,12 @@ def read_trusted(path, expected_sha, label):
     return data
 
 
-MARKDOWN_MARKS = set("*_`")
+MARKDOWN_MARKS = set("*_`[]")
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 HTML_TAG = re.compile(r"</?[A-Za-z][A-Za-z0-9:-]*\b[^>]*>")
+MD_IMAGE_INLINE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
+MD_LINK_INLINE = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+MD_LINK_REF = re.compile(r"\[([^\]]*)\]\[[^\]]*\]")
 
 
 def normalize_checklist(text):
@@ -162,14 +165,23 @@ def collapse_cjk_whitespace(text):
     return "".join(out)
 
 
+def unwrap_markdown_links(text):
+    """Keep markdown link or image text so split phrases still match."""
+    text = MD_IMAGE_INLINE.sub(r"\1", text)
+    text = MD_LINK_INLINE.sub(r"\1", text)
+    return MD_LINK_REF.sub(r"\1", text)
+
+
 def visible_checklist(text):
     """Drop markdown emphasis, HTML markup and combining marks so split phrases still match."""
     visible = "".join(
         ch for ch in normalize_checklist(text)
-        if ch not in MARKDOWN_MARKS and unicodedata.category(ch) != "Mn"
+        if unicodedata.category(ch) != "Mn"
     )
     visible = HTML_COMMENT.sub("", visible)
     visible = HTML_TAG.sub("", visible)
+    visible = unwrap_markdown_links(visible)
+    visible = "".join(ch for ch in visible if ch not in MARKDOWN_MARKS)
     return collapse_cjk_whitespace(visible)
 
 
@@ -207,13 +219,20 @@ def checklist_blocks(text):
         problems.append("s1_closure_evidence_absent")
         return problems
     visible = visible_checklist(text)
+    raw_visible = collapse_cjk_whitespace(
+        "".join(
+            ch for ch in normalize_checklist(text)
+            if unicodedata.category(ch) != "Mn"
+        )
+    )
     if visible.strip() == "":
         problems.append("s1_checklist_empty")
         problems.append("s1_closure_evidence_absent")
         return problems
-    if any(marker in visible for marker in _normalized_markers(OPEN_MARKERS)):
+    haystacks = (visible, raw_visible)
+    if any(marker in hay for hay in haystacks for marker in _normalized_markers(OPEN_MARKERS)):
         problems.append("s1_gates_still_open")
-    if any(marker in visible for marker in _normalized_markers(LIMITED_MARKERS)):
+    if any(marker in hay for hay in haystacks for marker in _normalized_markers(LIMITED_MARKERS)):
         problems.append("s1_limited_pass_is_not_baseline")
     if not has_positive_closure(visible):
         problems.append("s1_closure_evidence_absent")

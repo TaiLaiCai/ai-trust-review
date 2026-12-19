@@ -325,6 +325,49 @@ class TestBlocked(BaselineCase):
         self.assertIn("s1_gates_still_open", out["problems"])
         self.assertFalse(out["s2_unlocked"])
 
+    def test_markdown_link_split_limited_pass_blocks(self):
+        checklist = self.write(
+            "md-link-limited.md",
+            "[限](x)域通过。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_markdown_link_split_open_marker_blocks(self):
+        checklist = self.write(
+            "md-link-open.md",
+            "S1-01～08 仍[未](x)闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_gates_still_open", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
+    def test_markdown_image_split_limited_pass_blocks(self):
+        checklist = self.write(
+            "md-image-limited.md",
+            "![限](x)域通过。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
+    def test_markdown_ref_link_split_limited_pass_blocks(self):
+        checklist = self.write(
+            "md-ref-limited.md",
+            "[限][x]域通过。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
     def test_markdown_split_open_marker_blocks(self):
         checklist = self.write(
             "md-open.md",
