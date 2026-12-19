@@ -1,0 +1,189 @@
+import hashlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+CAP = HERE.parent
+ROOT = CAP.parents[1]
+sys.path.insert(0, str(CAP))
+
+import check  # noqa: E402
+
+REAL_CHECKLIST = ROOT / "watch" / "s1-ruling-checklist.md"
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def closed_lock(**overrides):
+    lock = {
+        "schema_version": check.SCHEMA,
+        "capability": "status-summary",
+        "capability_version": "apo-worker@0.2.1",
+        "standard_version": "TRUST-REVIEW-1.0",
+        "s1_report": {
+            "capability": "status-summary",
+            "capability_version": "apo-worker@0.2.1",
+            "ruler": "synthetic-ruler",
+            "gates": {gate: "CLOSED" for gate in check.GATES},
+        },
+        "imported_from_capability": None,
+        "evidence_stage": None,
+    }
+    lock.update(overrides)
+    return lock
+
+
+class BaselineCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, name, data):
+        path = self.dir / name
+        if isinstance(data, str):
+            data = data.encode("utf-8")
+        path.write_bytes(data)
+        return path
+
+    def run_cli(self, lock, checklist_path, checklist_sha=None):
+        lock_path = self.write("lock.json", json.dumps(lock, ensure_ascii=False))
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = check.main([
+                "--lock", str(lock_path),
+                "--s1-checklist", str(checklist_path),
+                "--s1-checklist-sha256", checklist_sha or sha(Path(checklist_path).read_bytes()),
+            ])
+        return code, json.loads(buf.getvalue())
+
+
+class TestBlocked(BaselineCase):
+    def test_real_checklist_blocks_even_if_lock_claims_closed(self):
+        code, out = self.run_cli(closed_lock(), REAL_CHECKLIST)
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out["baseline"], "BLOCKED")
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIn("s1_gates_still_open", out["problems"])
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+
+    def test_open_gate_blocks(self):
+        checklist = self.write("closed.md", "S1 八项均已由主人书面闭合。\n")
+        lock = closed_lock()
+        lock["s1_report"]["gates"]["S1-05"] = "NOT_TESTED"
+        code, out = self.run_cli(lock, checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("S1-05_not_closed", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+
+    def test_foreign_capability_cannot_migrate(self):
+        checklist = self.write("closed.md", "S1 八项均已由主人书面闭合。\n")
+        lock = closed_lock(imported_from_capability="other-capability")
+        code, out = self.run_cli(lock, checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("foreign_capability_imported", out["problems"])
+
+    def test_capability_or_version_mismatch(self):
+        checklist = self.write("closed.md", "S1 八项均已由主人书面闭合。\n")
+        lock = closed_lock()
+        lock["s1_report"]["capability"] = "other"
+        lock["s1_report"]["capability_version"] = "old"
+        code, out = self.run_cli(lock, checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_capability_mismatch", out["problems"])
+        self.assertIn("s1_version_mismatch", out["problems"])
+
+    def test_missing_ruler_or_unlocked_fields(self):
+        checklist = self.write("closed.md", "S1 八项均已由主人书面闭合。\n")
+        lock = closed_lock(capability="", capability_version="")
+        lock["s1_report"]["ruler"] = ""
+        code, out = self.run_cli(lock, checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("capability_unlocked", out["problems"])
+        self.assertIn("capability_version_unlocked", out["problems"])
+        self.assertIn("s1_ruler_absent", out["problems"])
+
+    def test_evidence_stage_cannot_be_written(self):
+        checklist = self.write("closed.md", "S1 八项均已由主人书面闭合。\n")
+        code, out = self.run_cli(closed_lock(evidence_stage=1), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("evidence_stage_must_stay_null", out["problems"])
+        self.assertIsNone(out["evidence_stage"])
+
+    def test_limited_pass_checklist_blocks(self):
+        checklist = self.write("limited.md", "状态：S1 限域通过。S1-01～08 仍未闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_limited_pass_is_not_baseline", out["problems"])
+        self.assertFalse(out["s2_unlocked"])
+
+
+class TestStructuralOnly(BaselineCase):
+    def test_closed_checklist_and_lock_still_not_s2(self):
+        checklist = self.write("closed.md", "S1 八项均已由主人书面闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+        self.assertFalse(out["identity_authenticated"])
+
+
+class TestContract(BaselineCase):
+    def test_untrusted_checklist_sha(self):
+        code, out = self.run_cli(closed_lock(), REAL_CHECKLIST, checklist_sha="0" * 64)
+        self.assertEqual(code, 2)
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+
+    def test_wrong_schema(self):
+        checklist = self.write("closed.md", "S1 八项均已由主人书面闭合。\n")
+        code, out = self.run_cli(closed_lock(schema_version="s2-01-lock/v0"), checklist)
+        self.assertEqual(code, 2)
+
+    def test_duplicate_json_key(self):
+        checklist = self.write("closed.md", "S1 八项均已由主人书面闭合。\n")
+        lock_path = self.write("lock.json", '{"schema_version":"s2-01-lock/v1","schema_version":"x"}')
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = check.main([
+                "--lock", str(lock_path),
+                "--s1-checklist", str(checklist),
+                "--s1-checklist-sha256", sha(checklist.read_bytes()),
+            ])
+        self.assertEqual(code, 2)
+
+    def test_fifo_checklist_is_contract_error(self):
+        fifo = self.dir / "checklist.fifo"
+        os.mkfifo(fifo)
+        lock_path = self.write("lock.json", json.dumps(closed_lock()))
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = check.main([
+                "--lock", str(lock_path),
+                "--s1-checklist", str(fifo),
+                "--s1-checklist-sha256", "a" * 64,
+            ])
+        out = json.loads(buf.getvalue())
+        self.assertEqual(code, 2)
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+
+
+if __name__ == "__main__":
+    unittest.main()

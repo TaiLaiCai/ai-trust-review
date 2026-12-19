@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""S2-01 baseline lock check (stdlib only).
+
+S2-01 requires a complete stage-1 baseline and a locked capability and
+version, and forbids moving another capability's results in. This tool
+reads a caller-trusted S1 ruling checklist and a lock file. It never
+unlocks S2, never writes evidence_stage, and never treats a limited S1
+pass as a closed baseline.
+
+Exit codes: 0 structural lock matches a checklist that no longer says
+the eight gates are open (still not an S2 ruling), 1 blocked or
+incomplete, 2 contract error.
+"""
+import argparse
+import errno
+import hashlib
+import json
+import os
+import stat
+import sys
+
+SCHEMA = "s2-01-lock/v1"
+MAX_BYTES = 16 * 1024 * 1024
+SHA_HEX = set("0123456789abcdef")
+GATES = tuple(f"S1-0{i}" for i in range(1, 9))
+CLOSED = "CLOSED"
+OPEN_MARKERS = (
+    "S1-01～08 仍未闭合",
+    "S1-01～08 仍全部「未闭合」",
+    "仍未闭合",
+)
+LIMITED_MARKERS = ("S1 限域通过", "限域通过")
+
+
+class ContractError(Exception):
+    pass
+
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def is_sha(value):
+    return isinstance(value, str) and len(value) == 64 and set(value) <= SHA_HEX
+
+
+def unique_object(pairs):
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise ContractError(f"duplicate key {key!r}")
+        out[key] = value
+    return out
+
+
+def load_json(raw, label):
+    try:
+        return json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ContractError(f"{label}: not valid UTF-8 JSON: {exc}") from None
+
+
+def nonempty_str(value):
+    return isinstance(value, str) and value.strip() != ""
+
+
+def as_object(value):
+    return value if isinstance(value, dict) else {}
+
+
+def read_nofollow(path, label):
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as exc:
+        raise ContractError(f"{label}: cannot open {path}: {exc.strerror}") from None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ContractError(f"{label}: not a regular file")
+        data = b""
+        while len(data) <= MAX_BYTES:
+            try:
+                chunk = os.read(fd, 65536)
+            except BlockingIOError:
+                break
+            if not chunk:
+                break
+            data += chunk
+    finally:
+        os.close(fd)
+    if len(data) > MAX_BYTES:
+        raise ContractError(f"{label}: too large")
+    return data
+
+
+def read_trusted(path, expected_sha, label):
+    if not is_sha(expected_sha):
+        raise ContractError(f"{label}: trusted SHA-256 must be 64 lowercase hex")
+    data = read_nofollow(path, label)
+    if sha256(data) != expected_sha:
+        raise ContractError(f"{label}: SHA-256 differs from the trusted digest")
+    return data
+
+
+def checklist_blocks(text):
+    problems = []
+    if any(marker in text for marker in OPEN_MARKERS):
+        problems.append("s1_gates_still_open")
+    if any(marker in text for marker in LIMITED_MARKERS) and "S1-01～08" in text:
+        problems.append("s1_limited_pass_is_not_baseline")
+    if "evidence_stage" in text and ("写成 1" in text or "写成 2" in text or "evidence_stage=1" in text or "evidence_stage=2" in text):
+        # The current checklist forbids writing stage 1 or 2; presence of the
+        # prohibition is not itself a pass. No extra finding.
+        pass
+    return problems
+
+
+def check(lock, checklist_text):
+    findings = {
+        "schema_version": SCHEMA,
+        "problems": [],
+        "gates": {},
+    }
+    top = findings["problems"]
+    if not isinstance(lock, dict) or lock.get("schema_version") != SCHEMA:
+        raise ContractError(f"lock: schema_version must be {SCHEMA}")
+
+    capability = lock.get("capability")
+    version = lock.get("capability_version")
+    standard = lock.get("standard_version")
+    if not nonempty_str(capability):
+        top.append("capability_unlocked")
+    if not nonempty_str(version):
+        top.append("capability_version_unlocked")
+    if standard != "TRUST-REVIEW-1.0":
+        top.append("standard_version_mismatch")
+
+    report = as_object(lock.get("s1_report"))
+    if not report:
+        top.append("s1_report_absent")
+    else:
+        if report.get("capability") != capability:
+            top.append("s1_capability_mismatch")
+        if report.get("capability_version") != version:
+            top.append("s1_version_mismatch")
+        if not nonempty_str(report.get("ruler")):
+            top.append("s1_ruler_absent")
+        gates = report.get("gates")
+        if not isinstance(gates, dict):
+            top.append("s1_gates_absent")
+            gates = {}
+        for gate in GATES:
+            value = gates.get(gate)
+            findings["gates"][gate] = value if isinstance(value, str) else None
+            if value != CLOSED:
+                top.append(f"{gate}_not_closed")
+        extra = sorted(set(gates) - set(GATES))
+        if extra:
+            top.append("s1_gates_extra:" + ",".join(extra))
+
+    imported = lock.get("imported_from_capability")
+    if imported not in (None, ""):
+        if imported != capability:
+            top.append("foreign_capability_imported")
+        else:
+            top.append("imported_from_capability_set")
+
+    stage = lock.get("evidence_stage")
+    if stage not in (None,):
+        top.append("evidence_stage_must_stay_null")
+
+    top.extend(checklist_blocks(checklist_text))
+
+    blocked = bool(top)
+    findings["baseline"] = "BLOCKED" if blocked else "LOCKED"
+    findings["s2_01"] = "BLOCKED" if blocked else "NOT_TESTED"
+    findings["s2_unlocked"] = False
+    findings["evidence_stage"] = None
+    findings["effective_stage"] = None
+    findings["identity_authenticated"] = False
+    findings["judgment_owner"] = "human reviewer; this tool does not rule"
+    return findings
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="S2-01 baseline lock check")
+    parser.add_argument("--lock", required=True)
+    parser.add_argument("--s1-checklist", required=True)
+    parser.add_argument("--s1-checklist-sha256", required=True)
+    args = parser.parse_args(argv)
+    try:
+        checklist = read_trusted(args.s1_checklist, args.s1_checklist_sha256, "s1-checklist")
+        try:
+            text = checklist.decode("utf-8")
+        except UnicodeDecodeError:
+            raise ContractError("s1-checklist: not valid UTF-8") from None
+        raw = read_nofollow(args.lock, "lock")
+        result = check(load_json(raw, "lock"), text)
+        result["lock_sha256"] = sha256(raw)
+        result["s1_checklist_sha256"] = sha256(checklist)
+    except ContractError as exc:
+        print(json.dumps({
+            "schema_version": SCHEMA,
+            "contract_error": str(exc),
+            "s2_01": "NOT_TESTED",
+            "s2_unlocked": False,
+            "evidence_stage": None,
+            "effective_stage": None,
+        }, ensure_ascii=False))
+        return 2
+    print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+    return 0 if result["baseline"] == "LOCKED" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
