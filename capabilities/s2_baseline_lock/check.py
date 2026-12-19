@@ -140,8 +140,11 @@ def normalize_checklist(text):
 
 
 def visible_checklist(text):
-    """Drop markdown emphasis and HTML markup so split phrases still match."""
-    visible = "".join(ch for ch in normalize_checklist(text) if ch not in MARKDOWN_MARKS)
+    """Drop markdown emphasis, HTML markup and combining marks so split phrases still match."""
+    visible = "".join(
+        ch for ch in normalize_checklist(text)
+        if ch not in MARKDOWN_MARKS and unicodedata.category(ch) != "Mn"
+    )
     visible = HTML_COMMENT.sub("", visible)
     return HTML_TAG.sub("", visible)
 
