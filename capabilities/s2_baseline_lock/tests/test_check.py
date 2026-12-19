@@ -1346,6 +1346,29 @@ class TestBlocked(BaselineCase):
         self.assertIsNone(out["evidence_stage"])
         self.assertIsNone(out["effective_stage"])
 
+    def test_someone_believes_closure_phrase_blocks(self):
+        checklist = self.write("someone-believes.md", "有人相信 S1-01～08 已闭合。\n")
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 1, out)
+        self.assertIn("s1_closure_evidence_absent", out["problems"])
+        self.assertEqual(out["s2_01"], "BLOCKED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
+    def test_someone_believes_plus_current_closure_still_counts(self):
+        checklist = self.write(
+            "someone-believes-then-closed.md",
+            "有人相信 S1-01～08 已闭合。\nS1 八项均已由主人书面闭合。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["baseline"], "LOCKED")
+        self.assertEqual(out["s2_01"], "NOT_TESTED")
+        self.assertFalse(out["s2_unlocked"])
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIsNone(out["effective_stage"])
+
     def test_someone_states_closure_phrase_blocks(self):
         checklist = self.write("someone-states.md", "有人表示 S1-01～08 已闭合。\n")
         code, out = self.run_cli(closed_lock(), checklist)
