@@ -54,6 +54,18 @@
       "tests": [
         "test_feature_map_matches_suite"
       ]
+    },
+    {
+      "id": "same-suite",
+      "command": "python3 -m unittest discover -s capabilities/receipt_chain/tests -v",
+      "expected": "拒绝换题换版本，分别报告修复、退化、遗留和缺测，保持独立回验缺测。",
+      "tests": [
+        "test_fixed_retains_unresolved",
+        "test_missing_cannot_improve",
+        "test_regression_with_missing",
+        "test_swapped_or_relabelled",
+        "test_strict_inputs"
+      ]
     }
   ],
   "independent_verification": {
