@@ -120,10 +120,13 @@ class AdmissionInventoryTest(unittest.TestCase):
             code, out = admission.assess(root, head)
             parsed = json.loads(out)
             self.assertEqual(code, 1)
-            self.assertNotEqual(parsed["gates"]["S2-01"]["status"], "PASS")
+            self.assertEqual(parsed["gates"]["S2-01"]["status"], "NOT_TESTED")
             self.assertIs(parsed["s2_admitted"], False)
             self.assertIsNone(parsed["evidence_stage"])
             self.assertIsNone(parsed["effective_stage"])
+            for gate_id, body in parsed["gates"].items():
+                self.assertNotEqual(body["status"], "PASS", gate_id)
+                self.assertNotEqual(body["status"], "EVIDENCE_PRESENT", gate_id)
 
     def test_fixture_ledger_does_not_count_as_streak(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -139,16 +142,75 @@ class AdmissionInventoryTest(unittest.TestCase):
             self.assertEqual(code, 1)
 
     def test_challenge_directory_fails_closed(self):
+        for dirname in ("reserved-challenges", "hidden-challenges", "retention", "保留题库"):
+            with self.subTest(dirname=dirname):
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    head = init_repo(root)
+                    write(root / "watch" / "s1-ruling-checklist.md", "S1-01～08 仍未闭合。\n")
+                    (root / dirname).mkdir()
+                    write(root / dirname / "secret.txt", "do-not-copy\n")
+                    code, out = admission.assess(root, head)
+                    parsed = json.loads(out)
+                    self.assertEqual(code, 1)
+                    self.assertEqual(parsed["gates"]["S2-07"]["status"], "FAIL")
+                    self.assertIs(parsed["s2_admitted"], False)
+                    self.assertNotIn(b"do-not-copy", out)
+
+    def test_s2_02_reads_feature_maps(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             head = init_repo(root)
             write(root / "watch" / "s1-ruling-checklist.md", "S1-01～08 仍未闭合。\n")
-            (root / "reserved-challenges").mkdir()
-            write(root / "reserved-challenges" / "secret.txt", "do-not-copy\n")
             code, out = admission.assess(root, head)
             parsed = json.loads(out)
+            self.assertEqual(parsed["gates"]["S2-02"]["status"], "BLOCKED")
+            self.assertIn("no_capability_maps", parsed["gates"]["S2-02"]["reasons"])
+            write(
+                root / "capabilities" / "demo" / "feature-map.json",
+                json.dumps({
+                    "producer": "fixture",
+                    "steps": [{
+                        "id": "one",
+                        "command": "true",
+                        "expected": "ok",
+                        "measured_source": "fixture",
+                    }],
+                    "independent_verification": {
+                        "status": "reproduced",
+                        "verifier": "other",
+                        "head_sha": "0" * 40,
+                    },
+                }) + "\n",
+            )
+            code, out = admission.assess(root, head)
+            parsed = json.loads(out)
+            maps = parsed["gates"]["S2-02"]["evidence"]["maps"]
+            self.assertEqual(len(maps), 1)
+            self.assertEqual(maps[0]["path"], "capabilities/demo/feature-map.json")
+            self.assertEqual(maps[0]["exit_code"], 1)
+            self.assertIn("coverage_missing", maps[0]["findings"])
+            self.assertIn("stale_map_sha", maps[0]["findings"])
+            self.assertEqual(parsed["gates"]["S2-02"]["status"], "BLOCKED")
             self.assertEqual(code, 1)
-            self.assertEqual(parsed["gates"]["S2-07"]["status"], "FAIL")
+
+    def test_s2_01_checks_public_paths_without_admitting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            head = init_repo(root)
+            write(root / "watch" / "s1-ruling-checklist.md", "主人确认：S1-01～08 已闭合。\n")
+            write(root / "watch" / "s1-report-original.md", "original report bytes\n")
+            write(root / "watch" / "s1-frozen.zip", "not-a-real-zip\n")
+            write(root / "watch" / "s1-closure-receipt.json", "{}\n")
+            code, out = admission.assess(root, head)
+            parsed = json.loads(out)
+            reasons = parsed["gates"]["S2-01"]["reasons"]
+            self.assertEqual(parsed["gates"]["S2-01"]["status"], "NOT_TESTED")
+            self.assertIn("s1_report_present_but_not_authenticated_here", reasons)
+            self.assertIn("frozen_zip_present_but_rerun_not_tested", reasons)
+            self.assertIn("s1_closure_receipt_present_but_not_authenticated_here", reasons)
+            self.assertNotIn("s1_report_original_absent", reasons)
+            self.assertEqual(code, 1)
             self.assertIs(parsed["s2_admitted"], False)
 
     def test_output_is_deterministic_and_read_only(self):

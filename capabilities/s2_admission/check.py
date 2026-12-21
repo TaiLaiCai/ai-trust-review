@@ -36,6 +36,18 @@ REAL_LEDGER_CANDIDATES = (
     "control/gate/events.jsonl",
     "watch/s2-qualified-tasks.jsonl",
 )
+S1_REPORT_CANDIDATES = (
+    "submissions/s1-report-original.md",
+    "watch/s1-report-original.md",
+)
+FROZEN_ZIP_CANDIDATES = (
+    "authorized-only/s1-frozen.zip",
+    "watch/s1-frozen.zip",
+)
+S1_CLOSURE_RECEIPT_CANDIDATES = (
+    "watch/s1-closure-receipt.json",
+    "docs/reviews/s1-closure-receipt.json",
+)
 CHALLENGE_DIR_NAMES = frozenset({
     "reserved-challenges",
     "hidden-challenges",
@@ -109,11 +121,26 @@ def inventory_s2_01(root):
         reasons.append("s1_gates_still_open")
     if LIMITED_PASS_MARK in text:
         reasons.append("s1_limited_pass_is_not_baseline")
-    reasons.append("s1_report_original_absent")
-    reasons.append("frozen_zip_rerun_not_tested")
-    reasons.append("s1_closure_receipt_absent")
-    # Absence of the open-gate sentence is not closure. Without a pinned S1
-    # report original and a non-author rerun, S2-01 cannot pass.
+    report_present = [rel for rel in S1_REPORT_CANDIDATES if (root / rel).is_file()]
+    zip_present = [rel for rel in FROZEN_ZIP_CANDIDATES if (root / rel).is_file()]
+    receipt_present = [rel for rel in S1_CLOSURE_RECEIPT_CANDIDATES if (root / rel).is_file()]
+    evidence["s1_report_candidates_present"] = report_present
+    evidence["frozen_zip_candidates_present"] = zip_present
+    evidence["s1_closure_receipt_candidates_present"] = receipt_present
+    if not report_present:
+        reasons.append("s1_report_original_absent")
+    else:
+        reasons.append("s1_report_present_but_not_authenticated_here")
+    if not zip_present:
+        reasons.append("frozen_zip_rerun_not_tested")
+    else:
+        reasons.append("frozen_zip_present_but_rerun_not_tested")
+    if not receipt_present:
+        reasons.append("s1_closure_receipt_absent")
+    else:
+        reasons.append("s1_closure_receipt_present_but_not_authenticated_here")
+    # Absence of the open-gate sentence is not closure. Presence of a public
+    # file is not authentication. This version never marks S2-01 EVIDENCE_PRESENT.
     status = "BLOCKED" if "s1_gates_still_open" in reasons or "s1_limited_pass_is_not_baseline" in reasons else "NOT_TESTED"
     return gate(status, reasons, evidence)
 

@@ -2,7 +2,7 @@
 
 Refs #6。把阶段 2 的 S2-01～S2-08 收成只读盘点：对照公开记录列出缺口，失败关闭。本能力不写 `evidence_stage` / `effective_stage`，不认证主人身份，不把 S1 限域通过写成 S1 基线完整，不把夹具账本或单测全绿写成合格连胜。
 
-退出 0 只可能表示「公开证据齐、仍待主人裁定」。当前仓库到不了这一步。退出 0 **不是** S2 准入，也不是阶段变更。
+本版只报告缺口，八项都不会标成 `EVIDENCE_PRESENT`，因此退出 0 / `PENDING_OWNER_RULING` 在本版不可达。退出 0 **不是** S2 准入，也不是阶段变更。
 
 ## 冻结契约
 
@@ -13,12 +13,12 @@ python3 -m unittest discover -s capabilities/s2_admission/tests -v
 ```
 
 - `--head-sha` 必须是 40 位小写十六进制，且等于该 `--root` 的 `git rev-parse HEAD`。不符记 `stale_head_sha`，退出 1。
-- `--version` 打印 `v1` 与本文件 sha256。
+- `--version` 打印 `v1` 与 `check.py` 的 sha256。
 - 输出为键排序 canonical JSON。`s2_admitted` 恒为 `false`。`evidence_stage` 与 `effective_stage` 恒为 `null`。
 
 | 退出码 | result | 含义 |
 |---|---|---|
-| 0 | PENDING_OWNER_RULING | 八项公开证据都标成 EVIDENCE_PRESENT；仍待主人裁定，不是准入 |
+| 0 | PENDING_OWNER_RULING | 保留给后续版本：八项都标成 EVIDENCE_PRESENT 时仍待主人裁定。本版不可达 |
 | 1 | NOT_ADMITTED | 至少一项未满足，或 head 过期 |
 | 2 | 用法错误 | 缺参数 |
 | 5 | INPUT_ERROR | 根目录、SHA 或 git HEAD 不可用 |
@@ -27,8 +27,8 @@ python3 -m unittest discover -s capabilities/s2_admission/tests -v
 
 | 门槛 | 当前公开记录上的失败关闭 |
 |---|---|
-| S2-01 | 清单仍写 S1-01～08 未闭合或限域通过 → `BLOCKED`。清单里没有「仍未闭合」也不等于闭合。S1 报告原件、冻结 ZIP 复跑、闭合回执缺失 → 不得 PASS |
-| S2-02 | 调用 [loop_closure map_coverage](../loop_closure/map_coverage.py) 检查现有能力地图。缺实测来源、缺回执、`independent_verification` 不是 reproduced → `BLOCKED` |
+| S2-01 | 清单仍写 S1-01～08 未闭合或限域通过 → `BLOCKED`。清单里没有「仍未闭合」也不等于闭合。按固定公开路径实查 S1 报告原件、冻结 ZIP、闭合回执；文件缺失或出现都不标齐证，也不得 PASS |
+| S2-02 | 调用 [loop_closure map_coverage](../loop_closure/map_coverage.py) 检查现有能力地图。本版对每张地图固定传入回执与钉住 SHA 为 `None`。缺实测来源、缺回执、`independent_verification` 不是 reproduced → `BLOCKED`。即使夹具地图自称 reproduced，本版仍因缺仓内回执与钉住 SHA 记 `BLOCKED` |
 | S2-03 | 检测器组件在库不等于已受审。独立审阅与 LS-6/9/10 记 `NOT_TESTED` |
 | S2-04 | 合成维护原型不是真实闭环 C。真实纠正单登记缺失 → `NOT_TESTED` |
 | S2-05 | `control/gate/example` 与 `event_gate/example` 是夹具，连胜记 0。没有经认证的真实合格任务账本 → `NOT_TESTED` |

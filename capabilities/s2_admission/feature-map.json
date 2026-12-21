@@ -5,7 +5,7 @@
   "steps": [
     {
       "id": "current-repo-not-admitted",
-      "command": "python3 capabilities/s2_admission/check.py --root . --head-sha HEAD",
+      "command": "python3 capabilities/s2_admission/check.py --root . --head-sha \"$(git rev-parse HEAD)\"",
       "expected": "exit 1 NOT_ADMITTED; s2_admitted false; evidence_stage and effective_stage null; S2-01 BLOCKED while S1 gates remain open",
       "tests": [
         "test_current_repo_is_not_admitted",
@@ -18,7 +18,8 @@
       "expected": "missing open-gate sentence stays NOT_TESTED; claimed closure text does not set s2_admitted or evidence_stage",
       "tests": [
         "test_missing_open_gate_sentence_is_not_closure",
-        "test_claimed_closure_text_does_not_admit"
+        "test_claimed_closure_text_does_not_admit",
+        "test_s2_01_checks_public_paths_without_admitting"
       ]
     },
     {
@@ -28,6 +29,7 @@
       "tests": [
         "test_fixture_ledger_does_not_count_as_streak",
         "test_challenge_directory_fails_closed",
+        "test_s2_02_reads_feature_maps",
         "test_stale_head_is_finding",
         "test_bad_head_is_input_error"
       ]
