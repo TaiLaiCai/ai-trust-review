@@ -1,0 +1,51 @@
+{
+  "capability": "s2-admission/v1",
+  "version": "1",
+  "producer": "Cursor Cloud Agent inventory on shared TaiLaiCai account; not an independent verifier",
+  "steps": [
+    {
+      "id": "current-repo-not-admitted",
+      "command": "python3 capabilities/s2_admission/check.py --root . --head-sha HEAD",
+      "expected": "exit 1 NOT_ADMITTED; s2_admitted false; evidence_stage and effective_stage null; S2-01 BLOCKED while S1 gates remain open",
+      "tests": [
+        "test_current_repo_is_not_admitted",
+        "test_cli_current_repo_exit_1"
+      ]
+    },
+    {
+      "id": "closure-text-is-not-admission",
+      "command": "python3 -m unittest discover -s capabilities/s2_admission/tests -v",
+      "expected": "missing open-gate sentence stays NOT_TESTED; claimed closure text does not set s2_admitted or evidence_stage",
+      "tests": [
+        "test_missing_open_gate_sentence_is_not_closure",
+        "test_claimed_closure_text_does_not_admit"
+      ]
+    },
+    {
+      "id": "fixtures-and-challenges",
+      "command": "python3 -m unittest discover -s capabilities/s2_admission/tests -v",
+      "expected": "example ledgers do not create a streak; reserved challenge directories FAIL; stale or malformed head fails closed",
+      "tests": [
+        "test_fixture_ledger_does_not_count_as_streak",
+        "test_challenge_directory_fails_closed",
+        "test_stale_head_is_finding",
+        "test_bad_head_is_input_error"
+      ]
+    },
+    {
+      "id": "fingerprint",
+      "command": "python3 capabilities/s2_admission/check.py --version",
+      "expected": "exit 0 printing v1 plus sha256 of check.py",
+      "tests": [
+        "test_version_fingerprint",
+        "test_output_is_deterministic_and_read_only",
+        "test_usage_error_exit_2"
+      ]
+    }
+  ],
+  "independent_verification": {
+    "status": "NOT_TESTED",
+    "verifier": null,
+    "head_sha": null
+  }
+}

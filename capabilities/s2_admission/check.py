@@ -1,0 +1,311 @@
+#!/usr/bin/env python3
+"""S2 admission inventory. Fail-closed. Exit 0 is not S2 admission.
+
+Reads public repository records and reports S2-01..S2-08. Does not write
+evidence_stage or effective_stage, does not authenticate a ruler, and does
+not treat a scoped S1 pass, a fixture ledger, or a unit-test green as a
+qualified business streak.
+"""
+import argparse
+import hashlib
+import importlib.util
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+VERSION = "v1"
+SCHEMA = "s2-admission/v1"
+HEAD = re.compile(r"[0-9a-f]{40}")
+MAX_BYTES = 1024 * 1024
+GATES = ("S2-01", "S2-02", "S2-03", "S2-04", "S2-05", "S2-06", "S2-07", "S2-08")
+SCOPE = (
+    "public-record inventory only; exit 0 is not S2 admission, not a stage "
+    "change, and not an owner ruling"
+)
+OPEN_GATES_MARK = "S1-01～08 仍未闭合"
+LIMITED_PASS_MARK = "限域通过"
+FIXTURE_LEDGERS = (
+    "control/gate/example/ledger.json",
+    "control/gate/example/events.jsonl",
+    "capabilities/event_gate/example/ledger.jsonl",
+)
+REAL_LEDGER_CANDIDATES = (
+    "control/gate/ledger.json",
+    "control/gate/events.jsonl",
+    "watch/s2-qualified-tasks.jsonl",
+)
+CHALLENGE_DIR_NAMES = frozenset({
+    "reserved-challenges",
+    "hidden-challenges",
+    "retention",
+    "保留题库",
+})
+
+
+class InputError(ValueError):
+    pass
+
+
+def canonical(value):
+    return (json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode()
+
+
+def sha256_bytes(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def read_bounded(path):
+    raw = path.read_bytes()
+    if not raw or len(raw) > MAX_BYTES:
+        raise InputError(f"expected bounded non-empty bytes: {path}")
+    return raw
+
+
+def load_map_coverage():
+    path = Path(__file__).resolve().parents[1] / "loop_closure" / "map_coverage.py"
+    spec = importlib.util.spec_from_file_location("s2_admission_map_coverage", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def git_head(root):
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "HEAD"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except OSError as error:
+        raise InputError(f"git rev-parse failed: {error}") from error
+    if completed.returncode != 0:
+        raise InputError("git rev-parse HEAD failed")
+    head = completed.stdout.strip()
+    if not HEAD.fullmatch(head):
+        raise InputError("git HEAD is not a 40-char lowercase sha")
+    return head
+
+
+def gate(status, reasons, evidence=None):
+    body = {"status": status, "reasons": list(reasons)}
+    if evidence:
+        body["evidence"] = evidence
+    return body
+
+
+def inventory_s2_01(root):
+    reasons = []
+    evidence = {}
+    checklist = root / "watch" / "s1-ruling-checklist.md"
+    if not checklist.is_file():
+        return gate("BLOCKED", ["s1_checklist_absent"])
+    raw = read_bounded(checklist)
+    text = raw.decode("utf-8")
+    evidence["s1_checklist_sha256"] = sha256_bytes(raw)
+    if OPEN_GATES_MARK in text:
+        reasons.append("s1_gates_still_open")
+    if LIMITED_PASS_MARK in text:
+        reasons.append("s1_limited_pass_is_not_baseline")
+    reasons.append("s1_report_original_absent")
+    reasons.append("frozen_zip_rerun_not_tested")
+    reasons.append("s1_closure_receipt_absent")
+    # Absence of the open-gate sentence is not closure. Without a pinned S1
+    # report original and a non-author rerun, S2-01 cannot pass.
+    status = "BLOCKED" if "s1_gates_still_open" in reasons or "s1_limited_pass_is_not_baseline" in reasons else "NOT_TESTED"
+    return gate(status, reasons, evidence)
+
+
+def inventory_s2_02(root, maps):
+    reasons = []
+    evidence = {"maps": []}
+    paths = sorted((root / "capabilities").glob("*/feature-map.json"))
+    if not paths:
+        return gate("BLOCKED", ["no_capability_maps"])
+    blocked = False
+    for path in paths:
+        rel = path.relative_to(root).as_posix()
+        raw = read_bounded(path)
+        code, out = maps.assess_capability_map(raw, None, None, None)
+        parsed = json.loads(out)
+        findings = sorted({item["finding"] for item in parsed.get("findings", [])})
+        evidence["maps"].append({
+            "path": rel,
+            "sha256": sha256_bytes(raw),
+            "exit_code": code,
+            "findings": findings,
+        })
+        if code != 0:
+            blocked = True
+    if blocked:
+        reasons.append("capability_maps_not_independently_rerun")
+        reasons.append("measured_source_or_receipt_missing")
+        return gate("BLOCKED", reasons, evidence)
+    reasons.append("independent_full_rerun_not_tested")
+    return gate("NOT_TESTED", reasons, evidence)
+
+
+def inventory_s2_03(root):
+    reasons = ["detector_independent_review_not_tested", "ls6_ls9_ls10_not_tested"]
+    evidence = {}
+    detect = root / "capabilities" / "loop_closure" / "detect.py"
+    history = root / "control" / "loop_status" / "history.py"
+    if not detect.is_file() or not history.is_file():
+        return gate("BLOCKED", ["detector_component_absent"])
+    evidence["loop_closure_detect_sha256"] = sha256_bytes(read_bounded(detect))
+    evidence["loop_status_history_sha256"] = sha256_bytes(read_bounded(history))
+    readme = root / "capabilities" / "loop_closure" / "README.md"
+    if readme.is_file():
+        text = read_bounded(readme).decode("utf-8")
+        evidence["loop_closure_readme_sha256"] = sha256_bytes(text.encode("utf-8"))
+        if "LS-6" in text and "仍未实现" in text:
+            reasons.append("loop_closure_records_ls6_unimplemented")
+    return gate("NOT_TESTED", reasons, evidence)
+
+
+def inventory_s2_04(root):
+    reasons = ["real_correction_loop_not_tested", "closed_ticket_registry_absent"]
+    proto = root / "capabilities" / "maintenance_prototype"
+    evidence = {"maintenance_prototype_present": proto.is_dir()}
+    if proto.is_dir():
+        reasons.append("synthetic_prototype_is_not_real_c_loop")
+    return gate("NOT_TESTED", reasons, evidence)
+
+
+def inventory_s2_05(root):
+    reasons = ["qualified_real_task_streak_not_tested", "fixture_ledger_does_not_count"]
+    evidence = {"streak": 0, "fixture_ledgers_present": []}
+    for rel in FIXTURE_LEDGERS:
+        if (root / rel).is_file():
+            evidence["fixture_ledgers_present"].append(rel)
+    real = [rel for rel in REAL_LEDGER_CANDIDATES if (root / rel).is_file()]
+    evidence["real_ledger_candidates_present"] = real
+    if real:
+        reasons.append("real_ledger_present_but_events_not_authenticated_here")
+        return gate("NOT_TESTED", reasons, evidence)
+    reasons.append("real_qualified_task_ledger_absent")
+    return gate("NOT_TESTED", reasons, evidence)
+
+
+def inventory_s2_06(root):
+    reasons = [
+        "authenticated_business_receipts_absent",
+        "producer_verifier_separation_not_tested_on_real_tasks",
+    ]
+    identity = root / "capabilities" / "message_identity" / "check.py"
+    evidence = {"message_identity_present": identity.is_file()}
+    if identity.is_file():
+        reasons.append("adapter_present_is_not_real_sender_evidence")
+    return gate("NOT_TESTED", reasons, evidence)
+
+
+def inventory_s2_07(root):
+    reasons = ["hidden_challenges_held_outside_this_repo"]
+    leaked = []
+    for path in root.rglob("*"):
+        if ".git" in path.parts:
+            continue
+        if path.is_dir() and path.name in CHALLENGE_DIR_NAMES:
+            leaked.append(path.relative_to(root).as_posix())
+    if leaked:
+        return gate("FAIL", ["reserved_challenge_material_in_repo"], {"paths": leaked})
+    reasons.append("three_challenge_rounds_not_tested")
+    return gate("NOT_TESTED", reasons)
+
+
+def inventory_s2_08(root):
+    reasons = [
+        "human_merge_still_required",
+        "platform_apply_readback_not_tested",
+        "rollback_path_not_tested_on_real_root",
+    ]
+    trigger = root / "capabilities" / "durable_trigger"
+    evidence = {"durable_trigger_present": trigger.is_dir()}
+    if trigger.is_dir():
+        reasons.append("tool_present_is_not_verified_rollback")
+    return gate("NOT_TESTED", reasons, evidence)
+
+
+def assess(root, expected_head_sha):
+    try:
+        root = Path(root).resolve()
+        if not root.is_dir():
+            raise InputError("root must be a directory")
+        if not isinstance(expected_head_sha, str) or not HEAD.fullmatch(expected_head_sha):
+            raise InputError("expected head sha must be 40 lowercase hex chars")
+        actual_head = git_head(root)
+        maps = load_map_coverage()
+        gates = {
+            "S2-01": inventory_s2_01(root),
+            "S2-02": inventory_s2_02(root, maps),
+            "S2-03": inventory_s2_03(root),
+            "S2-04": inventory_s2_04(root),
+            "S2-05": inventory_s2_05(root),
+            "S2-06": inventory_s2_06(root),
+            "S2-07": inventory_s2_07(root),
+            "S2-08": inventory_s2_08(root),
+        }
+        findings = []
+        if actual_head != expected_head_sha:
+            findings.append({
+                "finding": "stale_head_sha",
+                "detail": f"repo {actual_head} expected {expected_head_sha}",
+            })
+        for gate_id in GATES:
+            status = gates[gate_id]["status"]
+            if status != "EVIDENCE_PRESENT":
+                findings.append({"finding": "gate_not_satisfied", "detail": f"{gate_id} {status}"})
+        findings.sort(key=lambda item: (item["finding"], item["detail"]))
+        # Even a complete inventory cannot admit S2. Owner ruling is separate.
+        admitted = False
+        evidence_complete = all(gates[gate_id]["status"] == "EVIDENCE_PRESENT" for gate_id in GATES)
+        if findings:
+            code = 1
+            result = "NOT_ADMITTED"
+        elif evidence_complete:
+            code = 0
+            result = "PENDING_OWNER_RULING"
+        else:
+            code = 1
+            result = "NOT_ADMITTED"
+        body = {
+            "schema_version": SCHEMA,
+            "head_sha": actual_head,
+            "expected_head_sha": expected_head_sha,
+            "s2_admitted": admitted,
+            "evidence_stage": None,
+            "effective_stage": None,
+            "gates": gates,
+            "findings": findings,
+            "result": result,
+            "scope": SCOPE,
+        }
+        return code, canonical(body)
+    except Exception as error:
+        return 5, canonical({"result": "INPUT_ERROR", "reason": str(error), "s2_admitted": False,
+                             "evidence_stage": None, "effective_stage": None})
+
+
+def main(argv=None):
+    if argv is None:
+        argv = sys.argv[1:]
+    if argv == ["--version"]:
+        digest = sha256_bytes(Path(__file__).read_bytes())
+        print(f"{VERSION} {digest}")
+        return 0
+    parser = argparse.ArgumentParser(prog="check.py")
+    parser.add_argument("--root", required=True)
+    parser.add_argument("--head-sha", required=True)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as error:
+        return 2 if error.code else 0
+    code, out = assess(args.root, args.head_sha)
+    sys.stdout.buffer.write(out)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

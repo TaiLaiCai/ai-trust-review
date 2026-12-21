@@ -1,0 +1,50 @@
+# S2 准入盘点 · s2_admission/v1
+
+Refs #6。把阶段 2 的 S2-01～S2-08 收成只读盘点：对照公开记录列出缺口，失败关闭。本能力不写 `evidence_stage` / `effective_stage`，不认证主人身份，不把 S1 限域通过写成 S1 基线完整，不把夹具账本或单测全绿写成合格连胜。
+
+退出 0 只可能表示「公开证据齐、仍待主人裁定」。当前仓库到不了这一步。退出 0 **不是** S2 准入，也不是阶段变更。
+
+## 冻结契约
+
+```bash
+python3 capabilities/s2_admission/check.py --root . --head-sha "$(git rev-parse HEAD)"
+python3 capabilities/s2_admission/check.py --version
+python3 -m unittest discover -s capabilities/s2_admission/tests -v
+```
+
+- `--head-sha` 必须是 40 位小写十六进制，且等于该 `--root` 的 `git rev-parse HEAD`。不符记 `stale_head_sha`，退出 1。
+- `--version` 打印 `v1` 与本文件 sha256。
+- 输出为键排序 canonical JSON。`s2_admitted` 恒为 `false`。`evidence_stage` 与 `effective_stage` 恒为 `null`。
+
+| 退出码 | result | 含义 |
+|---|---|---|
+| 0 | PENDING_OWNER_RULING | 八项公开证据都标成 EVIDENCE_PRESENT；仍待主人裁定，不是准入 |
+| 1 | NOT_ADMITTED | 至少一项未满足，或 head 过期 |
+| 2 | 用法错误 | 缺参数 |
+| 5 | INPUT_ERROR | 根目录、SHA 或 git HEAD 不可用 |
+
+## 各项怎么判
+
+| 门槛 | 当前公开记录上的失败关闭 |
+|---|---|
+| S2-01 | 清单仍写 S1-01～08 未闭合或限域通过 → `BLOCKED`。清单里没有「仍未闭合」也不等于闭合。S1 报告原件、冻结 ZIP 复跑、闭合回执缺失 → 不得 PASS |
+| S2-02 | 调用 [loop_closure map_coverage](../loop_closure/map_coverage.py) 检查现有能力地图。缺实测来源、缺回执、`independent_verification` 不是 reproduced → `BLOCKED` |
+| S2-03 | 检测器组件在库不等于已受审。独立审阅与 LS-6/9/10 记 `NOT_TESTED` |
+| S2-04 | 合成维护原型不是真实闭环 C。真实纠正单登记缺失 → `NOT_TESTED` |
+| S2-05 | `control/gate/example` 与 `event_gate/example` 是夹具，连胜记 0。没有经认证的真实合格任务账本 → `NOT_TESTED` |
+| S2-06 | 身份适配器在库不等于真实业务回执已核 → `NOT_TESTED` |
+| S2-07 | 保留挑战不得进入本仓库。发现 `reserved-challenges` / `hidden-challenges` / `retention` / `保留题库` 目录 → `FAIL`。否则三轮挑战 `NOT_TESTED` |
+| S2-08 | `durable_trigger` 在库不等于真实根上的应用读回与回滚已验证。人审合入仍要 → `NOT_TESTED` |
+
+清单正文、PR 评论、CI 全绿、限域通过，都不能把任何一项改写成 PASS。
+
+## 边界
+
+- 不改控制面、保留题库、验收期望值或分支保护。
+- 不读取、不复制保留挑战正文。
+- 不代替非作者独立复跑，不代替主人 S2 晋级裁定。
+- 同账号自测不能自签验收。`independent_verification` 保持 `NOT_TESTED`。
+
+## 回滚
+
+删除 `capabilities/s2_admission/` 即可。`capability-tests` 自动发现能力目录，不改 CI 工作流。
