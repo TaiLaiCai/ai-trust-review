@@ -101,6 +101,21 @@ def git_head(root):
     return head
 
 
+def worktree_dirty(root):
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(root), "status", "--porcelain"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except OSError as error:
+        raise InputError(f"git status failed: {error}") from error
+    if completed.returncode != 0:
+        raise InputError("git status failed")
+    return bool(completed.stdout.strip())
+
+
 def gate(status, reasons, evidence=None):
     body = {"status": status, "reasons": list(reasons)}
     if evidence:
@@ -154,7 +169,17 @@ def inventory_s2_02(root, maps):
     blocked = False
     for path in paths:
         rel = path.relative_to(root).as_posix()
-        raw = read_bounded(path)
+        try:
+            raw = read_bounded(path)
+        except InputError:
+            evidence["maps"].append({
+                "path": rel,
+                "sha256": None,
+                "exit_code": 5,
+                "findings": ["map_unreadable"],
+            })
+            blocked = True
+            continue
         code, out = maps.assess_capability_map(raw, None, None, None)
         parsed = json.loads(out)
         findings = sorted({item["finding"] for item in parsed.get("findings", [])})
@@ -263,6 +288,7 @@ def assess(root, expected_head_sha):
         if not isinstance(expected_head_sha, str) or not HEAD.fullmatch(expected_head_sha):
             raise InputError("expected head sha must be 40 lowercase hex chars")
         actual_head = git_head(root)
+        dirty = worktree_dirty(root)
         maps = load_map_coverage()
         gates = {
             "S2-01": inventory_s2_01(root),
@@ -279,6 +305,11 @@ def assess(root, expected_head_sha):
             findings.append({
                 "finding": "stale_head_sha",
                 "detail": f"repo {actual_head} expected {expected_head_sha}",
+            })
+        if dirty:
+            findings.append({
+                "finding": "dirty_worktree",
+                "detail": "working tree differs from HEAD; evidence bytes are worktree bytes",
             })
         for gate_id in GATES:
             status = gates[gate_id]["status"]
@@ -301,6 +332,7 @@ def assess(root, expected_head_sha):
             "schema_version": SCHEMA,
             "head_sha": actual_head,
             "expected_head_sha": expected_head_sha,
+            "worktree_dirty": dirty,
             "s2_admitted": admitted,
             "evidence_stage": None,
             "effective_stage": None,

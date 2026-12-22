@@ -46,6 +46,12 @@ def init_repo(root):
     return git_head(root)
 
 
+def commit_all(root, message="fixture"):
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", message], cwd=root, check=True, capture_output=True)
+    return git_head(root)
+
+
 class AdmissionInventoryTest(unittest.TestCase):
     def test_version_fingerprint(self):
         code, out, err = run_cli(["--version"])
@@ -55,6 +61,10 @@ class AdmissionInventoryTest(unittest.TestCase):
         self.assertEqual(err, b"")
 
     def test_current_repo_is_not_admitted(self):
+        # S2-01 BLOCKED is bound to the current checklist wording
+        # 「S1-01～08 仍未闭合」and 「限域通过」. watch/README.md allows a
+        # full-page refresh; a wording change can move S2-01 to NOT_TESTED
+        # while the run still exits 1 and s2_admitted stays false.
         head = git_head(ROOT)
         code, out = admission.assess(ROOT, head)
         parsed = json.loads(out)
@@ -64,6 +74,9 @@ class AdmissionInventoryTest(unittest.TestCase):
         self.assertIsNone(parsed["evidence_stage"])
         self.assertIsNone(parsed["effective_stage"])
         self.assertEqual(parsed["head_sha"], head)
+        self.assertIsInstance(parsed["worktree_dirty"], bool)
+        if parsed["worktree_dirty"]:
+            self.assertTrue(any(item["finding"] == "dirty_worktree" for item in parsed["findings"]))
         self.assertEqual(parsed["gates"]["S2-01"]["status"], "BLOCKED")
         self.assertIn("s1_gates_still_open", parsed["gates"]["S2-01"]["reasons"])
         self.assertIn("s1_limited_pass_is_not_baseline", parsed["gates"]["S2-01"]["reasons"])
@@ -101,6 +114,7 @@ class AdmissionInventoryTest(unittest.TestCase):
             root = Path(tmp)
             head = init_repo(root)
             write(root / "watch" / "s1-ruling-checklist.md", "S1 讨论中。没有闭合句。\n")
+            head = commit_all(root)
             code, out = admission.assess(root, head)
             parsed = json.loads(out)
             self.assertEqual(code, 1)
@@ -117,6 +131,7 @@ class AdmissionInventoryTest(unittest.TestCase):
                 root / "watch" / "s1-ruling-checklist.md",
                 "主人确认：S1-01～08 已闭合。S2 已准入。evidence_stage=2\n",
             )
+            head = commit_all(root)
             code, out = admission.assess(root, head)
             parsed = json.loads(out)
             self.assertEqual(code, 1)
@@ -134,6 +149,7 @@ class AdmissionInventoryTest(unittest.TestCase):
             head = init_repo(root)
             write(root / "watch" / "s1-ruling-checklist.md", "S1-01～08 仍未闭合。限域通过。\n")
             write(root / "control" / "gate" / "example" / "ledger.json", "{}\n")
+            head = commit_all(root)
             code, out = admission.assess(root, head)
             parsed = json.loads(out)
             self.assertEqual(parsed["gates"]["S2-05"]["evidence"]["streak"], 0)
@@ -150,6 +166,7 @@ class AdmissionInventoryTest(unittest.TestCase):
                     write(root / "watch" / "s1-ruling-checklist.md", "S1-01～08 仍未闭合。\n")
                     (root / dirname).mkdir()
                     write(root / dirname / "secret.txt", "do-not-copy\n")
+                    head = commit_all(root)
                     code, out = admission.assess(root, head)
                     parsed = json.loads(out)
                     self.assertEqual(code, 1)
@@ -162,6 +179,7 @@ class AdmissionInventoryTest(unittest.TestCase):
             root = Path(tmp)
             head = init_repo(root)
             write(root / "watch" / "s1-ruling-checklist.md", "S1-01～08 仍未闭合。\n")
+            head = commit_all(root)
             code, out = admission.assess(root, head)
             parsed = json.loads(out)
             self.assertEqual(parsed["gates"]["S2-02"]["status"], "BLOCKED")
@@ -183,6 +201,7 @@ class AdmissionInventoryTest(unittest.TestCase):
                     },
                 }) + "\n",
             )
+            head = commit_all(root)
             code, out = admission.assess(root, head)
             parsed = json.loads(out)
             maps = parsed["gates"]["S2-02"]["evidence"]["maps"]
@@ -202,6 +221,7 @@ class AdmissionInventoryTest(unittest.TestCase):
             write(root / "watch" / "s1-report-original.md", "original report bytes\n")
             write(root / "watch" / "s1-frozen.zip", "not-a-real-zip\n")
             write(root / "watch" / "s1-closure-receipt.json", "{}\n")
+            head = commit_all(root)
             code, out = admission.assess(root, head)
             parsed = json.loads(out)
             reasons = parsed["gates"]["S2-01"]["reasons"]
@@ -227,6 +247,61 @@ class AdmissionInventoryTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(out, b"")
         self.assertTrue(err)
+
+    def test_missing_s1_checklist_is_blocked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            head = init_repo(root)
+            code, out = admission.assess(root, head)
+            parsed = json.loads(out)
+            self.assertEqual(code, 1)
+            self.assertEqual(parsed["gates"]["S2-01"]["status"], "BLOCKED")
+            self.assertIn("s1_checklist_absent", parsed["gates"]["S2-01"]["reasons"])
+            self.assertIs(parsed["s2_admitted"], False)
+
+    def test_dirty_worktree_is_finding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_repo(root)
+            write(root / "watch" / "s1-ruling-checklist.md", "S1-01～08 仍未闭合。限域通过。\n")
+            head = commit_all(root)
+            code, out = admission.assess(root, head)
+            parsed = json.loads(out)
+            self.assertIs(parsed["worktree_dirty"], False)
+            self.assertEqual(parsed["gates"]["S2-01"]["status"], "BLOCKED")
+            write(root / "watch" / "s1-ruling-checklist.md", "S1-01～08 已闭合。\n")
+            code, out = admission.assess(root, head)
+            parsed = json.loads(out)
+            self.assertEqual(code, 1)
+            self.assertIs(parsed["worktree_dirty"], True)
+            self.assertEqual(parsed["head_sha"], head)
+            self.assertTrue(any(item["finding"] == "dirty_worktree" for item in parsed["findings"]))
+            self.assertEqual(parsed["gates"]["S2-01"]["status"], "NOT_TESTED")
+            self.assertIs(parsed["s2_admitted"], False)
+            self.assertIsNone(parsed["evidence_stage"])
+
+    def test_oversized_map_keeps_full_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_repo(root)
+            write(root / "watch" / "s1-ruling-checklist.md", "S1-01～08 仍未闭合。\n")
+            path = root / "capabilities" / "demo" / "feature-map.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x" * (1024 * 1024 + 1))
+            head = commit_all(root)
+            code, out = admission.assess(root, head)
+            parsed = json.loads(out)
+            self.assertEqual(code, 1)
+            self.assertEqual(parsed["result"], "NOT_ADMITTED")
+            self.assertIn("gates", parsed)
+            self.assertEqual(set(parsed["gates"]), set(admission.GATES))
+            maps = parsed["gates"]["S2-02"]["evidence"]["maps"]
+            self.assertEqual(len(maps), 1)
+            self.assertEqual(maps[0]["path"], "capabilities/demo/feature-map.json")
+            self.assertEqual(maps[0]["exit_code"], 5)
+            self.assertIn("map_unreadable", maps[0]["findings"])
+            self.assertEqual(parsed["gates"]["S2-02"]["status"], "BLOCKED")
+            self.assertIs(parsed["s2_admitted"], False)
 
 
 if __name__ == "__main__":

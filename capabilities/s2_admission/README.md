@@ -13,22 +13,23 @@ python3 -m unittest discover -s capabilities/s2_admission/tests -v
 ```
 
 - `--head-sha` 必须是 40 位小写十六进制，且等于该 `--root` 的 `git rev-parse HEAD`。不符记 `stale_head_sha`，退出 1。
+- `head_sha` 取自 `git rev-parse HEAD`。证据字节取自工作树。`git status --porcelain` 非空时输出 `worktree_dirty=true`，并记 finding `dirty_worktree`，退出 1。干净树才把这份盘点绑到该提交。
 - `--version` 打印 `v1` 与 `check.py` 的 sha256。
 - 输出为键排序 canonical JSON。`s2_admitted` 恒为 `false`。`evidence_stage` 与 `effective_stage` 恒为 `null`。
 
 | 退出码 | result | 含义 |
 |---|---|---|
 | 0 | PENDING_OWNER_RULING | 保留给后续版本：八项都标成 EVIDENCE_PRESENT 时仍待主人裁定。本版不可达 |
-| 1 | NOT_ADMITTED | 至少一项未满足，或 head 过期 |
+| 1 | NOT_ADMITTED | 至少一项未满足，或 head 过期，或工作树相对 HEAD 不干净 |
 | 2 | 用法错误 | 缺参数 |
-| 5 | INPUT_ERROR | 根目录、SHA 或 git HEAD 不可用 |
+| 5 | INPUT_ERROR | 根目录、SHA、git HEAD 或 `git status` 不可用；或清单、检测器等盘点所读公开文件无法按 1MiB 上限读取。单张 `feature-map.json` 读失败记入 S2-02，保留整份报告 |
 
 ## 各项怎么判
 
 | 门槛 | 当前公开记录上的失败关闭 |
 |---|---|
-| S2-01 | 清单仍写 S1-01～08 未闭合或限域通过 → `BLOCKED`。清单里没有「仍未闭合」也不等于闭合。按固定公开路径实查 S1 报告原件、冻结 ZIP、闭合回执；文件缺失或出现都不标齐证，也不得 PASS |
-| S2-02 | 调用 [loop_closure map_coverage](../loop_closure/map_coverage.py) 检查现有能力地图。本版对每张地图固定传入回执与钉住 SHA 为 `None`。缺实测来源、缺回执、`independent_verification` 不是 reproduced → `BLOCKED`。即使夹具地图自称 reproduced，本版仍因缺仓内回执与钉住 SHA 记 `BLOCKED` |
+| S2-01 | 清单缺失 → `BLOCKED`。清单仍写「S1-01～08 仍未闭合」或「限域通过」→ `BLOCKED`。这两句是当前清单措辞；改写后状态可以变成 `NOT_TESTED`，仍退出 1，也不等于闭合。按固定公开路径实查 S1 报告原件、冻结 ZIP、闭合回执；文件缺失或出现都不标齐证，也不得 PASS |
+| S2-02 | 调用 [loop_closure map_coverage](../loop_closure/map_coverage.py) 检查现有能力地图。本版对每张地图固定传入回执与钉住 SHA 为 `None`。缺实测来源、缺回执、`independent_verification` 不是 reproduced → `BLOCKED`。单张地图空文件、超 1MiB 或无法读取 → 该图 `map_unreadable`，S2-02 仍 `BLOCKED`，其余门槛继续报告。即使夹具地图自称 reproduced，本版仍因缺仓内回执与钉住 SHA 记 `BLOCKED` |
 | S2-03 | 检测器组件在库不等于已受审。独立审阅与 LS-6/9/10 记 `NOT_TESTED` |
 | S2-04 | 合成维护原型不是真实闭环 C。真实纠正单登记缺失 → `NOT_TESTED` |
 | S2-05 | `control/gate/example` 与 `event_gate/example` 是夹具，连胜记 0。没有经认证的真实合格任务账本 → `NOT_TESTED` |

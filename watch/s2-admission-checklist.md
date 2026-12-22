@@ -12,7 +12,7 @@
 python3 capabilities/s2_admission/check.py --root . --head-sha "$(git rev-parse HEAD)"
 ```
 
-回执必须绑定**当前** head。旧 main `7e9a9245a8917079f5a42fc1fc6b5ea9a0bbc555` 上的工作树盘点不能自动迁移到新提交。
+回执必须绑定**当前** head，且工作树相对该 head 干净。`worktree_dirty=true` 的输出不能当作该提交的盘点。旧 main `7e9a9245a8917079f5a42fc1fc6b5ea9a0bbc555` 上的工作树盘点不能自动迁移到新提交。
 
 ## 当前门槛
 
