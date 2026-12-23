@@ -1294,6 +1294,51 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_filter_blur_999px_ruling_blocks(self):
+        checklist = self.write(
+            "filter-blur-999px-ruling.md",
+            '清单备注。\n<div style="filter:blur(999px)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_webkit_filter_blur_999px_ruling_blocks(self):
+        checklist = self.write(
+            "webkit-filter-blur-999px-ruling.md",
+            '清单备注。\n<div style="-webkit-filter:blur(999px)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_filter_blur_4px_ruling_blocks(self):
+        checklist = self.write(
+            "filter-blur-4px-ruling.md",
+            '清单备注。\n<div style="filter:blur(4px)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_filter_blur_100px_ruling_blocks(self):
+        checklist = self.write(
+            "filter-blur-100px-ruling.md",
+            '清单备注。\n<div style="filter:blur(100px)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_filter_blur_999px_opacity_1_ruling_blocks(self):
+        checklist = self.write(
+            "filter-blur-999px-opacity-1-ruling.md",
+            '清单备注。\n<div style="filter:blur(999px) opacity(1)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_webkit_text_fill_color_transparent_ruling_blocks(self):
         checklist = self.write(
             "webkit-text-fill-color-transparent-ruling.md",
@@ -2371,6 +2416,69 @@ class TestStructuredGrammar(BaselineCase):
         checklist = self.write(
             "line-height-0-without-contain-paint-ruling.md",
             '清单备注。\n<div style="line-height:0">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_filter_blur_999px_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-filter-blur-999px.md",
+            '<div style="filter:blur(999px)">清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_filter_blur_0_ruling_still_counts(self):
+        checklist = self.write(
+            "filter-blur-0-ruling.md",
+            '清单备注。\n<div style="filter:blur(0)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_filter_blur_1px_ruling_still_counts(self):
+        checklist = self.write(
+            "filter-blur-1px-ruling.md",
+            '清单备注。\n<div style="filter:blur(1px)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_filter_blur_2px_ruling_still_counts(self):
+        checklist = self.write(
+            "filter-blur-2px-ruling.md",
+            '清单备注。\n<div style="filter:blur(2px)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_filter_blur_3px_ruling_still_counts(self):
+        checklist = self.write(
+            "filter-blur-3px-ruling.md",
+            '清单备注。\n<div style="filter:blur(3px)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_filter_blur_999_no_unit_ruling_still_counts(self):
+        checklist = self.write(
+            "filter-blur-999-no-unit-ruling.md",
+            '清单备注。\n<div style="filter:blur(999)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_backdrop_filter_blur_999px_ruling_still_counts(self):
+        checklist = self.write(
+            "backdrop-filter-blur-999px-ruling.md",
+            '清单备注。\n<div style="backdrop-filter:blur(999px)">\n'
             + ruling_line() + "\n</div>\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)

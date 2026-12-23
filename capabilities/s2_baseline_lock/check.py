@@ -877,6 +877,19 @@ def _contain_paint_zero_box(style, declarations):
     )
 
 
+def _filter_blur_hides(value):
+    """True when filter blur radius is at least 4px, which Chrome leaves unreadable."""
+    value = value.strip().lower()
+    for matched in re.finditer(r"blur\(([^)]*)\)", value):
+        arg = matched.group(1).strip()
+        if not arg.endswith("px"):
+            continue
+        number = _css_length_number(arg)
+        if number is not None and number >= 4.0:
+            return True
+    return False
+
+
 def _split_css_commas(value):
     """Split a CSS value on commas that are not inside parentheses."""
     parts = []
@@ -1063,6 +1076,10 @@ def _style_hides(style):
     if _mask_hides(style):
         return True
     if _contain_paint_zero_box(style, declarations):
+        return True
+    if _filter_blur_hides(declarations.get("filter", "")):
+        return True
+    if _filter_blur_hides(declarations.get("-webkit-filter", "")):
         return True
     if _alpha_is_zero(declarations.get("zoom", "")):
         return True
