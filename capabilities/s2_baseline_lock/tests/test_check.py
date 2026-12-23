@@ -1222,6 +1222,60 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_mask_radial_transparent_gradient_ruling_blocks(self):
+        checklist = self.write(
+            "mask-radial-transparent-gradient-ruling.md",
+            '清单备注。\n<div style="mask-image:radial-gradient(transparent,transparent)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_webkit_mask_radial_transparent_gradient_ruling_blocks(self):
+        checklist = self.write(
+            "webkit-mask-radial-transparent-gradient-ruling.md",
+            '清单备注。\n<div style="-webkit-mask-image:radial-gradient(transparent,transparent)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_mask_radial_rgba0_gradient_ruling_blocks(self):
+        checklist = self.write(
+            "mask-radial-rgba0-gradient-ruling.md",
+            '清单备注。\n<div style="mask-image:radial-gradient(rgba(0,0,0,0),rgba(0,0,0,0))">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_mask_radial_hex_0000_gradient_ruling_blocks(self):
+        checklist = self.write(
+            "mask-radial-hex-0000-gradient-ruling.md",
+            '清单备注。\n<div style="mask-image:radial-gradient(#0000,#0000)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_mask_shorthand_radial_transparent_gradient_ruling_blocks(self):
+        checklist = self.write(
+            "mask-shorthand-radial-transparent-gradient-ruling.md",
+            '清单备注。\n<div style="mask:radial-gradient(transparent,transparent)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_mask_radial_circle_transparent_gradient_ruling_blocks(self):
+        checklist = self.write(
+            "mask-radial-circle-transparent-gradient-ruling.md",
+            '清单备注。\n<div style="mask-image:radial-gradient(circle,transparent,transparent)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_contain_paint_height_0_ruling_blocks(self):
         checklist = self.write(
             "contain-paint-height-0-ruling.md",
@@ -2371,6 +2425,33 @@ class TestStructuredGrammar(BaselineCase):
         checklist = self.write(
             "mask-half-gradient-ruling.md",
             '清单备注。\n<div style="mask-image:linear-gradient(black,transparent)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_transparent_radial_mask_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-transparent-radial-mask.md",
+            '<div style="mask-image:radial-gradient(transparent,transparent)">清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_mask_radial_black_gradient_ruling_still_counts(self):
+        checklist = self.write(
+            "mask-radial-black-gradient-ruling.md",
+            '清单备注。\n<div style="mask-image:radial-gradient(black,black)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_mask_radial_half_gradient_ruling_still_counts(self):
+        checklist = self.write(
+            "mask-radial-half-gradient-ruling.md",
+            '清单备注。\n<div style="mask-image:radial-gradient(black,transparent)">\n'
             + ruling_line() + "\n</div>\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)

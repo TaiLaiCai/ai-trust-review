@@ -952,8 +952,40 @@ def _linear_gradient_fully_transparent(value):
     return bool(stops) and all(_mask_stop_fully_transparent(stop) for stop in stops)
 
 
+def _radial_gradient_prefix(part):
+    """True when a radial-gradient first argument is shape, size, or position."""
+    part = part.strip().lower()
+    if not part:
+        return False
+    if part.startswith(("circle", "ellipse", "closest-", "farthest-", "at ")):
+        return True
+    if " at " in part:
+        return True
+    tokens = part.split()
+    return bool(tokens) and all(
+        token in ("circle", "ellipse") or _css_length_number(token) is not None
+        for token in tokens
+    )
+
+
+def _radial_gradient_fully_transparent(value):
+    """True when radial-gradient(...) uses only fully transparent color stops."""
+    value = value.strip().lower()
+    if not (value.startswith("radial-gradient(") and value.endswith(")")):
+        return False
+    parts = _split_css_commas(value[len("radial-gradient("):-1])
+    if not parts:
+        return False
+    stops = []
+    for index, part in enumerate(parts):
+        if index == 0 and _radial_gradient_prefix(part):
+            continue
+        stops.append(part)
+    return bool(stops) and all(_mask_stop_fully_transparent(stop) for stop in stops)
+
+
 def _mask_hides(style):
-    """True when mask / mask-image is a fully transparent linear gradient."""
+    """True when mask / mask-image is a fully transparent linear or radial gradient."""
     css = _css_unescape(_CSS_COMMENT.sub("", style)).lower().replace("!important", "")
     for part in css.split(";"):
         if ":" not in part:
@@ -961,7 +993,11 @@ def _mask_hides(style):
         key, _, val = part.partition(":")
         key = re.sub(r"\s+", "", key)
         if key in ("mask-image", "-webkit-mask-image", "mask", "-webkit-mask"):
-            if _linear_gradient_fully_transparent(re.sub(r"\s+", " ", val.strip())):
+            normalized = re.sub(r"\s+", " ", val.strip())
+            if (
+                _linear_gradient_fully_transparent(normalized)
+                or _radial_gradient_fully_transparent(normalized)
+            ):
                 return True
     return False
 
