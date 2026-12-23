@@ -1366,6 +1366,51 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_position_relative_left_neg_9999_ruling_blocks(self):
+        checklist = self.write(
+            "position-relative-left-neg-9999-ruling.md",
+            '清单备注。\n<div style="position:relative;left:-9999px">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_position_relative_left_neg_999_ruling_blocks(self):
+        checklist = self.write(
+            "position-relative-left-neg-999-ruling.md",
+            '清单备注。\n<div style="position:relative;left:-999px">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_position_relative_top_neg_9999_ruling_blocks(self):
+        checklist = self.write(
+            "position-relative-top-neg-9999-ruling.md",
+            '清单备注。\n<div style="position:relative;top:-9999px">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_position_relative_right_neg_9999_ruling_blocks(self):
+        checklist = self.write(
+            "position-relative-right-neg-9999-ruling.md",
+            '清单备注。\n<div style="position:relative;right:-9999px">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_position_relative_bottom_neg_9999_ruling_blocks(self):
+        checklist = self.write(
+            "position-relative-bottom-neg-9999-ruling.md",
+            '清单备注。\n<div style="position:relative;bottom:-9999px">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_contain_paint_height_0_ruling_blocks(self):
         checklist = self.write(
             "contain-paint-height-0-ruling.md",
@@ -2570,6 +2615,60 @@ class TestStructuredGrammar(BaselineCase):
             "visible-ruling-plus-text-indent-neg-100vw.md",
             '<div style="text-indent:-100vw">清单备注。</div>\n'
             + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_position_relative_left_neg_9999_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-position-relative-left-neg-9999.md",
+            '<div style="position:relative;left:-9999px">清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_position_relative_ruling_still_counts(self):
+        checklist = self.write(
+            "position-relative-ruling.md",
+            '清单备注。\n<div style="position:relative">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_position_relative_left_neg_10_ruling_still_counts(self):
+        checklist = self.write(
+            "position-relative-left-neg-10-ruling.md",
+            '清单备注。\n<div style="position:relative;left:-10px">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_position_relative_left_0_ruling_still_counts(self):
+        checklist = self.write(
+            "position-relative-left-0-ruling.md",
+            '清单备注。\n<div style="position:relative;left:0">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_position_sticky_left_neg_9999_ruling_still_counts(self):
+        checklist = self.write(
+            "position-sticky-left-neg-9999-ruling.md",
+            '清单备注。\n<div style="position:sticky;left:-9999px">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_position_static_left_neg_9999_ruling_still_counts(self):
+        checklist = self.write(
+            "position-static-left-neg-9999-ruling.md",
+            '清单备注。\n<div style="position:static;left:-9999px">\n'
+            + ruling_line() + "\n</div>\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_locked_not_s2(code, out)

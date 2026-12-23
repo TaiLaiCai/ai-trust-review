@@ -1108,7 +1108,7 @@ def _style_hides(style):
         return True
     if _text_indent_hides(declarations.get("text-indent", "")):
         return True
-    if declarations.get("position") in ("absolute", "fixed"):
+    if declarations.get("position") in ("absolute", "fixed", "relative"):
         for side in ("left", "top", "right", "bottom"):
             val = declarations.get(side, "")
             matched = re.match(r"-([0-9]+)", val)
