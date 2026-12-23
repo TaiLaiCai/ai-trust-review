@@ -531,6 +531,7 @@ def _style_hides(style):
         declarations.get("max-height") in ("0", "0px")
         or declarations.get("height") in ("0", "0px")
         or declarations.get("max-width") in ("0", "0px")
+        or declarations.get("width") in ("0", "0px")
     ):
         return True
     if (
