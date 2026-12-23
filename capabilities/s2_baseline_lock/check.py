@@ -472,6 +472,28 @@ def _clip_path_zero_xywh(value):
     return parts[2] in _ZERO_CLIP_RADIUS or parts[3] in _ZERO_CLIP_RADIUS
 
 
+def _clip_rect_edge(token):
+    """Normalize a clip rect edge; zeros compare equal across units."""
+    if token in _ZERO_CLIP_RADIUS:
+        return "0"
+    return token
+
+
+def _clip_path_zero_rect(value):
+    """True when clip-path:rect(...) collapses width or height to nothing."""
+    if not value.startswith("rect("):
+        return False
+    inner = value[5:]
+    if inner.endswith(")"):
+        inner = inner[:-1]
+    inner = inner.split(" round ", 1)[0]
+    parts = [part for part in inner.replace(",", " ").split() if part]
+    if len(parts) < 4:
+        return False
+    top, right, bottom, left = (_clip_rect_edge(part) for part in parts[:4])
+    return top == bottom or left == right
+
+
 _ZERO_SCALE = {"0", "0.0", "0%"}
 
 
@@ -515,6 +537,8 @@ def _style_hides(style):
     if _clip_path_zero_polygon(_clip_path_declaration(style)):
         return True
     if _clip_path_zero_xywh(_clip_path_declaration(style)):
+        return True
+    if _clip_path_zero_rect(_clip_path_declaration(style)):
         return True
     if declarations.get("clip", "").startswith("rect(0"):
         return True
