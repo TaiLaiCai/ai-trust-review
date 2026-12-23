@@ -981,6 +981,22 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_unclosed_quote_display_none_ruling_blocks(self):
+        checklist = self.write(
+            "unclosed-quote-display-none-ruling.md",
+            '清单备注。\n<div style="display:none>\n' + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_unclosed_single_quote_display_none_ruling_blocks(self):
+        checklist = self.write(
+            "unclosed-single-quote-display-none-ruling.md",
+            "清单备注。\n<div style='display:none>\n" + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_display_none_variants_ruling_block(self):
         wrappers = [
             '<div style="display : none !important">',
@@ -1262,6 +1278,23 @@ class TestStructuredGrammar(BaselineCase):
             "zoom-1-ruling.md",
             '清单备注。\n<div style="zoom:1">\n'
             + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_unclosed_quote_display_none_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-unclosed-quote-display-none.md",
+            '<div style="display:none>清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_unclosed_quote_visible_style_ruling_still_counts(self):
+        checklist = self.write(
+            "unclosed-quote-visible-style-ruling.md",
+            '清单备注。\n<div style="color:red>\n' + ruling_line() + "\n</div>\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_locked_not_s2(code, out)

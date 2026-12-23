@@ -603,9 +603,17 @@ def _parse_html_tag(text, start):
                 value_start = i
                 while i < n and text[i] != quote:
                     i += 1
-                attr_value = text[value_start:i]
                 if i < n:
+                    attr_value = text[value_start:i]
                     i += 1
+                else:
+                    # Unclosed quote: recover at '>' so a hiding style
+                    # such as display:none is still recognized.
+                    gt = text.find(">", value_start)
+                    if gt == -1:
+                        return None
+                    attr_value = text[value_start:gt]
+                    i = gt
             else:
                 value_match = re.match(r"[^\s>]*", text[i:])
                 attr_value = value_match.group(0)
