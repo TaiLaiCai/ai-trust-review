@@ -1427,6 +1427,42 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_line_height_0_overflow_y_hidden_ruling_blocks(self):
+        checklist = self.write(
+            "line-height-0-overflow-y-hidden-ruling.md",
+            '清单备注。\n<div style="line-height:0;overflow-y:hidden">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_line_height_0_0_overflow_y_hidden_ruling_blocks(self):
+        checklist = self.write(
+            "line-height-0-0-overflow-y-hidden-ruling.md",
+            '清单备注。\n<div style="line-height:0.0;overflow-y:hidden">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_line_height_0px_overflow_y_hidden_ruling_blocks(self):
+        checklist = self.write(
+            "line-height-0px-overflow-y-hidden-ruling.md",
+            '清单备注。\n<div style="line-height:0px;overflow-y:hidden">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_line_height_0_overflow_y_clip_ruling_blocks(self):
+        checklist = self.write(
+            "line-height-0-overflow-y-clip-ruling.md",
+            '清单备注。\n<div style="line-height:0;overflow-y:clip">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_display_none_ruling_blocks(self):
         checklist = self.write(
             "display-none-ruling.md",
@@ -2229,6 +2265,24 @@ class TestStructuredGrammar(BaselineCase):
         checklist = self.write(
             "height-20px-overflow-y-hidden-ruling.md",
             '清单备注。\n<div style="height:20px;overflow-y:hidden">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_line_height_0_overflow_y_hidden_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-line-height-0-overflow-y-hidden.md",
+            '<div style="line-height:0;overflow-y:hidden">清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_line_height_1_overflow_y_hidden_ruling_still_counts(self):
+        checklist = self.write(
+            "line-height-1-overflow-y-hidden-ruling.md",
+            '清单备注。\n<div style="line-height:1;overflow-y:hidden">\n'
             + ruling_line() + "\n</div>\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
