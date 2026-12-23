@@ -431,8 +431,6 @@ def _parse_html_tag(text, start):
             if not closing:
                 if "hidden" in attrs or "popover" in attrs:
                     hidden = True
-                elif "popover" in attrs:
-                    hidden = True
                 elif attrs.get("aria-hidden", "").strip().lower() == "true":
                     hidden = True
                 elif name.lower() in NON_RENDERED_ELEMENTS:
