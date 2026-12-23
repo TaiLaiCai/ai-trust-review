@@ -826,6 +826,17 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_popover_and_filter_opacity_ruling_block(self):
+        for idx, wrapper in enumerate(
+            ["<div popover>", '<div style="filter:opacity(0)">']
+        ):
+            checklist = self.write(
+                f"popover-filter-{idx}.md",
+                "清单备注。\n" + wrapper + "\n" + ruling_line() + "\n</div>\n",
+            )
+            code, out = self.run_cli(closed_lock(), checklist)
+            self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_unclosed_tag_split_limited_pass_blocks(self):
         checklist = self.write(
             "unclosed-tag-limited.md",

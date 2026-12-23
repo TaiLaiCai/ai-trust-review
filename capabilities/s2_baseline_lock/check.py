@@ -386,6 +386,8 @@ def _style_hides(style):
             matched = re.match(r"-([0-9]+)", val)
             if matched and int(matched.group(1)) >= 999:
                 return True
+    if declarations.get("filter", "").startswith("opacity(0"):
+        return True
     if declarations.get("transform", "").startswith("scale(0"):
         return True
     if declarations.get("overflow") == "hidden" and (
@@ -427,7 +429,7 @@ def _parse_html_tag(text, start):
         if text[i] == ">":
             hidden = False
             if not closing:
-                if "hidden" in attrs:
+                if "hidden" in attrs or "popover" in attrs:
                     hidden = True
                 elif attrs.get("aria-hidden", "").strip().lower() == "true":
                     hidden = True
