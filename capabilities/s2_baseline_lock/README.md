@@ -28,6 +28,7 @@ S1-RULING-V1 | ruler=<登录名> | gates=S1-01..08=CLOSED | ref=<裁定评论 UR
 - `<dialog>` 元素内的裁定行不算正向证据。未闭合的 `<dialog` 之后的文本同样不算。未带 `open` 的 dialog 对读者不展示；带 `open` 的 dialog 同样不把其中的裁定行当作正向证据。
 - `<datalist>` 元素内的裁定行不算正向证据。未闭合的 `<datalist` 之后的文本同样不算。datalist 及其子节点默认不作为页面正文展示。
 - 带 `hidden` 属性的元素内的裁定行不算正向证据。未闭合的此类开标签之后的文本同样不算。同名元素嵌套时，去掉整个外层隐藏元素，不以第一个同名闭合标签提前结束。开标签属性值里的 `>` 不提前结束该标签；写在该 `>` 之后的 `hidden` 仍使该元素内裁定行不算正向证据。
+- 带 `popover` 属性的元素内的裁定行不算正向证据。未闭合的此类开标签之后的文本同样不算。popover 默认不展示，直到被打开。
 - `aria-hidden="true"` 的元素内的裁定行不算正向证据。
 - inline `style` 使元素不可见时（例如 `display:none`、`visibility:hidden`、`opacity:0`），其中的裁定行不算正向证据。
 - `iframe`、`object`、`title`、`head`、`textarea`、`select`、`svg`、`math`、`canvas`、`video`、`audio`、`map`、`picture`、`frameset`、`noframes`、`noembed`、`applet` 内的裁定行不算正向证据。

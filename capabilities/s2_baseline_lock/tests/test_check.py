@@ -684,6 +684,22 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_popover_hidden_ruling_blocks(self):
+        checklist = self.write(
+            "popover-hidden-ruling.md",
+            "清单备注。\n<div popover>\n" + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_unclosed_popover_ruling_blocks(self):
+        checklist = self.write(
+            "unclosed-popover-ruling.md",
+            "清单备注。\n<div popover>\n" + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_div_hidden_ruling_blocks(self):
         checklist = self.write(
             "div-hidden-ruling.md",
@@ -958,6 +974,14 @@ class TestStructuralOnly(BaselineCase):
         checklist = self.write(
             "visible-ruling-plus-datalist.md",
             "<datalist>清单备注。</datalist>\n" + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_unrelated_popover_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-popover.md",
+            "<div popover>清单备注。</div>\n" + ruling_line() + "\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_locked_not_s2(code, out)
