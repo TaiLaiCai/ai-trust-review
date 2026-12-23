@@ -869,6 +869,20 @@ class TestStructuredGrammar(BaselineCase):
             code, out = self.run_cli(closed_lock(), checklist)
             self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_slot_rp_frame_portal_and_negative_margin_block(self):
+        wrappers = [
+            ("slot", "<slot>"), ("rp", "<rp>"), ("frame", "<frame>"),
+            ("portal", "<portal>"),
+            ("div", '<div style="margin-left:-9999px">'),
+        ]
+        for idx, (tag, wrapper) in enumerate(wrappers):
+            checklist = self.write(
+                f"slot-rp-{idx}.md",
+                "清单备注。\n" + wrapper + "\n" + ruling_line() + f"\n</{tag}>\n",
+            )
+            code, out = self.run_cli(closed_lock(), checklist)
+            self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_unclosed_tag_split_limited_pass_blocks(self):
         checklist = self.write(
             "unclosed-tag-limited.md",

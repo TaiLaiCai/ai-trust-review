@@ -386,6 +386,11 @@ def _style_hides(style):
             matched = re.match(r"-([0-9]+)", val)
             if matched and int(matched.group(1)) >= 999:
                 return True
+    for key, val in declarations.items():
+        if key.startswith("margin") or key in ("translate", "transform"):
+            matched = re.search(r"-([0-9]+)", val)
+            if matched and int(matched.group(1)) >= 999:
+                return True
     if declarations.get("filter", "").startswith("opacity(0"):
         return True
     if declarations.get("transform", "").startswith("scale(0"):
