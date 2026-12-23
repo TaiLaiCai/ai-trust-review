@@ -236,10 +236,20 @@ def parse_ruling_line(line):
     }
 
 
+def strip_html_comments_for_rulings(text):
+    """Drop HTML comments so a hidden ruling line is not positive evidence."""
+    text = HTML_COMMENT.sub("", text)
+    start = text.find("<!--")
+    if start != -1:
+        return text[:start]
+    return text
+
+
 def iter_structured_rulings(text):
     """Yield exact ruling lines that stand alone or fill a fenced block."""
     if not isinstance(text, str):
         return
+    text = strip_html_comments_for_rulings(text)
     lines = text.split("\n")
     i = 0
     n = len(lines)
