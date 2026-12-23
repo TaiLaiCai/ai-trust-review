@@ -230,6 +230,14 @@ class TestBlocked(BaselineCase):
         self.assertIn("s1_closure_evidence_absent", out["problems"])
         self.assertNotIn("s1_gates_still_open", out["problems"])
 
+    def test_limited_pass_in_html_attribute_blocks(self):
+        checklist = self.write(
+            "limited-pass-in-html-attribute.md",
+            '<img alt="限域通过">\n' + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_limited_pass_is_not_baseline")
+
     def test_empty_checklist_blocks(self):
         checklist = self.write("empty.md", "\n")
         code, out = self.run_cli(closed_lock(), checklist)

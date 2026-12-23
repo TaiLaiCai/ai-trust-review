@@ -132,6 +132,17 @@ def decode_html_markup(text):
         current = nxt
 
 
+def decode_html_keeping_tags(text):
+    """Decode entities and drop comments, but keep tags so attribute text still matches."""
+    current = text
+    while True:
+        nxt = html.unescape(current)
+        nxt = HTML_COMMENT.sub("", nxt)
+        if nxt == current:
+            return nxt
+        current = nxt
+
+
 MD_IMAGE_INLINE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
 MD_LINK_INLINE = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 MD_LINK_REF = re.compile(r"\[([^\]]*)\]\[[^\]]*\]")
@@ -332,11 +343,16 @@ def checklist_blocks(text, ruler=None):
             strip_invisible(decode_html_markup(strip_invisible(text)))
         )
     )
+    markup_kept = collapse_cjk_separators(
+        collapse_cjk_whitespace(
+            strip_invisible(decode_html_keeping_tags(strip_invisible(text)))
+        )
+    )
     if visible.strip() == "":
         problems.append("s1_checklist_empty")
         problems.append("s1_closure_evidence_absent")
         return problems
-    haystacks = (visible, raw_visible)
+    haystacks = (visible, raw_visible, markup_kept)
     if any(marker in hay for hay in haystacks for marker in _normalized_markers(OPEN_MARKERS)):
         problems.append("s1_gates_still_open")
     if any(marker in hay for hay in haystacks for marker in _normalized_markers(LIMITED_MARKERS)):
