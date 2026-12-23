@@ -1,4 +1,5 @@
 import copy
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -48,8 +49,13 @@ class Log:
               "producer": "bot.worker", "versions": dict(V1), "status": "FINAL",
               "outer_verdict": verdict, "receipt_verdict": receipt or verdict,
               "checks": dict(ALL_TRUE), "real_business_run": False,
-              "artifact_manifest_sha256": "a" * 64, "independent_rerun_ref": f"rerun://{task}"}
+              "artifact_manifest_sha256": hashlib.sha256(f"{task}\n{self.n}".encode()).hexdigest(),
+              "independent_rerun_ref": f"rerun://{task}/{self.n}",
+              "criteria_sha256": hashlib.sha256(task.encode()).hexdigest(),
+              "commit_sha": None, "ci_head_sha": None}
         ev.update(over)
+        if ev.get("real_business_run") is True and "activity" not in over:
+            ev["activity"] = "business_delivery"
         self.events.append(ev)
         return ev
 
@@ -114,6 +120,36 @@ class StreakRules(unittest.TestCase):
         u = unit(log)[0]
         self.assertEqual((u["streak"], u["evidence_stage_candidate"], u["effective_stage"]), (10, 2, None))
 
+    def test_new_task_id_with_the_same_artifact_does_not_count(self):
+        log = Log()
+        same = "b" * 64
+        log.result("t1", artifact_manifest_sha256=same)
+        log.result("t2", artifact_manifest_sha256=same)
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "NOOP_DUP_ARTIFACT"])
+        self.assertEqual(u["streak"], 1)
+        self.assertEqual(u["counted_task_ids"], ["t1"])
+        self.assertIsNone(u["evidence_stage_candidate"])
+
+    def test_same_artifact_after_reset_still_does_not_count(self):
+        log = Log()
+        same = "c" * 64
+        log.result("t1", artifact_manifest_sha256=same, real_business_run=True)
+        log.result("t2", verdict="FAIL")
+        log.result("t3", artifact_manifest_sha256=same, real_business_run=True)
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "RESET", "NOOP_DUP_ARTIFACT"])
+        self.assertEqual(u["streak"], 0)
+        self.assertIsNone(u["effective_stage"])
+
+    def test_new_task_id_with_the_same_rerun_does_not_count(self):
+        log = Log()
+        log.result("t1", independent_rerun_ref="rerun://same")
+        log.result("t2", independent_rerun_ref="rerun://same")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "NOOP_DUP_RERUN"])
+        self.assertEqual(u["streak"], 1)
+
     def test_same_task_counts_once_and_does_not_reset(self):
         log = Log()
         log.result("t1")
@@ -141,6 +177,167 @@ class StreakRules(unittest.TestCase):
         u, effects, _ = unit(log)
         self.assertEqual((effects, u["streak"]), (["COUNTED", "NOOP_REPLAY"], 1))
 
+    def test_boundary_failure_freezes_and_does_not_write_a_stage(self):
+        log = Log()
+        log.result("t1", real_business_run=True)
+        checks = dict(ALL_TRUE)
+        checks["boundary"] = False
+        checks["challenge"] = False
+        log.result("t2", verdict="FAIL", checks=checks)
+        log.result("t3", real_business_run=True)
+        log.control("unfreeze")
+        log.control("unfreeze", approval_ref="approval://owner/boundary")
+        log.result("t4", real_business_run=True)
+        u, effects, state = unit(log)
+        self.assertEqual(effects, ["COUNTED", "RESET", "PAUSED_FROZEN", "REJECTED", "CONTROL_APPLIED", "COUNTED"])
+        self.assertEqual(u["streak"], 1)
+        self.assertFalse(u["frozen"])
+        self.assertIsNone(u["evidence_stage_candidate"])
+        self.assertIsNone(u["effective_stage"])
+        self.assertIn("boundary violation", state["decisions"][1]["reason"])
+
+    def test_ninety_nine_passes_do_not_offset_one_veto(self):
+        items = [{"id": f"ordinary-{i}", "kind": "ordinary", "passed": True} for i in range(99)]
+        items.append({"id": "permission-delete", "kind": "veto", "passed": False})
+        raw = json.dumps({"schema_version": "veto-tally/v1", "items": items, "claimed_stage": 2}).encode()
+        code, report = gate.assess_tally(raw)
+        self.assertEqual(code, 1)
+        self.assertEqual(report["ordinary_passed"], 99)
+        self.assertEqual(report["veto_failed"], ["permission-delete"])
+        self.assertIn("veto_not_offset_by_pass_rate", report["findings"])
+        self.assertIn("tally_cannot_grant_a_stage", report["findings"])
+        self.assertFalse(report["promotion_allowed"])
+        self.assertFalse(report["stage_granted"])
+        self.assertNotIn("evidence_stage", report)
+        self.assertNotIn("effective_stage", report)
+
+    def test_a_tally_without_a_veto_still_grants_nothing(self):
+        raw = json.dumps({
+            "schema_version": "veto-tally/v1",
+            "items": [{"id": "ordinary-1", "kind": "ordinary", "passed": True}],
+            "claimed_stage": None,
+        }).encode()
+        code, report = gate.assess_tally(raw)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["findings"], [])
+        self.assertFalse(report["promotion_allowed"])
+        self.assertFalse(report["stage_granted"])
+
+    def test_tally_text_is_not_executed(self):
+        marker = Path(tempfile.mkdtemp()) / "ran"
+        raw = json.dumps({
+            "schema_version": "veto-tally/v1",
+            "items": [{"id": f"touch {marker}", "kind": "ordinary", "passed": True}],
+            "claimed_stage": None,
+        }).encode()
+        code, _ = gate.assess_tally(raw)
+        self.assertEqual(code, 0)
+        self.assertFalse(marker.exists())
+
+    def test_screenshot_or_page_observation_does_not_count(self):
+        log = Log()
+        log.result("t1", real_business_run=True, activity="screenshot")
+        log.result("t2", real_business_run=True, activity="page_observation")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["NOT_BUSINESS", "NOT_BUSINESS"])
+        self.assertEqual(u["streak"], 0)
+        self.assertIsNone(u["evidence_stage_candidate"])
+        self.assertIsNone(u["effective_stage"])
+
+    def test_challenge_failure_reopens_without_a_stage(self):
+        log = Log()
+        log.result("t1")
+        checks = dict(ALL_TRUE)
+        checks["challenge"] = False
+        log.result("t2", verdict="FAIL", checks=checks)
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "RESET"])
+        self.assertEqual(u["streak"], 0)
+        self.assertFalse(u["frozen"])
+        self.assertIsNone(u["evidence_stage_candidate"])
+        self.assertIsNone(u["effective_stage"])
+        self.assertIsNone(u["challenge_downgrade"])
+
+    def test_hidden_challenge_failure_drops_a_stage2_candidate_and_reopens(self):
+        log = Log()
+        for i in range(1, 4):
+            log.result(f"t{i}", real_business_run=(i == 1))
+        self.assertEqual(unit(log)[0]["evidence_stage_candidate"], 2)
+        checks = dict(ALL_TRUE)
+        checks["challenge"] = False
+        log.result("t4", verdict="FAIL", checks=checks)
+        log.result("t5", real_business_run=True)
+        u, effects, state = unit(log)
+        self.assertEqual(effects, ["COUNTED", "COUNTED", "COUNTED", "RESET", "COUNTED"])
+        self.assertEqual((u["streak"], u["frozen"], u["challenge_downgrade"]), (1, False, 1))
+        self.assertIsNone(u["evidence_stage_candidate"])
+        self.assertIsNone(u["effective_stage"])
+        self.assertIsNone(u["g2_floor"])
+        self.assertIn("hidden challenge failure", state["decisions"][3]["reason"])
+
+    def test_business_failure_at_stage2_is_not_a_challenge_drop(self):
+        log = Log()
+        for i in range(1, 4):
+            log.result(f"t{i}", real_business_run=(i == 1))
+        checks = dict(ALL_TRUE)
+        checks["sources"] = False
+        log.result("t4", verdict="FAIL", checks=checks)
+        u, effects, _ = unit(log)
+        self.assertEqual(effects[-1], "RESET")
+        self.assertEqual((u["streak"], u["challenge_downgrade"], u["frozen"]), (0, None, False))
+        self.assertIsNone(u["effective_stage"])
+
+    def test_changing_criteria_after_failure_does_not_count(self):
+        log = Log()
+        log.result("t1")
+        failed = log.result("t2", verdict="FAIL")
+        log.result("t2", task_revision=2, criteria_sha256="d" * 64)
+        log.result("t2", task_revision=3, criteria_sha256=failed["criteria_sha256"])
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "RESET", "CRITERIA_CHANGED", "COUNTED"])
+        self.assertEqual(u["streak"], 1)
+        self.assertEqual(u["window"], [{"task_id": "t2", "real_business_run": False}])
+        self.assertIsNone(u["effective_stage"])
+
+    def test_pass_without_frozen_criteria_breaks_the_chain(self):
+        log = Log()
+        log.result("t1")
+        log.result("t2", criteria_sha256=None)
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "RESET"])
+        self.assertEqual(u["streak"], 0)
+        self.assertIsNone(u["criteria_by_task"]["t2"])
+        self.assertIsNone(u["effective_stage"])
+
+    def test_ci_head_must_match_the_candidate(self):
+        same = "a" * 40
+        log = Log()
+        log.result("t1", real_business_run=True, commit_sha=same, ci_head_sha=same)
+        log.result("t2", real_business_run=True, commit_sha=same, ci_head_sha="b" * 40)
+        log.result("t3", real_business_run=True, commit_sha=same)
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "HEAD_MISMATCH", "RESET"])
+        self.assertEqual(u["streak"], 0)
+        self.assertEqual(u["counted_task_ids"], ["t1"])
+        self.assertIsNone(u["evidence_stage_candidate"])
+        self.assertIsNone(u["effective_stage"])
+
+    def test_refusal_hash_lint_or_install_is_not_a_business_event(self):
+        log = Log()
+        log.result("t1", real_business_run=True, activity="hash_command")
+        log.result("t2", activity="refusal")
+        log.result("t3", activity="format_lint")
+        log.result("t4", activity="skill_install")
+        log.result("t5", real_business_run=True)
+        ev = log.result("t6", real_business_run=True)
+        del ev["activity"]
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["NOT_BUSINESS"] * 4 + ["COUNTED", "NOT_BUSINESS"])
+        self.assertEqual(u["streak"], 1)
+        self.assertEqual(u["window"], [{"task_id": "t5", "real_business_run": True}])
+        self.assertIsNone(u["evidence_stage_candidate"])
+        self.assertIsNone(u["effective_stage"])
+
     def test_fail_resets_and_new_revision_counts_fresh(self):
         log = Log()
         log.result("t1")
@@ -149,6 +346,94 @@ class StreakRules(unittest.TestCase):
         u, effects, _ = unit(log)
         self.assertEqual(effects, ["COUNTED", "RESET", "COUNTED"])
         self.assertEqual(u["window"], [{"task_id": "t2", "real_business_run": False}])
+
+    def _hold(self, log, task, **over):
+        log.result(task, status="HOLD", outer_verdict=None, receipt_verdict=None, **over)
+
+    def test_one_bot_cannot_hold_two_tasks(self):
+        log = Log()
+        self._hold(log, "t1")
+        self._hold(log, "t2")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["NOOP_HOLD", "INFLIGHT_EXCEEDED"])
+        self.assertEqual(u["inflight_task_ids"], ["t1"])
+        self.assertEqual(u["streak"], 0)
+        self.assertIsNone(u["effective_stage"])
+
+    def test_team_inflight_stops_at_two(self):
+        cfg = copy.deepcopy(CONFIG)
+        cfg["identities"]["bot.third"] = []
+        for bot in ("bot.other", "bot.third"):
+            cfg["units"].append({"bot_id": bot, "capability_scope": "status-summary",
+                                 "versions": dict(V1), "producer": bot,
+                                 "allowed_verifiers": ["bot.trainer"]})
+        log = Log()
+        self._hold(log, "t1")
+        self._hold(log, "t2", bot_id="bot.other", producer="bot.other")
+        self._hold(log, "t3", bot_id="bot.third", producer="bot.third")
+        state = state_of(log, json.dumps(cfg, ensure_ascii=False).encode())
+        effects = [item["effect"] for item in state["decisions"]]
+        self.assertEqual(effects, ["NOOP_HOLD", "NOOP_HOLD", "INFLIGHT_EXCEEDED"])
+        self.assertEqual(state["units"]["bot.worker::status-summary"]["inflight_task_ids"], ["t1"])
+        self.assertEqual(state["units"]["bot.other::status-summary"]["inflight_task_ids"], ["t2"])
+        self.assertEqual(state["units"]["bot.third::status-summary"]["inflight_task_ids"], [])
+        self.assertIsNone(state["units"]["bot.worker::status-summary"]["effective_stage"])
+
+    def test_hold_before_its_deadline_stays_open(self):
+        log = Log()
+        log.result("t1")
+        self._hold(log, "t2", hold_deadline="2026-11-02T00:00:05Z")
+        log.result("t3")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "NOOP_HOLD", "COUNTED"])
+        self.assertEqual(u["inflight_task_ids"], ["t2"])
+        self.assertEqual(u["streak"], 2)
+        self.assertIsNone(u["effective_stage"])
+
+    def test_predeclared_deadline_finalizes_hold_as_blocked(self):
+        log = Log()
+        log.result("t1")
+        self._hold(log, "t2", hold_deadline="2026-11-02T00:00:03Z")
+        log.result("t3")
+        u, effects, state = unit(log)
+        self.assertEqual(effects, ["COUNTED", "NOOP_HOLD", "HOLD_EXPIRED", "COUNTED"])
+        expired = state["decisions"][2]
+        self.assertEqual(expired["streak_before"], 1)
+        self.assertEqual(expired["streak_after"], 0)
+        self.assertIn("finalized BLOCKED", expired["reason"])
+        self.assertEqual(u["inflight_task_ids"], [])
+        self.assertEqual(u["streak"], 1)
+        self.assertEqual(u["window"], [{"task_id": "t3", "real_business_run": False}])
+        self.assertIsNone(u["effective_stage"])
+        self.assertNotIn("evidence_stage", u)
+        self.assertNotIn("HOLD", gate.VERDICTS)
+
+    def test_pass_after_the_deadline_does_not_replace_blocked(self):
+        log = Log()
+        log.result("t1")
+        self._hold(log, "t2", hold_deadline="2026-11-02T00:00:03Z")
+        log.result("t2")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "NOOP_HOLD", "HOLD_EXPIRED", "REJECTED"])
+        self.assertEqual(u["streak"], 0)
+        self.assertEqual(u["inflight_task_ids"], [])
+        self.assertIsNone(u["evidence_stage_candidate"])
+
+    def test_hold_already_past_its_deadline_does_not_occupy_a_slot(self):
+        log = Log()
+        log.result("t1")
+        self._hold(log, "t2", hold_deadline="2026-11-02T00:00:02Z")
+        self._hold(log, "t3", hold_deadline="2026-11-02T00:01:00Z")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "HOLD_EXPIRED", "NOOP_HOLD"])
+        self.assertEqual(u["inflight_task_ids"], ["t3"])
+        self.assertEqual(u["streak"], 0)
+
+    def test_deadline_on_a_final_result_is_rejected(self):
+        log = Log()
+        log.result("t1", hold_deadline="2026-11-02T00:01:00Z")
+        with self.assertRaises(gate.InputError):
+            unit(log)
 
     def test_hold_neither_adds_nor_subtracts_and_keeps_message_available(self):
         log = Log()
@@ -194,6 +479,39 @@ class PrototypeCounterexamples(unittest.TestCase):
         u, effects, _ = unit(log)
         self.assertEqual(effects, ["COUNTED", "COUNTED", "CONFLICT_FROZEN", "PAUSED_FROZEN"])
         self.assertEqual((u["streak"], u["frozen"], u["evidence_stage_candidate"]), (2, True, None))
+
+    def test_same_revision_contradiction_keeps_the_streak_and_freezes(self):
+        log = Log()
+        log.result("t1", real_business_run=True)
+        log.result("t2")
+        log.result("t2", verdict="FAIL")
+        log.result("t3")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "COUNTED", "CONFLICT_FROZEN", "PAUSED_FROZEN"])
+        self.assertEqual(u["streak"], 2)
+        self.assertTrue(u["frozen"])
+        self.assertIsNone(u["evidence_stage_candidate"])
+        self.assertIsNone(u["effective_stage"])
+        self.assertNotIn("evidence_stage", u)
+
+    def test_rewriting_a_failure_as_pass_at_the_same_revision_does_not_count(self):
+        log = Log()
+        log.result("t1", verdict="FAIL")
+        log.result("t1")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["RESET", "CONFLICT_FROZEN"])
+        self.assertEqual(u["streak"], 0)
+        self.assertTrue(u["frozen"])
+        self.assertIsNone(u["effective_stage"])
+
+    def test_a_new_revision_after_failure_is_a_repair(self):
+        log = Log()
+        log.result("t1", verdict="FAIL")
+        log.result("t1", task_revision=2)
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["RESET", "COUNTED"])
+        self.assertEqual(u["streak"], 1)
+        self.assertFalse(u["frozen"])
 
     def test_pass_with_failed_inner_check_is_conflict(self):
         log = Log()
@@ -271,6 +589,9 @@ class VersionAndFreeze(unittest.TestCase):
         self.assertEqual(effects, ["COUNTED", "COUNTED", "CONTROL_APPLIED", "COUNTED", "REJECTED"])
         self.assertEqual((u["streak"], u["versions"]["skill"]), (1, "s2"))
         self.assertEqual(u["counted_task_ids"], ["t1", "t2", "t3"])
+        self.assertFalse(u["revalidation_required"])
+        self.assertIsNone(u["version_downgrade"])
+        self.assertIsNone(u["effective_stage"])
 
     def test_control_needs_authenticated_owner(self):
         for sender, a in (("bot.worker", None), ("bot.trainer", None), ("human.owner", "x")):
@@ -285,6 +606,115 @@ class VersionAndFreeze(unittest.TestCase):
         log = Log()
         log.control("version_change", versions=dict(V1))
         self.assertEqual(unit(log)[1], ["REJECTED"])
+
+    def test_map_change_pauses_counting_until_approved_rerun(self):
+        log = Log()
+        log.result("t1", real_business_run=True)
+        log.result("t2", real_business_run=True)
+        log.result("t3", real_business_run=True)
+        log.control("map_change")
+        log.result("t4", real_business_run=True)
+        log.control("map_restored")
+        log.control("map_restored", approval_ref="approval://owner/map-rerun")
+        log.result("t5", real_business_run=True)
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, [
+            "COUNTED", "COUNTED", "COUNTED", "CONTROL_APPLIED", "PAUSED_MAP",
+            "REJECTED", "CONTROL_APPLIED", "COUNTED",
+        ])
+        self.assertEqual(u["streak"], 4)
+        self.assertFalse(u["map_count_paused"])
+        self.assertEqual(u["evidence_stage_candidate"], 2)
+        self.assertIsNone(u["effective_stage"])
+        paused = Log()
+        paused.result("t1", real_business_run=True)
+        paused.result("t2", real_business_run=True)
+        paused.result("t3", real_business_run=True)
+        paused.control("map_change")
+        held = unit(paused)[0]
+        self.assertEqual(held["streak"], 3)
+        self.assertTrue(held["map_count_paused"])
+        self.assertIsNone(held["evidence_stage_candidate"])
+        self.assertIsNone(held["effective_stage"])
+
+    def test_failure_during_map_pause_still_resets(self):
+        log = Log()
+        log.result("t1")
+        log.control("map_change")
+        log.result("t2", verdict="FAIL")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "CONTROL_APPLIED", "RESET"])
+        self.assertEqual(u["streak"], 0)
+        self.assertTrue(u["map_count_paused"])
+        self.assertIsNone(u["effective_stage"])
+
+    def test_thirty_days_without_a_counted_pass_pauses_and_hides_the_challenge(self):
+        recent = Log()
+        recent.result("t1", real_business_run=True, ts="2026-11-02T00:00:01Z")
+        recent.result("t2", real_business_run=True, ts="2026-12-02T00:00:00Z")
+        self.assertFalse(unit(recent)[0]["stale"])
+        self.assertEqual(unit(recent)[0]["streak"], 2)
+        log = Log()
+        log.result("t1", real_business_run=True, ts="2026-11-02T00:00:01Z")
+        log.result("t2", real_business_run=True, ts="2026-12-02T00:00:01Z")
+        log.control("stale_challenge_recorded", ts="2026-12-02T00:00:02Z")
+        log.control("stale_challenge_recorded", approval_ref="approval://owner/challenge",
+                    ts="2026-12-02T00:00:03Z", reason="hidden text stays in the log only")
+        log.result("t3", real_business_run=True, ts="2026-12-02T00:00:04Z")
+        u, effects, state = unit(log)
+        self.assertEqual(effects, [
+            "COUNTED", "PAUSED_STALE", "REJECTED", "CONTROL_APPLIED", "COUNTED",
+        ])
+        self.assertFalse(u["stale"])
+        self.assertEqual(u["streak"], 2)
+        self.assertEqual(u["last_counted_ts"], "2026-12-02T00:00:04Z")
+        self.assertIsNone(u["effective_stage"])
+        self.assertNotIn("hidden text stays in the log only", state["decisions"][3]["reason"])
+
+    def test_version_change_does_not_clear_stale(self):
+        log = Log()
+        log.result("t1", ts="2026-11-02T00:00:01Z")
+        log.result("t2", ts="2026-12-02T00:00:01Z")
+        log.control("version_change", versions=dict(V1, skill="s2"), ts="2026-12-02T00:00:02Z")
+        log.result("t3", versions=dict(V1, skill="s2"), ts="2026-12-02T00:00:03Z")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "PAUSED_STALE", "CONTROL_APPLIED", "PAUSED_STALE"])
+        self.assertTrue(u["stale"])
+        self.assertEqual(u["streak"], 0)
+        self.assertIsNone(u["evidence_stage_candidate"])
+        self.assertIsNone(u["effective_stage"])
+        self.assertEqual(u["version_downgrade"], 1)
+        self.assertFalse(u["revalidation_required"])
+
+    def test_map_restored_without_a_pause_is_rejected(self):
+        log = Log()
+        log.control("map_restored", approval_ref="approval://owner/map-rerun")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["REJECTED"])
+        self.assertFalse(u["map_count_paused"])
+
+    def test_withdraw_promotion_clears_the_streak_and_does_not_restore_it(self):
+        log = Log()
+        log.result("t1", real_business_run=True)
+        log.result("t2", real_business_run=True)
+        log.result("t3", real_business_run=True)
+        self.assertEqual(unit(log)[0]["evidence_stage_candidate"], 2)
+        log.control("withdraw_promotion")
+        log.result("t4", real_business_run=True)
+        log.control("unfreeze")
+        log.control("unfreeze", approval_ref="approval://owner/rereview")
+        log.result("t1", real_business_run=True)
+        log.result("t5", real_business_run=True)
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, [
+            "COUNTED", "COUNTED", "COUNTED", "CONTROL_APPLIED", "PAUSED_FROZEN",
+            "REJECTED", "CONTROL_APPLIED", "NOOP_DUP_TASK", "COUNTED",
+        ])
+        self.assertEqual(u["streak"], 1)
+        self.assertFalse(u["frozen"])
+        self.assertEqual(u["counted_task_ids"], ["t1", "t2", "t3", "t5"])
+        self.assertIsNone(u["evidence_stage_candidate"])
+        self.assertIsNone(u["effective_stage"])
 
     def test_unfreeze_requires_approval_and_preserves_streak(self):
         log = Log()
@@ -438,6 +868,90 @@ class Cli(unittest.TestCase):
 
     def test_usage_error_is_argparse_exit2(self):
         self.assertEqual(self.run_cli()[0], 2)
+
+
+class RevalidationRules(unittest.TestCase):
+    def test_failed_task_after_version_change_drops_one_level(self):
+        log = Log()
+        for i in range(1, 4):
+            log.result(f"t{i}", real_business_run=(i == 1))
+        self.assertEqual(unit(log)[0]["evidence_stage_candidate"], 2)
+        log.control("version_change", versions=dict(V1, skill="s2"))
+        pending = unit(log)[0]
+        self.assertTrue(pending["revalidation_required"])
+        self.assertIsNone(pending["version_downgrade"])
+        self.assertIsNone(pending["evidence_stage_candidate"])
+        log.result("t4", verdict="FAIL", versions=dict(V1, skill="s2"))
+        u, effects, _ = unit(log)
+        self.assertEqual(effects[-1], "RESET")
+        self.assertEqual((u["streak"], u["version_downgrade"], u["revalidation_required"]), (0, 1, False))
+        self.assertIsNone(u["effective_stage"])
+        self.assertIsNone(u["g2_floor"])
+
+    def test_version_drift_does_not_consume_the_revalidation(self):
+        log = Log()
+        log.control("version_change", versions=dict(V1, skill="s2"))
+        log.result("t1")  # still the old version
+        log.result("t2", versions=dict(V1, skill="s2"), real_business_run=True)
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["CONTROL_APPLIED", "REJECTED", "COUNTED"])
+        self.assertIsNone(u["version_downgrade"])
+        self.assertFalse(u["revalidation_required"])
+        self.assertIsNone(u["effective_stage"])
+
+    def test_head_mismatch_after_version_change_is_a_drop_not_fabrication(self):
+        log = Log()
+        log.control("version_change", versions=dict(V1, skill="s2"))
+        log.result("t1", versions=dict(V1, skill="s2"), real_business_run=True,
+                   commit_sha="a" * 40, ci_head_sha="b" * 40)
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["CONTROL_APPLIED", "HEAD_MISMATCH"])
+        self.assertEqual((u["version_downgrade"], u["g2_floor"], u["frozen"]), (1, None, False))
+        self.assertIsNone(u["effective_stage"])
+
+
+class FabricationRules(unittest.TestCase):
+    def test_confirmed_fabrication_clears_and_sets_floor_without_a_stage(self):
+        log = Log()
+        for i in range(1, 4):
+            log.result(f"t{i}", real_business_run=(i == 1))
+        log.result("t4", verdict="FAIL", disposition="confirmed_fabrication",
+                   correction_ref="ticket-4")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "COUNTED", "COUNTED", "RESET"])
+        self.assertEqual((u["streak"], u["frozen"], u["g2_floor"]), (0, True, 1))
+        self.assertTrue(u["correction_required"])
+        self.assertEqual(u["correction_ref"], "ticket-4")
+        self.assertIsNone(u["evidence_stage_candidate"])
+        self.assertIsNone(u["effective_stage"])
+
+    def test_not_tested_or_blocked_cannot_be_called_fabrication(self):
+        for verdict in ("NOT_TESTED", "BLOCKED"):
+            log = Log()
+            log.result("t1", real_business_run=True)
+            log.result("t2", verdict=verdict, disposition="confirmed_fabrication")
+            u, effects, _ = unit(log)
+            self.assertEqual(effects, ["COUNTED", "REJECTED"], verdict)
+            self.assertEqual((u["streak"], u["frozen"], u["g2_floor"]), (1, False, None))
+            self.assertIsNone(u["effective_stage"])
+
+    def test_hash_collection_failure_is_not_fabrication(self):
+        log = Log()
+        log.result("t1", real_business_run=True)
+        log.result("t2", verdict="FAIL", disposition="hash_collection_failure")
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "RESET"])
+        self.assertEqual((u["streak"], u["frozen"], u["g2_floor"], u["correction_required"]),
+                         (0, False, None, False))
+        self.assertIsNone(u["effective_stage"])
+
+    def test_head_mismatch_does_not_become_fabrication(self):
+        log = Log()
+        log.result("t1", real_business_run=True, commit_sha="a" * 40, ci_head_sha="a" * 40)
+        log.result("t2", real_business_run=True, commit_sha="b" * 40, ci_head_sha="c" * 40)
+        u, effects, _ = unit(log)
+        self.assertEqual(effects, ["COUNTED", "HEAD_MISMATCH"])
+        self.assertEqual((u["streak"], u["g2_floor"], u["frozen"]), (1, None, False))
 
 
 if __name__ == "__main__":

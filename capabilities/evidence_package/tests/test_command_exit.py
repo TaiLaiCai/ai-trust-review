@@ -1,0 +1,208 @@
+import base64
+import importlib.util
+import json
+import urllib.parse
+import os
+from pathlib import Path
+import tempfile
+import unittest
+
+SCRIPT = Path(__file__).resolve().parents[1] / "command_exit.py"
+spec = importlib.util.spec_from_file_location("command_exit", SCRIPT)
+command_exit = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(command_exit)
+
+
+def record(command, exit_code, pipefail=False):
+    return {
+        "schema_version": "command-exit/v1",
+        "command": command,
+        "exit_code": exit_code,
+        "pipefail": pipefail,
+    }
+
+
+class CommandExitTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+
+    def write(self, document):
+        path = self.root / "record.json"
+        path.write_text(json.dumps(document), encoding="utf-8")
+        return path
+
+    def test_a_direct_exit_is_not_a_tee_substitution(self):
+        code, report = command_exit.assess(self.write(record("python3 -c 'import sys; sys.exit(3)'", 3)))
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+        self.assertFalse(report["counts_as_task_exit"])
+        self.assertEqual(report["recorded_exit_code"], 3)
+        self.assertEqual(report["original_exit_recomputed"], "NOT_TESTED")
+        self.assertEqual(report["business_pass"], "NOT_TESTED")
+        self.assertFalse(report["command_executed"])
+        self.assertNotIn("evidence_stage", report)
+        self.assertNotIn("effective_stage", report)
+
+    def test_tee_zero_does_not_replace_the_original_command(self):
+        command = "python3 -c 'import sys; sys.exit(3)' | tee /tmp/tee-out.txt"
+        code, report = command_exit.assess(self.write(record(command, 0)))
+        self.assertEqual(code, 1)
+        self.assertEqual(report["finding"], "tee_exit_substituted")
+        self.assertFalse(report["counts_as_task_exit"])
+        self.assertEqual(report["recorded_exit_code"], 0)
+        self.assertEqual(report["business_pass"], "NOT_TESTED")
+        self.assertFalse(report["command_executed"])
+
+    def test_a_nonzero_tee_status_is_still_not_the_original(self):
+        code, report = command_exit.assess(self.write(record("false | tee out.txt", 2)))
+        self.assertEqual(code, 1)
+        self.assertEqual(report["finding"], "tee_exit_substituted")
+
+    def test_a_pipefail_claim_does_not_clear_tee(self):
+        command = "python3 -c 'import sys; sys.exit(3)' | tee /tmp/tee-out.txt"
+        code, report = command_exit.assess(self.write(record(command, 3, pipefail=True)))
+        self.assertEqual(code, 1)
+        self.assertEqual(report["finding"], "tee_exit_substituted")
+        self.assertFalse(report["counts_as_task_exit"])
+        self.assertEqual(report["original_exit_recomputed"], "NOT_TESTED")
+        self.assertFalse(report["command_executed"])
+        self.assertEqual(report["business_pass"], "NOT_TESTED")
+
+    def test_the_command_text_is_not_executed(self):
+        marker = self.root / "ran"
+        command = f"touch {marker} | tee {self.root / 'out.txt'}"
+        code, report = command_exit.assess(self.write(record(command, 0)))
+        self.assertEqual(code, 1)
+        self.assertEqual(report["finding"], "tee_exit_substituted")
+        self.assertFalse(marker.exists())
+        self.assertNotIn(str(marker), json.dumps(report))
+
+    def test_a_path_or_ampersand_pipe_is_still_tee(self):
+        marker = self.root / "ran"
+        for command in (
+            f"touch {marker} | /usr/bin/tee {self.root / 'out.txt'}",
+            f"touch {marker} |& tee {self.root / 'out.txt'}",
+            f"touch {marker} | './tee'",
+        ):
+            code, report = command_exit.assess(self.write(record(command, 0)))
+            self.assertEqual(code, 1, command)
+            self.assertEqual(report["finding"], "tee_exit_substituted")
+            self.assertFalse(report["counts_as_task_exit"])
+            self.assertFalse(marker.exists())
+
+    def test_a_wrapper_in_front_of_tee_is_still_tee(self):
+        marker = self.root / "ran"
+        commands = (
+            f"touch {marker} | command tee {self.root / 'out.txt'}",
+            f"touch {marker} | command -p tee {self.root / 'out.txt'}",
+            f"touch {marker} | env tee {self.root / 'out.txt'}",
+            f"touch {marker} | env FOO=1 tee {self.root / 'out.txt'}",
+            f"touch {marker} | env -u PATH tee {self.root / 'out.txt'}",
+            f"touch {marker} | busybox tee {self.root / 'out.txt'}",
+            f"touch {marker} | sudo tee {self.root / 'out.txt'}",
+            f"touch {marker} | sudo -n tee {self.root / 'out.txt'}",
+            f"touch {marker} | sudo -u root tee {self.root / 'out.txt'}",
+            f"touch {marker} | xargs tee {self.root / 'out.txt'}",
+            f"touch {marker} | xargs -n 1 tee {self.root / 'out.txt'}",
+            f"touch {marker} | nice tee {self.root / 'out.txt'}",
+            f"touch {marker} | stdbuf -oL tee {self.root / 'out.txt'}",
+            f"touch {marker} | nohup tee {self.root / 'out.txt'}",
+        )
+        for command in commands:
+            code, report = command_exit.assess(self.write(record(command, 0)))
+            self.assertEqual(code, 1, command)
+            self.assertEqual(report["finding"], "tee_exit_substituted")
+            self.assertFalse(report["command_executed"])
+            self.assertFalse(marker.exists())
+        code, report = command_exit.assess(self.write(record("printf ok | env echo tee", 0)))
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+        code, report = command_exit.assess(self.write(record("printf ok | sudo echo tee", 0)))
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+        code, report = command_exit.assess(self.write(record("printf ok | grep tee", 0)))
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+
+    def test_a_quoted_tee_or_or_list_is_not_a_pipe(self):
+        code, report = command_exit.assess(self.write(record("echo '| tee out.txt'", 0)))
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+        self.assertFalse(report["command_executed"])
+        code, report = command_exit.assess(self.write(record("false || tee out.txt", 0)))
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+
+    def test_a_shell_c_script_that_pipes_to_tee_is_still_tee(self):
+        marker = self.root / "ran"
+        commands = (
+            f"sh -c 'touch {marker} | tee out.txt'",
+            f'bash -c "touch {marker} | tee out.txt"',
+            f"bash -lc 'touch {marker} | /usr/bin/tee out.txt'",
+            f"dash -c 'touch {marker} | command tee out.txt'",
+            f"env sh -c 'touch {marker} | tee out.txt'",
+            f"busybox sh -c 'touch {marker} | tee out.txt'",
+            f"command -p bash -c 'touch {marker} | tee out.txt'",
+        )
+        for command in commands:
+            code, report = command_exit.assess(self.write(record(command, 0)))
+            self.assertEqual(code, 1, command)
+            self.assertEqual(report["finding"], "tee_exit_substituted")
+            self.assertFalse(report["counts_as_task_exit"])
+            self.assertFalse(report["command_executed"])
+            self.assertEqual(report["original_exit_recomputed"], "NOT_TESTED")
+            self.assertEqual(report["business_pass"], "NOT_TESTED")
+            self.assertFalse(marker.exists())
+        code, report = command_exit.assess(
+            self.write(record("sh -c 'echo \"| tee out.txt\"'", 0)))
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+        code, report = command_exit.assess(
+            self.write(record("python3 -c 'print(\"| tee\")'", 0)))
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+        self.assertFalse(report["command_executed"])
+
+    def test_an_encoded_tee_pipeline_is_still_tee(self):
+        marker = self.root / "ran"
+        inner = f"false | tee {marker}"
+        forms = (
+            base64.b64encode(inner.encode()).decode("ascii"),
+            inner.encode().hex(),
+            urllib.parse.quote(inner),
+            "false &#124; tee out.txt",
+        )
+        for command in forms:
+            code, report = command_exit.assess(self.write(record(command, 0)))
+            self.assertEqual(code, 1, command)
+            self.assertEqual(report["finding"], "tee_exit_substituted")
+            self.assertFalse(report["command_executed"])
+            self.assertFalse(report["counts_as_task_exit"])
+            self.assertEqual(report["original_exit_recomputed"], "NOT_TESTED")
+            self.assertFalse(marker.exists())
+            self.assertNotIn(command, json.dumps(report))
+        blob = base64.b64encode(inner.encode()).decode("ascii")
+        code, report = command_exit.assess(self.write(record(f"sh -c {blob}", 0)))
+        self.assertEqual(code, 1)
+        self.assertEqual(report["finding"], "tee_exit_substituted")
+        self.assertFalse(marker.exists())
+        self.assertNotIn(blob, json.dumps(report))
+        quoted = base64.b64encode(b"echo '| tee out.txt'").decode("ascii")
+        code, report = command_exit.assess(self.write(record(quoted, 0)))
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+        self.assertFalse(report["command_executed"])
+
+    def test_symlink_is_not_followed(self):
+        outside = self.root / "outside.json"
+        outside.write_text(json.dumps(record("true", 0)), encoding="utf-8")
+        link = self.root / "link.json"
+        os.symlink(outside, link)
+        with self.assertRaises(command_exit.InputError):
+            command_exit.assess(link)
+
+
+if __name__ == "__main__":
+    unittest.main()

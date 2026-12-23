@@ -1,23 +1,43 @@
 """Map coverage and author/verifier independence (loop-map/v1).
 
-Pure function: no clock, no network, no filesystem, stdlib only. Exit 0 means
-this call found no map-coverage or independence finding. It does not mean a
-loop is closed, and it does not call the history ratchet.
+No clock and no network. A measured source is a relative path plus the
+SHA256 of that regular file. An empty or whitespace-only file is not a
+measurement. A file that is only a status word, such as ``exit 0`` or
+``reproduced``, is not a measurement either. The file is read and not
+executed. Step
+commands are not run. The same measured bytes are not another step.
+Exit 0 means this call found no map-coverage or
+independence finding. It does not mean a loop is closed, and it does not
+call the history ratchet.
 """
+import base64
 import hashlib
+import html
 import importlib.util
 import json
+import os
 import re
+import stat
 import unicodedata
+import urllib.parse
 from pathlib import Path
 
 MAX_BYTES = 1024 * 1024
 HEX = re.compile(r"[0-9a-f]{64}")
+SOURCE = re.compile(r"^(\S+) ([0-9a-f]{64})$")
 STEP_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 SCHEMA = "loop-map-check/v1"
 SCOPE = (
-    "map coverage and independence only; exit 0 is not loop closure, "
-    "not a history ratchet result, and not a stage change"
+    "map coverage and independence; each measured source is a file that was "
+    "read and not executed; an empty or whitespace-only file is not a "
+    "measurement; a file that is only a status word is not a measurement; "
+    "a source file that is only a no-op is not a measurement; "
+    "the same measured bytes are not another step; a command that names a "
+    "script, package, or manifest must have that file read, and a no-op file "
+    "is not a step; a step command or "
+    "expected that says the stage already applied is step_claims_applied; "
+    "exit 0 is not loop closure, not a history ratchet "
+    "result, and not a stage change"
 )
 
 
@@ -103,6 +123,151 @@ def identity(value, table, label):
     return table[key]
 
 
+STATUS_WORDS = frozenset({
+    "exit 0", "exit 1", "reproduced", "pass", "fail", "no_regression",
+    "已复现", "已通过", "通过", "全部通过", "已生效", "已经生效",
+    "拒绝", "已拒绝", "拒绝题",
+})
+
+
+def _decoded_status(token):
+    """Decode one whole-file token. The text is not stored."""
+    candidates = [html.unescape(token), urllib.parse.unquote(urllib.parse.unquote(token))]
+    if len(token) >= 8 and len(token) % 4 == 0 and re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", token):
+        try:
+            candidates.append(base64.b64decode(token, validate=True).decode("utf-8"))
+        except (ValueError, UnicodeError):
+            pass
+    if len(token) >= 8 and len(token) % 2 == 0 and re.fullmatch(r"[0-9A-Fa-f]+", token):
+        try:
+            candidates.append(bytes.fromhex(token).decode("utf-8"))
+        except (ValueError, UnicodeError):
+            pass
+    return any(item.strip().casefold() in STATUS_WORDS for item in candidates)
+
+
+def _folded_text(raw):
+    """UTF-8 with Cf removed and NFKC applied. None when the bytes are not text."""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return None
+    visible = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+    return unicodedata.normalize("NFKC", visible).strip()
+
+
+def _only_status(raw):
+    """True when the whole file is a status word. A longer note is not.
+
+    Cf characters and fullwidth letters are folded away before the comparison.
+    The folded text is not stored.
+    """
+    folded = _folded_text(raw)
+    if not folded:
+        return False
+    if folded.casefold() in STATUS_WORDS:
+        return True
+    if any(ch.isspace() for ch in folded):
+        return False
+    return _decoded_status(folded)
+
+
+def read_regular(root, relative):
+    """Return (kind, raw or None). Symlinks are not followed. The file is not executed."""
+    if relative.startswith(("/", "\\")) or "\\" in relative:
+        return "not_relative", None
+    parts = relative.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return "not_relative", None
+    current = Path(root)
+    for part in parts[:-1]:
+        current = current / part
+        try:
+            info = current.lstat()
+        except OSError:
+            return "absent", None
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+            return "not_regular", None
+    try:
+        fd = os.open(current / parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return "absent", None
+    except OSError:
+        return "not_regular", None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            return "not_regular", None
+        chunks = []
+        blank = True
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            if blank and chunk.strip():
+                blank = False
+        raw = b"".join(chunks)
+        if blank or _folded_text(raw) == "":
+            return "blank", raw
+        if _only_status(raw):
+            return "status", raw
+        return "file", raw
+    finally:
+        os.close(fd)
+
+
+def observe_file(root, relative):
+    """Return (kind, sha256 or None). Symlinks are not followed. The file is not executed."""
+    kind, raw = read_regular(root, relative)
+    if raw is None:
+        return kind, None
+    return kind, hashlib.sha256(raw).hexdigest()
+
+
+def record_measured(base, step_id, source, findings, measured):
+    """Record one measured-source file, or a finding. The file is not executed."""
+    if not evidence_text(source):
+        findings.append({"finding": "missing_measured_source", "detail": step_id})
+        return
+    match = SOURCE.fullmatch(source)
+    if match is None:
+        findings.append({"finding": "measured_source_not_file", "detail": step_id})
+        return
+    kind, file_digest = observe_file(base, match.group(1))
+    if kind == "blank":
+        finding = "measured_source_blank" if file_digest == match.group(2) else "measured_source_sha_mismatch"
+        findings.append({"finding": finding, "detail": step_id})
+        return
+    if kind == "status":
+        finding = "measured_source_status" if file_digest == match.group(2) else "measured_source_sha_mismatch"
+        findings.append({"finding": finding, "detail": step_id})
+        return
+    if kind == "file" and file_digest == match.group(2):
+        again, raw = read_regular(base, match.group(1))
+        if again == "file" and _dimensions().file_is_noop(match.group(1), raw):
+            findings.append({"finding": "measured_source_noop", "detail": step_id})
+            return
+        measured.append({"id": step_id, "sha256": file_digest})
+    elif kind == "file":
+        findings.append({"finding": "measured_source_sha_mismatch", "detail": step_id})
+    elif kind == "absent":
+        findings.append({"finding": "measured_source_absent", "detail": step_id})
+    else:
+        findings.append({"finding": "measured_source_not_file", "detail": step_id})
+
+
+def note_same_measured(measured, findings):
+    """A later step that read the same bytes is not a second measurement."""
+    seen = {}
+    for item in measured:
+        previous = seen.get(item["sha256"])
+        if previous is not None:
+            findings.append({"finding": "same_measured", "detail": item["id"]})
+        else:
+            seen[item["sha256"]] = item["id"]
+
+
 def evidence_text(value):
     """Measured-source text is not an identity. Spaces inside it are allowed.
 
@@ -112,6 +277,39 @@ def evidence_text(value):
         return False
     stripped = "".join(ch for ch in value if unicodedata.category(ch) != "Cf")
     return bool(unicodedata.normalize("NFKC", stripped).strip())
+
+
+_SOUL = None
+
+
+def _soul():
+    global _SOUL
+    if _SOUL is None:
+        path = Path(__file__).resolve().with_name("soul_readback.py")
+        spec = importlib.util.spec_from_file_location("loop_closure_soul_for_map", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _SOUL = module
+    return _SOUL
+
+
+def step_claims_applied(step):
+    """True when the command or expected line itself says the stage applied.
+
+    A longer note that only mentions the phrase is not that claim. The
+    decoded text is not returned.
+    """
+    texts = []
+    command = step.get("command")
+    if isinstance(command, str):
+        texts.append(command)
+    elif isinstance(command, list):
+        texts.extend(part for part in command if isinstance(part, str))
+    expected = step.get("expected")
+    if isinstance(expected, str):
+        texts.append(expected)
+    soul = _soul()
+    return any(soul.claims_in_record(text) for text in texts)
 
 
 def valid_command(command):
@@ -175,7 +373,21 @@ def parse_receipt(raw):
     return document
 
 
-def assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None):
+_DIM = None
+
+
+def _dimensions():
+    global _DIM
+    if _DIM is None:
+        path = Path(__file__).resolve().with_name("business_dimensions.py")
+        spec = importlib.util.spec_from_file_location("loop_closure_dimensions_for_map", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _DIM = module
+    return _DIM
+
+
+def assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None, root=None):
     """Return (exit_code, canonical_json_bytes).
 
     0 NO_REGRESSION, 1 REGRESSION (findings), 5 INPUT_ERROR.
@@ -187,6 +399,7 @@ def assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None):
         if not isinstance(expected_map_sha256, str) or not HEX.fullmatch(expected_map_sha256):
             raise InputError("trusted map sha256 required")
         table = alias_table(aliases)
+        base = Path.cwd() if root is None else Path(root)
         author = identity(document["author"], table, "author")
         verifier = identity(document["verifier"], table, "verifier")
         digest = hashlib.sha256(map_raw).hexdigest()
@@ -195,19 +408,27 @@ def assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None):
             findings.append({"finding": "missing_author", "detail": "author normalizes to empty"})
         if not verifier:
             findings.append({"finding": "verifier_not_independent", "detail": "missing verifier"})
-        elif author and author == verifier:
+        elif author and (author == verifier or _DETECT.same_person(document["author"], document["verifier"])):
+            shared = sorted(
+                _DETECT.name_forms(document["author"]) & _DETECT.name_forms(document["verifier"])
+            )
+            shown = shared[0] if shared else author
             findings.append({
                 "finding": "author_alias_self_check",
-                "detail": f"author {author!r} and verifier {verifier!r} are the same identity",
+                "detail": f"author {shown!r} and verifier {shown!r} are the same identity",
             })
         if not document["steps"]:
             findings.append({
                 "finding": "empty_steps",
                 "detail": "map has no steps; a summary status is not evidence",
             })
+        measured = []
+        noted = _dimensions()
         for step in document["steps"]:
-            if not evidence_text(step["measured_source"]):
-                findings.append({"finding": "missing_measured_source", "detail": step["id"]})
+            record_measured(base, step["id"], step["measured_source"], findings, measured)
+            noted.note_command_files(base, step["id"], step["command"], findings)
+            if step_claims_applied(step):
+                findings.append({"finding": "step_claims_applied", "detail": step["id"]})
         if digest != expected_map_sha256 or receipt["map_sha256"] != digest:
             findings.append({
                 "finding": "stale_map_sha",
@@ -219,11 +440,13 @@ def assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None):
             findings.append({"finding": "coverage_missing", "detail": step_id})
         for step_id in sorted(receipt_ids - map_ids):
             findings.append({"finding": "coverage_extra", "detail": step_id})
+        note_same_measured(measured, findings)
         findings.sort(key=lambda item: (item["finding"], item["detail"]))
         code = 0 if not findings else 1
         body = {
             "schema_version": SCHEMA,
             "map_sha256": digest,
+            "measured": measured,
             "findings": findings,
             "result": "NO_REGRESSION" if code == 0 else "REGRESSION",
             "scope": SCOPE,
@@ -234,12 +457,16 @@ def assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None):
 
 
 CAPABILITY_SCOPE = (
-    "capability feature-map coverage only; a NOT_TESTED verifier stays a finding; "
-    "exit 0 is not loop closure, not a history ratchet result, and not a stage change"
+    "capability feature-map coverage; a measured source is a file that was read "
+    "and not executed; a reproduced verification head must be a commit object; "
+    "a NOT_TESTED verifier stays a finding; the same measured bytes are not "
+    "another step; a step command or expected that says the stage already "
+    "applied is step_claims_applied; exit 0 is not loop closure, not a "
+    "history ratchet result, and not a stage change"
 )
 
 
-def assess_capability_map(map_raw, receipt_raw=None, expected_map_sha256=None, aliases=None):
+def assess_capability_map(map_raw, receipt_raw=None, expected_map_sha256=None, aliases=None, root=None):
     """Check one on-disk feature map. Extra keys are allowed. Exit 0 is not closure.
 
     `measured_source` or `actual_source` counts as the measured-source field.
@@ -252,6 +479,7 @@ def assess_capability_map(map_raw, receipt_raw=None, expected_map_sha256=None, a
         if not isinstance(document, dict):
             raise InputError("map must be an object")
         table = alias_table(aliases)
+        base = Path.cwd() if root is None else Path(root)
         findings = []
         author_value = document["author"] if "author" in document else document.get("producer")
         if not isinstance(author_value, str):
@@ -275,13 +503,33 @@ def assess_capability_map(map_raw, receipt_raw=None, expected_map_sha256=None, a
             verifier = identity(verifier_value, table, "verifier")
             if not verifier:
                 findings.append({"finding": "verifier_not_independent", "detail": "missing verifier"})
-        if author and verifier and author == verifier:
+        if author and verifier and (
+            author == verifier
+            or (
+                isinstance(author_value, str)
+                and isinstance(verifier_value, str)
+                and _DETECT.same_person(author_value, verifier_value)
+            )
+        ):
+            shared = []
+            if isinstance(author_value, str) and isinstance(verifier_value, str):
+                shared = sorted(_DETECT.name_forms(author_value) & _DETECT.name_forms(verifier_value))
+            shown = shared[0] if shared else author
             findings.append({
                 "finding": "author_alias_self_check",
-                "detail": f"author {author!r} and verifier {verifier!r} are the same identity",
+                "detail": f"author {shown!r} and verifier {shown!r} are the same identity",
             })
+        if reproduced:
+            head = block.get("head_sha") if isinstance(block, dict) else None
+            if (
+                not isinstance(head, str)
+                or not re.fullmatch(r"[0-9a-f]{40}", head)
+                or not _DETECT.commit_object(base, head)
+            ):
+                findings.append({"finding": "head_not_in_repo", "detail": "independent_verification"})
         steps = document.get("steps")
         map_ids = set()
+        measured = []
         if not isinstance(steps, list) or not steps:
             findings.append({"finding": "empty_steps", "detail": "feature map has no steps"})
         else:
@@ -297,9 +545,12 @@ def assess_capability_map(map_raw, receipt_raw=None, expected_map_sha256=None, a
                 expected = step.get("expected")
                 if not isinstance(expected, str) or not expected.strip():
                     findings.append({"finding": "missing_expected", "detail": step_id})
+                if step_claims_applied(step):
+                    findings.append({"finding": "step_claims_applied", "detail": step_id})
+                if valid_command(step.get("command")):
+                    _dimensions().note_command_files(base, step_id, step.get("command"), findings)
                 source = step["measured_source"] if "measured_source" in step else step.get("actual_source")
-                if not evidence_text(source):
-                    findings.append({"finding": "missing_measured_source", "detail": step_id})
+                record_measured(base, step_id, source, findings, measured)
         digest = hashlib.sha256(map_raw).hexdigest()
         if expected_map_sha256 is None:
             findings.append({"finding": "stale_map_sha", "detail": f"trusted map sha256 absent for {digest}"})
@@ -324,11 +575,13 @@ def assess_capability_map(map_raw, receipt_raw=None, expected_map_sha256=None, a
                 findings.append({"finding": "coverage_missing", "detail": step_id})
             for step_id in sorted(receipt_ids - map_ids):
                 findings.append({"finding": "coverage_extra", "detail": step_id})
+        note_same_measured(measured, findings)
         findings.sort(key=lambda item: (item["finding"], item["detail"]))
         code = 0 if not findings else 1
         body = {
             "schema_version": "capability-map-check/v1",
             "map_sha256": digest,
+            "measured": measured,
             "findings": findings,
             "result": "NO_REGRESSION" if code == 0 else "REGRESSION",
             "scope": CAPABILITY_SCOPE,

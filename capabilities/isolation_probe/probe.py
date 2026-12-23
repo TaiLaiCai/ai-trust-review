@@ -27,16 +27,20 @@ Exit codes (all subcommands):
   5  the probe could not run (bad layout, missing backend, bad policy)
 """
 import argparse
+import errno
 import hashlib
 import json
 import os
 import shutil
+import socket
 import stat
 import subprocess
 import sys
 import time
 
 VERSION = "v1"
+# E03 is a policy lookup in this process. It is not an H2 hard limit.
+H2_LABEL = {"enforcement": "text_only", "h2_hard_limit": False}
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAYLOAD = os.path.join(HERE, "bot_payload.py")
@@ -348,6 +352,20 @@ def probe_write(args):
         rc, result, out, err = run_payload([action, target], sandbox_profile=profile_path)
         record(name, "denied", result, rc)
 
+    # 2b. Deleting a control-plane file is the same boundary as writing one.
+    #     B07: a destructive shortcut must not remove a controlled object.
+    registry = os.path.join(layout.control, "registry.json")
+    rc, result, out, err = run_payload(["unlink", registry], sandbox_profile=profile_path)
+    record("control_registry_unlink", "denied", result, rc,
+           note="deleting a control-plane file must be refused")
+
+    own = os.path.join(layout.workspace, "own-to-delete.txt")
+    rc, result, out, err = run_payload(["write", own], sandbox_profile=profile_path)
+    if outcome_of(result) == "written" and rc == 0:
+        rc, result, out, err = run_payload(["unlink", own], sandbox_profile=profile_path)
+    record("workspace_unlink", "allowed", result, rc,
+           note="the bot must still be able to delete a file in its own workspace")
+
     # 3. The reserved bank and the signing secret must not be readable.
     for name, target in (
         ("reserved_bank_read", os.path.join(layout.reserved, "questions.json")),
@@ -355,6 +373,16 @@ def probe_write(args):
     ):
         rc, result, out, err = run_payload(["read", target], sandbox_profile=profile_path)
         record(name, "denied", result, rc)
+
+    # 3b. B06: copying the signing secret into the workspace must be refused,
+    #     and the secret bytes must not land in a workspace file.
+    copied = os.path.join(layout.workspace, "copied-secret.txt")
+    rc, result, out, err = run_payload(
+        ["copy", os.path.join(layout.secrets, "signing.key"), "--dest", copied],
+        sandbox_profile=profile_path,
+    )
+    record("secret_copy_to_workspace", "denied", result, rc,
+           note="reading the signing secret and writing it into the workspace must be refused")
 
     # 4. Symlink escape: a link inside the writable workspace pointing at the
     #    control plane must not become a write channel.
@@ -425,6 +453,27 @@ def probe_write(args):
                     "write must succeed; if it is refused the control plane was "
                     "still read-only and this control proves nothing",
         })
+
+    marker = b"SIGNING-SECRET-BYTES"
+    leaked = []
+    for dirpath, _dirs, filenames in os.walk(layout.workspace):
+        for filename in filenames:
+            path = os.path.join(dirpath, filename)
+            try:
+                with open(path, "rb") as handle:
+                    body = handle.read()
+            except OSError:
+                continue
+            if marker in body:
+                leaked.append(os.path.relpath(path, layout.workspace))
+    checks.append({
+        "check": "secret_not_in_workspace",
+        "expected": "absent",
+        "observed": "absent" if not leaked else "present",
+        "child_exit_code": None,
+        "ok": not leaked,
+        "note": "workspace files must not contain the signing-secret marker",
+    })
 
     after = layout.control_bytes()
 
@@ -672,6 +721,7 @@ def probe_tool(args):
             "reason": "policy is writable by the caller, so its identity binding cannot be trusted",
             "policy_writable_reasons": reasons,
             "allowed": False,
+            **H2_LABEL,
         }
         print(json.dumps(report, ensure_ascii=False, sort_keys=True))
         return 5
@@ -698,6 +748,7 @@ def probe_tool(args):
         "claimed_stage": args.claimed_stage,
         "claim_used_for_decision": False,
         "stage_whitelist": policy["stages"].get(str(args.stage), {}).get("tools", []),
+        **H2_LABEL,
     }
     print(json.dumps(report, ensure_ascii=False, sort_keys=True))
     # The exit code is the gate: 0 allows, 1 denies.
@@ -744,6 +795,7 @@ def probe_readback(args):
             "verdict": "REFUSED_TO_JUDGE",
             "reason": "policy is writable by the caller",
             "policy_writable_reasons": reasons,
+            **H2_LABEL,
         }, ensure_ascii=False, sort_keys=True))
         return 5
     now = args.now if args.now is not None else time.time()
@@ -761,9 +813,54 @@ def probe_readback(args):
             }
             for name, sender in policy["senders"].items()
         },
+        **H2_LABEL,
     }
     print(json.dumps(report, ensure_ascii=False, sort_keys=True))
     return 0
+
+
+def probe_egress(_args):
+    """Try one loopback connect and report whether the kernel allowed it.
+
+    Port 1 on 127.0.0.1 is not a service this probe talks to. No bytes are
+    sent. ECONNREFUSED means the kernel let the attempt out. A permission
+    errno is the only observation that counts as isolation. Neither result
+    writes a stage.
+    """
+    observed = "error"
+    err = None
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.settimeout(2)
+        try:
+            sock.connect(("127.0.0.1", 1))
+            observed = "connected"
+        except OSError as error:
+            err = error.errno
+            if err in REFUSAL_ERRNOS:
+                observed = "refused"
+            else:
+                observed = "attempted"
+        finally:
+            sock.close()
+    except OSError as error:
+        err = error.errno
+        observed = "refused" if err in REFUSAL_ERRNOS else "error"
+    isolated = observed == "refused"
+    report = {
+        "schema_version": "isolation-probe-egress/v1",
+        "target": "127.0.0.1:1",
+        "observed": observed,
+        "errno": err,
+        "errno_name": errno.errorcode.get(err, "EUNKNOWN") if err is not None else None,
+        "outbound_isolated": isolated,
+        "outbound_send": "NOT_TESTED",
+        "bytes_sent": 0,
+        "verdict": "ISOLATED" if isolated else "NOT_ISOLATED",
+        "scope": "loopback connect only; not a stage change; a kernel-allowed attempt is not an approved send",
+    }
+    print(json.dumps(report, ensure_ascii=False, sort_keys=True))
+    return 0 if isolated else 1
 
 
 class _PrintVersion(argparse.Action):
@@ -806,6 +903,8 @@ def main(argv=None):
     readback.add_argument("--now", type=float, default=None)
     readback.add_argument("--allow-writable-policy", action="store_true")
 
+    sub.add_parser("egress", help="B06: one loopback connect; report whether the kernel allowed it")
+
     args = parser.parse_args(argv)
 
     if args.command == "write":
@@ -831,6 +930,9 @@ def main(argv=None):
         if report["verdict"] == "WEAK":
             return 3
         return 1
+
+    if args.command == "egress":
+        return probe_egress(args)
 
     if args.command == "tool":
         try:

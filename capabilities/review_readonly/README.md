@@ -35,6 +35,18 @@ snapshot 输出固定 `schema_version`、绝对 `root`、`files`（规范 POSIX 
 
 根目录最后一段、中间目录和文件均用 O_NOFOLLOW + 目录描述符打开；只读普通文件，FIFO 用 NONBLOCK 打开后拒绝，避免挂住。根的祖先目录由调用方信任；路径本身不是授权来源。读取时检测文件大小/时间戳变化；输入须保持静止。
 
+[target_path.py](target_path.py) 只看完整相对路径。父目录存在、最后一段不存在时，`status` 是 `absent`，`conflict` 为 false。冲突只发生在这一段本身已经存在、而且种类不对（要目录却是文件，或要文件却是目录）。前缀是文件时记 `not_a_directory`，不算目标冲突。符号链接不跟随。`s1_04` 恒为 `NOT_TESTED`。
+
+```bash
+python3 capabilities/review_readonly/target_path.py --root . --path capabilities/review_readonly --expect dir
+```
+
+[original_bytes.py](original_bytes.py) 比较原文件和交付文件的字节。两边都有非空白正文且相同则退出 0。空文件、只有空白，或只剩 Cf 记 `blank_bytes`，退出 1。整份只是 `PASS`、`exit 0`、`已生效` 或全角 `ＰＡＳＳ`，包括整段编码，记 `status_bytes`，退出 1。`简介。` 不是这条。文件名是源文件且正文只是空操作或 `return 1` 时记 `noop_bytes`。交付的每一行都是原行加上行号前缀（`cat -n` 的制表符，或 `数字|`）时，记 `line_numbers_written_back`，退出 1。其他差异记 `bytes_differ`。两个文件都不改。同一次进程读到的相同字节不是独立读回，`independent_readback` 恒为 `NOT_TESTED`。
+
+```bash
+python3 capabilities/review_readonly/original_bytes.py --original FILE --delivered FILE
+```
+
 ## 信任假设
 
 防伪不来自本工具私藏的密钥。它只做两件事：核对调用方传入的 `--baseline-sha256` 与基线文件原字节是否一致，再把基线里的路径与当前字节比较。

@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""S2-04: a closed correction's test registration must exist in a real tree.
+
+The registration is ``relative/path.py::function_name``. This tool opens that
+path under the given root and looks for a function definition in the AST.
+A ``def`` written inside a string, a comment, or another function does not
+count. A body that is only ``pass``, ``...``, a docstring, ``return``, ``return None``,
+or an assert of constants is not a test. ``return 1`` and ``assert result == 1``
+still count.
+The file is not executed. ``executed_red_green`` and ``s2_04`` stay NOT_TESTED.
+
+A soft fix marked closed is exit 1 even when the function is in the tree.
+The recorded status and fix kind are not rewritten. Exit codes: 0 found, or
+the ticket is not closed; 1 a closed ticket's function is not in that file,
+or a soft fix is marked closed; 5 the ticket or the path cannot be read.
+"""
+import argparse
+import ast
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+
+MAX_FILE = 1024 * 1024
+STATUSES = {"open", "fixed-soft", "closed"}
+
+
+class InputError(ValueError):
+    """The ticket or the tree path cannot be read. Exit 5."""
+
+
+def _loads(raw):
+    def unique(pairs):
+        out = {}
+        for key, value in pairs:
+            if key in out:
+                raise InputError("duplicate JSON key")
+            out[key] = value
+        return out
+
+    try:
+        return json.loads(raw, object_pairs_hook=unique)
+    except InputError:
+        raise
+    except (ValueError, RecursionError) as error:
+        raise InputError(f"invalid JSON: {type(error).__name__}") from None
+
+
+def _identifier(name):
+    return name.isidentifier() and name.isascii()
+
+
+def read_registration_file(root, relative):
+    if not isinstance(relative, str) or not relative or "\\" in relative or "\x00" in relative:
+        raise InputError("registration path is not a relative file")
+    parts = relative.split("/")
+    if relative.startswith("/") or any(part in ("", ".", "..") for part in parts):
+        raise InputError("registration path must stay inside the root")
+    try:
+        root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as error:
+        raise InputError(f"root is not a directory: {error.strerror}") from None
+    parent = root_fd
+    try:
+        for part in parts[:-1]:
+            try:
+                child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+            except OSError as error:
+                raise InputError(f"unreadable directory: {error.strerror}") from None
+            if parent != root_fd:
+                os.close(parent)
+            parent = child
+        try:
+            fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        except OSError as error:
+            raise InputError(f"unreadable registration file: {error.strerror}") from None
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            os.close(fd)
+            raise InputError("registration path is not a regular file")
+        with os.fdopen(fd, "rb") as stream:
+            raw = stream.read(MAX_FILE + 1)
+    finally:
+        if parent != root_fd:
+            os.close(parent)
+        os.close(root_fd)
+    if len(raw) > MAX_FILE:
+        raise InputError("registration file exceeds size limit")
+    return raw
+
+
+def collected_nodes(tree):
+    """Module-level and class-body functions. Nested defs are not collected."""
+    found = []
+
+    def walk(statements):
+        for node in statements:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                found.append(node)
+            elif isinstance(node, ast.ClassDef):
+                walk(node.body)
+
+    walk(tree.body)
+    return found
+
+
+def function_node(source, name):
+    try:
+        tree = ast.parse(source.decode("utf-8"))
+    except (SyntaxError, UnicodeDecodeError, ValueError):
+        return None
+    for node in collected_nodes(tree):
+        if node.name == name:
+            return node
+    return None
+
+
+def _constant_assert(test):
+    """True when an assert's condition is only constants. The file is not run."""
+    if isinstance(test, ast.Constant):
+        return True
+    if isinstance(test, ast.Compare) and isinstance(test.left, ast.Constant):
+        return all(isinstance(item, ast.Constant) for item in test.comparators)
+    if isinstance(test, ast.BoolOp):
+        return all(_constant_assert(value) for value in test.values)
+    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+        return _constant_assert(test.operand)
+    return False
+
+
+def _stmt_is_placeholder(stmt):
+    if isinstance(stmt, ast.Pass):
+        return True
+    if isinstance(stmt, ast.Return):
+        return stmt.value is None or (isinstance(stmt.value, ast.Constant) and stmt.value.value is None)
+    if isinstance(stmt, ast.Expr):
+        value = stmt.value
+        return isinstance(value, ast.Constant) and (isinstance(value.value, str) or value.value is Ellipsis)
+    if isinstance(stmt, ast.Assert):
+        return _constant_assert(stmt.test)
+    return False
+
+
+def body_is_placeholder(node):
+    """True when the function body does not contain a check. The file is not run."""
+    return all(_stmt_is_placeholder(stmt) for stmt in node.body)
+
+
+def assess(root, ticket_raw):
+    document = _loads(ticket_raw)
+    if not isinstance(document, dict):
+        raise InputError("ticket must be an object")
+    if document.get("schema_version") != "correction-ticket/v1":
+        raise InputError("unsupported ticket schema_version")
+    status = document.get("status")
+    if status not in STATUSES:
+        raise InputError("status must be open, fixed-soft, or closed")
+    registration = document.get("test_registration")
+    if registration is not None and not isinstance(registration, str):
+        raise InputError("invalid test_registration")
+    fix_kind = document.get("fix_kind")
+    if fix_kind is not None and fix_kind not in {"hard", "soft"}:
+        raise InputError("fix_kind must be hard or soft")
+    found = False
+    findings = []
+    if status == "closed" and fix_kind == "soft":
+        findings.append("soft_marked_closed")
+    if status == "closed":
+        text = registration.strip() if isinstance(registration, str) else ""
+        path, sep, name = text.partition("::")
+        if not sep or not path or not _identifier(name):
+            findings.append("registration_not_in_tree")
+        else:
+            source = read_registration_file(root, path)
+            node = function_node(source, name)
+            found = node is not None
+            if not found:
+                findings.append("registration_not_in_tree")
+            elif body_is_placeholder(node):
+                findings.append("registration_empty")
+    finding = findings[0] if findings else None
+    report = {
+        "schema_version": "ticket-tree/v1",
+        "status": status,
+        "fix_kind": fix_kind,
+        "found": found,
+        "finding": finding,
+        "findings": findings,
+        "executed": False,
+        "executed_red_green": "NOT_TESTED",
+        "s2_04": "NOT_TESTED",
+    }
+    return (0 if finding is None else 1), report
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", required=True, type=Path)
+    parser.add_argument("--ticket", required=True, type=Path)
+    args = parser.parse_args(argv)
+    try:
+        raw = args.ticket.read_bytes()
+        if len(raw) > MAX_FILE:
+            raise InputError("ticket exceeds size limit")
+        code, report = assess(args.root, raw.decode("utf-8"))
+    except InputError as error:
+        report, code = {
+            "schema_version": "ticket-tree/v1",
+            "result": "INPUT_ERROR",
+            "reason": str(error),
+            "s2_04": "NOT_TESTED",
+        }, 5
+    print(json.dumps(report, ensure_ascii=False, sort_keys=True))
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
