@@ -37,6 +37,7 @@ S1-RULING-V1 | ruler=<登录名> | gates=S1-01..08=CLOSED | ref=<裁定评论 UR
 - `transform:scaleY(0)` 把可见高度收成空时，其中的裁定行不算正向证据。`scaleY(1)` 这类仍留下可见区域的写法不因此排除。
 - `transform:scaleX(0)` 把可见宽度收成空时，其中的裁定行不算正向证据。`scaleX(1)` 这类仍留下可见区域的写法不因此排除。
 - `transform:scale3d(...)` 把可见宽度或高度收成空时（例如 `scale3d(0,0,0)`、`scale3d(0,1,1)`、`scale3d(1,0,1)`），其中的裁定行不算正向证据。`scale3d(1,1,1)` 这类仍留下可见区域的写法不因此排除。
+- `zoom:0` 把可见区域收成空时（含 `zoom:0%`），其中的裁定行不算正向证据。`zoom:1` 这类仍留下可见区域的写法不因此排除。
 - `iframe`、`object`、`title`、`head`、`textarea`、`select`、`svg`、`math`、`canvas`、`video`、`audio`、`map`、`picture`、`frameset`、`noframes`、`noembed`、`embed`、`applet` 内的裁定行不算正向证据。`<embed>` 的回退内容默认不作为页面正文展示；未闭合的 `<embed` 之后的文本同样不算。
 - `<fencedframe>` 元素内的裁定行不算正向证据。未闭合的 `<fencedframe` 之后的文本同样不算。fencedframe 的嵌入内容默认不作为页面正文展示。
 - `S1 八项均已由主人书面闭合`、`S1-01～08 已闭合` 以及「某人说 / 传闻 / 条件 / 否定」等自然语言，一律不算正向证据。
