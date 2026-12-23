@@ -1274,6 +1274,24 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_max_height_0_0_overflow_hidden_ruling_blocks(self):
+        checklist = self.write(
+            "max-height-0-0-overflow-hidden-ruling.md",
+            '清单备注。\n<div style="max-height:0.0;overflow:hidden">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_max_height_0_0px_overflow_hidden_ruling_blocks(self):
+        checklist = self.write(
+            "max-height-0-0px-overflow-hidden-ruling.md",
+            '清单备注。\n<div style="max-height:0.0px;overflow:hidden">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_line_height_0_overflow_hidden_ruling_blocks(self):
         checklist = self.write(
             "line-height-0-overflow-hidden-ruling.md",
@@ -1959,6 +1977,33 @@ class TestStructuredGrammar(BaselineCase):
         checklist = self.write(
             "max-width-100px-overflow-hidden-ruling.md",
             '清单备注。\n<div style="max-width:100px;overflow:hidden">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_max_height_0_0_overflow_hidden_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-max-height-0-0-overflow-hidden.md",
+            '<div style="max-height:0.0;overflow:hidden">清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_max_height_0_0_without_overflow_hidden_ruling_still_counts(self):
+        checklist = self.write(
+            "max-height-0-0-ruling.md",
+            '清单备注。\n<div style="max-height:0.0">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_max_height_20px_overflow_hidden_ruling_still_counts(self):
+        checklist = self.write(
+            "max-height-20px-overflow-hidden-ruling.md",
+            '清单备注。\n<div style="max-height:20px;overflow:hidden">\n'
             + ruling_line() + "\n</div>\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)

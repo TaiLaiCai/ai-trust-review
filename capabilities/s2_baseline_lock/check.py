@@ -710,7 +710,7 @@ def _style_hides(style):
     if _alpha_is_zero(declarations.get("zoom", "")):
         return True
     if declarations.get("overflow") == "hidden" and (
-        declarations.get("max-height") in ("0", "0px")
+        _css_length_is_zero(declarations.get("max-height", ""))
         or _css_length_is_zero(declarations.get("height", ""))
         or _css_length_is_zero(declarations.get("max-width", ""))
         or _css_length_is_zero(declarations.get("width", ""))
