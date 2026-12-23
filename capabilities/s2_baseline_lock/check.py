@@ -132,9 +132,7 @@ HTML_NOSCRIPT = re.compile(
     r"<noscript\b[^>]*>.*?</noscript\s*>", re.DOTALL | re.IGNORECASE
 )
 HTML_NOSCRIPT_OPEN = re.compile(r"<noscript\b", re.IGNORECASE)
-HTML_HIDDEN_OPEN_TAG = re.compile(
-    r"<([A-Za-z][A-Za-z0-9:-]*)\b[^>]*\bhidden\b[^>]*>", re.IGNORECASE
-)
+HTML_TAG_NAME = re.compile(r"[A-Za-z][A-Za-z0-9:-]*")
 
 
 def decode_html_markup(text):
@@ -331,36 +329,108 @@ def strip_html_noscripts(text):
     return _drop_unclosed_html_noscript(HTML_NOSCRIPT.sub("", text))
 
 
+def _parse_html_tag(text, start):
+    """Parse one HTML tag at start, keeping quoted '>' inside the tag."""
+    n = len(text)
+    if start >= n or text[start] != "<":
+        return None
+    i = start + 1
+    closing = False
+    if i < n and text[i] == "/":
+        closing = True
+        i += 1
+    matched = HTML_TAG_NAME.match(text, i)
+    if not matched:
+        return None
+    name = matched.group(0)
+    i = matched.end()
+    hidden = False
+    quote = None
+    attr = []
+    while i < n:
+        ch = text[i]
+        if quote is not None:
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in "\"'":
+            if "".join(attr).lower() == "hidden":
+                hidden = True
+            attr = []
+            quote = ch
+            i += 1
+            continue
+        if ch == ">":
+            if "".join(attr).lower() == "hidden":
+                hidden = True
+            return {
+                "start": start,
+                "end": i + 1,
+                "name": name,
+                "closing": closing,
+                "hidden": hidden and not closing,
+            }
+        if ch.isspace() or ch in "=/":
+            if "".join(attr).lower() == "hidden":
+                hidden = True
+            attr = []
+            i += 1
+            continue
+        attr.append(ch)
+        i += 1
+    return None
+
+
+def _next_html_tag(text, start=0):
+    """Return the next parseable HTML tag at or after start."""
+    i = start
+    n = len(text)
+    while i < n:
+        lt = text.find("<", i)
+        if lt == -1:
+            return None
+        parsed = _parse_html_tag(text, lt)
+        if parsed is not None:
+            return parsed
+        i = lt + 1
+    return None
+
+
 def _hidden_element_end(text, tag, pos):
     """Return the index after the matching close tag, or None if unclosed."""
-    open_re = re.compile(r"<" + re.escape(tag) + r"\b[^>]*>", re.IGNORECASE)
-    close_re = re.compile(r"</" + re.escape(tag) + r"\s*>", re.IGNORECASE)
     depth = 1
-    while depth and pos <= len(text):
-        next_open = open_re.search(text, pos)
-        next_close = close_re.search(text, pos)
-        if next_close is None:
+    tag_lower = tag.lower()
+    while depth:
+        parsed = _next_html_tag(text, pos)
+        if parsed is None:
             return None
-        if next_open is not None and next_open.start() < next_close.start():
-            depth += 1
-            pos = next_open.end()
-            continue
-        depth -= 1
-        pos = next_close.end()
-    if depth:
-        return None
+        if parsed["name"].lower() == tag_lower:
+            if parsed["closing"]:
+                depth -= 1
+            else:
+                depth += 1
+        pos = parsed["end"]
     return pos
 
 
 def strip_html_hidden_elements(text):
     """Drop bodies of elements that carry a hidden attribute."""
     while True:
-        matched = HTML_HIDDEN_OPEN_TAG.search(text)
-        if not matched:
+        pos = 0
+        matched = None
+        while True:
+            parsed = _next_html_tag(text, pos)
+            if parsed is None:
+                break
+            if parsed["hidden"]:
+                matched = parsed
+                break
+            pos = parsed["end"]
+        if matched is None:
             return text
-        tag = matched.group(1)
-        start = matched.start()
-        end = _hidden_element_end(text, tag, matched.end())
+        start = matched["start"]
+        end = _hidden_element_end(text, matched["name"], matched["end"])
         if end is None:
             return text[:start]
         text = text[:start] + text[end:]
