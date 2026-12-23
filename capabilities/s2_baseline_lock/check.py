@@ -623,7 +623,24 @@ def _parse_html_tag(text, start):
                     # such as display:none is still recognized.
                     gt = text.find(">", value_start)
                     if gt == -1:
-                        return None
+                        # No '>' either: recover the rest of this line so
+                        # '<div style="display:none' still hides following text.
+                        nl = text.find("\n", value_start)
+                        if nl == -1:
+                            attr_value = text[value_start:]
+                            end = n
+                        else:
+                            attr_value = text[value_start:nl]
+                            end = nl
+                        attrs[attr_name] = attr_value
+                        return {
+                            "start": start,
+                            "end": end,
+                            "name": name,
+                            "closing": closing,
+                            "hidden": (not closing) and _attrs_hide(name, attrs),
+                            "attrs": attrs,
+                        }
                     attr_value = text[value_start:gt]
                     i = gt
             else:
