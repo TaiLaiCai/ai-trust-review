@@ -859,6 +859,24 @@ def _contain_has_size_and_paint(value):
     return "size" in parts and "paint" in parts
 
 
+def _contain_has_paint(value):
+    """True when contain includes paint, including content and strict."""
+    value = value.strip().lower()
+    if value in ("strict", "content"):
+        return True
+    return "paint" in set(value.split())
+
+
+def _contain_paint_zero_box(style, declarations):
+    """True when paint containment clips a box collapsed to zero size."""
+    if not _contain_has_paint(_contain_declaration(style)):
+        return False
+    return any(
+        _css_length_is_zero(declarations.get(key, ""))
+        for key in ("height", "max-height", "width", "max-width", "line-height")
+    )
+
+
 def _split_css_commas(value):
     """Split a CSS value on commas that are not inside parentheses."""
     parts = []
@@ -1043,6 +1061,8 @@ def _style_hides(style):
     ):
         return True
     if _mask_hides(style):
+        return True
+    if _contain_paint_zero_box(style, declarations):
         return True
     if _alpha_is_zero(declarations.get("zoom", "")):
         return True

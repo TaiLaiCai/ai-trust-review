@@ -1222,6 +1222,78 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_contain_paint_height_0_ruling_blocks(self):
+        checklist = self.write(
+            "contain-paint-height-0-ruling.md",
+            '清单备注。\n<div style="contain:paint;height:0">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_contain_paint_height_0px_ruling_blocks(self):
+        checklist = self.write(
+            "contain-paint-height-0px-ruling.md",
+            '清单备注。\n<div style="contain:paint;height:0px">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_contain_paint_width_0_ruling_blocks(self):
+        checklist = self.write(
+            "contain-paint-width-0-ruling.md",
+            '清单备注。\n<div style="contain:paint;width:0">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_contain_paint_max_height_0_ruling_blocks(self):
+        checklist = self.write(
+            "contain-paint-max-height-0-ruling.md",
+            '清单备注。\n<div style="contain:paint;max-height:0">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_contain_paint_max_width_0_ruling_blocks(self):
+        checklist = self.write(
+            "contain-paint-max-width-0-ruling.md",
+            '清单备注。\n<div style="contain:paint;max-width:0">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_contain_paint_line_height_0_ruling_blocks(self):
+        checklist = self.write(
+            "contain-paint-line-height-0-ruling.md",
+            '清单备注。\n<div style="contain:paint;line-height:0">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_contain_content_height_0_ruling_blocks(self):
+        checklist = self.write(
+            "contain-content-height-0-ruling.md",
+            '清单备注。\n<div style="contain:content;height:0">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_contain_paint_layout_height_0_ruling_blocks(self):
+        checklist = self.write(
+            "contain-paint-layout-height-0-ruling.md",
+            '清单备注。\n<div style="contain:paint layout;height:0">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_webkit_text_fill_color_transparent_ruling_blocks(self):
         checklist = self.write(
             "webkit-text-fill-color-transparent-ruling.md",
@@ -2227,6 +2299,78 @@ class TestStructuredGrammar(BaselineCase):
         checklist = self.write(
             "mask-half-gradient-ruling.md",
             '清单备注。\n<div style="mask-image:linear-gradient(black,transparent)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_contain_paint_height_0_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-contain-paint-height-0.md",
+            '<div style="contain:paint;height:0">清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_contain_paint_ruling_still_counts(self):
+        checklist = self.write(
+            "contain-paint-ruling.md",
+            '清单备注。\n<div style="contain:paint">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_contain_paint_height_40_ruling_still_counts(self):
+        checklist = self.write(
+            "contain-paint-height-40-ruling.md",
+            '清单备注。\n<div style="contain:paint;height:40px">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_contain_content_height_40_ruling_still_counts(self):
+        checklist = self.write(
+            "contain-content-height-40-ruling.md",
+            '清单备注。\n<div style="contain:content;height:40px">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_height_0_without_contain_paint_ruling_still_counts(self):
+        checklist = self.write(
+            "height-0-without-contain-paint-ruling.md",
+            '清单备注。\n<div style="height:0">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_contain_layout_height_0_ruling_still_counts(self):
+        checklist = self.write(
+            "contain-layout-height-0-ruling.md",
+            '清单备注。\n<div style="contain:layout;height:0">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_contain_size_height_0_ruling_still_counts(self):
+        checklist = self.write(
+            "contain-size-height-0-ruling.md",
+            '清单备注。\n<div style="contain:size;height:0">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_line_height_0_without_contain_paint_ruling_still_counts(self):
+        checklist = self.write(
+            "line-height-0-without-contain-paint-ruling.md",
+            '清单备注。\n<div style="line-height:0">\n'
             + ruling_line() + "\n</div>\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
