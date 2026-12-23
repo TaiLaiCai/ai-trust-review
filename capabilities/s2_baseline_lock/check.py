@@ -712,7 +712,7 @@ def _style_hides(style):
     if declarations.get("overflow") == "hidden" and (
         declarations.get("max-height") in ("0", "0px")
         or _css_length_is_zero(declarations.get("height", ""))
-        or declarations.get("max-width") in ("0", "0px")
+        or _css_length_is_zero(declarations.get("max-width", ""))
         or _css_length_is_zero(declarations.get("width", ""))
         or declarations.get("line-height") in ("0", "0px")
     ):
