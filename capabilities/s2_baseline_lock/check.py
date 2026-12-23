@@ -124,10 +124,6 @@ HTML_STYLE = re.compile(r"<style\b[^>]*>.*?</style\s*>", re.DOTALL | re.IGNORECA
 HTML_STYLE_OPEN = re.compile(r"<style\b", re.IGNORECASE)
 HTML_DETAILS = re.compile(r"<details\b[^>]*>.*?</details\s*>", re.DOTALL | re.IGNORECASE)
 HTML_DETAILS_OPEN = re.compile(r"<details\b", re.IGNORECASE)
-HTML_SPAN_HIDDEN = re.compile(
-    r"<span\b[^>]*\bhidden\b[^>]*>.*?</span\s*>", re.DOTALL | re.IGNORECASE
-)
-HTML_SPAN_HIDDEN_OPEN = re.compile(r"<span\b[^>]*\bhidden\b", re.IGNORECASE)
 HTML_TEMPLATE = re.compile(
     r"<template\b[^>]*>.*?</template\s*>", re.DOTALL | re.IGNORECASE
 )
@@ -136,26 +132,9 @@ HTML_NOSCRIPT = re.compile(
     r"<noscript\b[^>]*>.*?</noscript\s*>", re.DOTALL | re.IGNORECASE
 )
 HTML_NOSCRIPT_OPEN = re.compile(r"<noscript\b", re.IGNORECASE)
-HTML_DIV_HIDDEN = re.compile(
-    r"<div\b[^>]*\bhidden\b[^>]*>.*?</div\s*>", re.DOTALL | re.IGNORECASE
+HTML_HIDDEN_OPEN_TAG = re.compile(
+    r"<([A-Za-z][A-Za-z0-9:-]*)\b[^>]*\bhidden\b[^>]*>", re.IGNORECASE
 )
-HTML_DIV_HIDDEN_OPEN = re.compile(r"<div\b[^>]*\bhidden\b", re.IGNORECASE)
-HTML_P_HIDDEN = re.compile(
-    r"<p\b[^>]*\bhidden\b[^>]*>.*?</p\s*>", re.DOTALL | re.IGNORECASE
-)
-HTML_P_HIDDEN_OPEN = re.compile(r"<p\b[^>]*\bhidden\b", re.IGNORECASE)
-HTML_SECTION_HIDDEN = re.compile(
-    r"<section\b[^>]*\bhidden\b[^>]*>.*?</section\s*>", re.DOTALL | re.IGNORECASE
-)
-HTML_SECTION_HIDDEN_OPEN = re.compile(r"<section\b[^>]*\bhidden\b", re.IGNORECASE)
-HTML_ARTICLE_HIDDEN = re.compile(
-    r"<article\b[^>]*\bhidden\b[^>]*>.*?</article\s*>", re.DOTALL | re.IGNORECASE
-)
-HTML_ARTICLE_HIDDEN_OPEN = re.compile(r"<article\b[^>]*\bhidden\b", re.IGNORECASE)
-HTML_ASIDE_HIDDEN = re.compile(
-    r"<aside\b[^>]*\bhidden\b[^>]*>.*?</aside\s*>", re.DOTALL | re.IGNORECASE
-)
-HTML_ASIDE_HIDDEN_OPEN = re.compile(r"<aside\b[^>]*\bhidden\b", re.IGNORECASE)
 
 
 def decode_html_markup(text):
@@ -328,18 +307,6 @@ def strip_html_details(text):
     return _drop_unclosed_html_details(HTML_DETAILS.sub("", text))
 
 
-def _drop_unclosed_html_span_hidden(text):
-    matched = HTML_SPAN_HIDDEN_OPEN.search(text)
-    if matched:
-        return text[:matched.start()]
-    return text
-
-
-def strip_html_span_hidden(text):
-    """Drop hidden span bodies so hidden ruling lines are not evidence."""
-    return _drop_unclosed_html_span_hidden(HTML_SPAN_HIDDEN.sub("", text))
-
-
 def _drop_unclosed_html_template(text):
     matched = HTML_TEMPLATE_OPEN.search(text)
     if matched:
@@ -364,64 +331,19 @@ def strip_html_noscripts(text):
     return _drop_unclosed_html_noscript(HTML_NOSCRIPT.sub("", text))
 
 
-def _drop_unclosed_html_div_hidden(text):
-    matched = HTML_DIV_HIDDEN_OPEN.search(text)
-    if matched:
-        return text[:matched.start()]
-    return text
-
-
-def strip_html_div_hidden(text):
-    """Drop hidden div bodies so hidden ruling lines are not evidence."""
-    return _drop_unclosed_html_div_hidden(HTML_DIV_HIDDEN.sub("", text))
-
-
-def _drop_unclosed_html_p_hidden(text):
-    matched = HTML_P_HIDDEN_OPEN.search(text)
-    if matched:
-        return text[:matched.start()]
-    return text
-
-
-def strip_html_p_hidden(text):
-    """Drop hidden p bodies so hidden ruling lines are not evidence."""
-    return _drop_unclosed_html_p_hidden(HTML_P_HIDDEN.sub("", text))
-
-
-def _drop_unclosed_html_section_hidden(text):
-    matched = HTML_SECTION_HIDDEN_OPEN.search(text)
-    if matched:
-        return text[:matched.start()]
-    return text
-
-
-def strip_html_section_hidden(text):
-    """Drop hidden section bodies so hidden ruling lines are not evidence."""
-    return _drop_unclosed_html_section_hidden(HTML_SECTION_HIDDEN.sub("", text))
-
-
-def _drop_unclosed_html_article_hidden(text):
-    matched = HTML_ARTICLE_HIDDEN_OPEN.search(text)
-    if matched:
-        return text[:matched.start()]
-    return text
-
-
-def strip_html_article_hidden(text):
-    """Drop hidden article bodies so hidden ruling lines are not evidence."""
-    return _drop_unclosed_html_article_hidden(HTML_ARTICLE_HIDDEN.sub("", text))
-
-
-def _drop_unclosed_html_aside_hidden(text):
-    matched = HTML_ASIDE_HIDDEN_OPEN.search(text)
-    if matched:
-        return text[:matched.start()]
-    return text
-
-
-def strip_html_aside_hidden(text):
-    """Drop hidden aside bodies so hidden ruling lines are not evidence."""
-    return _drop_unclosed_html_aside_hidden(HTML_ASIDE_HIDDEN.sub("", text))
+def strip_html_hidden_elements(text):
+    """Drop bodies of elements that carry a hidden attribute."""
+    while True:
+        matched = HTML_HIDDEN_OPEN_TAG.search(text)
+        if not matched:
+            return text
+        tag = matched.group(1)
+        start = matched.start()
+        close = re.compile(r"</" + re.escape(tag) + r"\s*>", re.IGNORECASE)
+        closed = close.search(text, matched.end())
+        if closed is None:
+            return text[:start]
+        text = text[:start] + text[closed.end():]
 
 
 def strip_literal_html_comments(text):
@@ -447,20 +369,10 @@ def strip_hidden_markup_for_rulings(text, decode_entities):
         text = strip_html_comments_for_rulings(text)
     else:
         text = strip_literal_html_comments(text)
-    return strip_html_aside_hidden(
-        strip_html_article_hidden(
-            strip_html_section_hidden(
-                strip_html_p_hidden(
-                    strip_html_div_hidden(
-                        strip_html_noscripts(
-                            strip_html_templates(
-                                strip_html_span_hidden(
-                                    strip_html_details(strip_html_styles(strip_html_scripts(text)))
-                                )
-                            )
-                        )
-                    )
-                )
+    return strip_html_hidden_elements(
+        strip_html_noscripts(
+            strip_html_templates(
+                strip_html_details(strip_html_styles(strip_html_scripts(text)))
             )
         )
     )

@@ -692,6 +692,30 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_nav_hidden_ruling_blocks(self):
+        checklist = self.write(
+            "nav-hidden-ruling.md",
+            "清单备注。\n<nav hidden>\n" + ruling_line() + "\n</nav>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_header_hidden_ruling_blocks(self):
+        checklist = self.write(
+            "header-hidden-ruling.md",
+            "清单备注。\n<header hidden>\n" + ruling_line() + "\n</header>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_unclosed_nav_hidden_ruling_blocks(self):
+        checklist = self.write(
+            "unclosed-nav-hidden-ruling.md",
+            "清单备注。\n<nav hidden>\n" + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_fenced_natural_language_does_not_count(self):
         checklist = self.write("fenced-nl.md", "```\nS1-01～08 已闭合。\n```\n")
         code, out = self.run_cli(closed_lock(), checklist)
@@ -813,6 +837,22 @@ class TestStructuralOnly(BaselineCase):
         checklist = self.write(
             "visible-ruling-plus-hidden-aside.md",
             "<aside hidden>清单备注。</aside>\n" + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_unrelated_hidden_nav_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-hidden-nav.md",
+            "<nav hidden>清单备注。</nav>\n" + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_nav_without_hidden_ruling_still_counts(self):
+        checklist = self.write(
+            "nav-without-hidden-ruling.md",
+            "清单备注。\n<nav>\n" + ruling_line() + "\n</nav>\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_locked_not_s2(code, out)
