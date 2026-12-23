@@ -731,6 +731,7 @@ def _style_hides(style):
     if declarations.get("overflow-x") == "hidden" and (
         _css_length_is_zero(declarations.get("height", ""))
         or _css_length_is_zero(declarations.get("max-height", ""))
+        or _css_length_is_zero(declarations.get("line-height", ""))
     ):
         return True
     if declarations.get("overflow-y") in ("hidden", "clip") and (
