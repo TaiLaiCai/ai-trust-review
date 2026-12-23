@@ -1087,6 +1087,51 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_rotate_y_90_ruling_blocks(self):
+        checklist = self.write(
+            "rotate-y-90-ruling.md",
+            '清单备注。\n<div style="transform:rotateY(90deg)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_rotate_x_90_ruling_blocks(self):
+        checklist = self.write(
+            "rotate-x-90-ruling.md",
+            '清单备注。\n<div style="transform:rotateX(90deg)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_rotate_y_neg_90_ruling_blocks(self):
+        checklist = self.write(
+            "rotate-y-neg-90-ruling.md",
+            '清单备注。\n<div style="transform:rotateY(-90deg)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_rotate_y_270_ruling_blocks(self):
+        checklist = self.write(
+            "rotate-y-270-ruling.md",
+            '清单备注。\n<div style="transform:rotateY(270deg)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_rotate3d_y_90_ruling_blocks(self):
+        checklist = self.write(
+            "rotate3d-y-90-ruling.md",
+            '清单备注。\n<div style="transform:rotate3d(0,1,0,90deg)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_webkit_text_fill_color_transparent_ruling_blocks(self):
         checklist = self.write(
             "webkit-text-fill-color-transparent-ruling.md",
@@ -1957,6 +2002,51 @@ class TestStructuredGrammar(BaselineCase):
         checklist = self.write(
             "backface-hidden-rotate-z-180-ruling.md",
             '清单备注。\n<div style="backface-visibility:hidden;transform:rotateZ(180deg)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_rotate_y_90_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-rotate-y-90.md",
+            '<div style="transform:rotateY(90deg)">清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_rotate_y_0_ruling_still_counts(self):
+        checklist = self.write(
+            "rotate-y-0-ruling.md",
+            '清单备注。\n<div style="transform:rotateY(0deg)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_rotate_y_45_ruling_still_counts(self):
+        checklist = self.write(
+            "rotate-y-45-ruling.md",
+            '清单备注。\n<div style="transform:rotateY(45deg)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_rotate_z_90_ruling_still_counts(self):
+        checklist = self.write(
+            "rotate-z-90-ruling.md",
+            '清单备注。\n<div style="transform:rotateZ(90deg)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_rotate_90_ruling_still_counts(self):
+        checklist = self.write(
+            "rotate-90-ruling.md",
+            '清单备注。\n<div style="transform:rotate(90deg)">\n'
             + ruling_line() + "\n</div>\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)

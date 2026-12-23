@@ -637,51 +637,73 @@ def _clip_path_zero_rect(value):
 _ZERO_SCALE = {"0", "0.0", "0%"}
 
 
-def _angle_is_odd_half_turn(token):
-    """True when a CSS angle is an odd multiple of 180 degrees."""
+def _angle_is_odd_multiple(token, unit_degrees):
+    """True when a CSS angle is an odd multiple of unit_degrees."""
     token = token.strip().lower()
     if token.endswith("deg"):
         token = token[:-3]
     elif token.endswith("turn"):
         try:
-            turns = float(token[:-4]) * 2
+            units = float(token[:-4]) * (360.0 / unit_degrees)
         except ValueError:
             return False
-        nearest = round(turns)
-        return abs(turns - nearest) < 1e-9 and int(nearest) % 2 == 1
+        nearest = round(units)
+        return abs(units - nearest) < 1e-9 and int(nearest) % 2 == 1
     else:
         return False
     try:
         degrees = float(token)
     except ValueError:
         return False
-    half_turns = degrees / 180.0
-    nearest = round(half_turns)
-    return abs(half_turns - nearest) < 1e-9 and int(nearest) % 2 == 1
+    units = degrees / unit_degrees
+    nearest = round(units)
+    return abs(units - nearest) < 1e-9 and int(nearest) % 2 == 1
 
 
-def _transform_shows_backface(value):
-    """True when a single rotateX/rotateY/rotate3d turns the back face forward."""
+def _angle_is_odd_half_turn(token):
+    """True when a CSS angle is an odd multiple of 180 degrees."""
+    return _angle_is_odd_multiple(token, 180.0)
+
+
+def _angle_is_odd_quarter_turn(token):
+    """True when a CSS angle is an odd multiple of 90 degrees."""
+    return _angle_is_odd_multiple(token, 90.0)
+
+
+def _single_axis_xy_rotation_angle(value):
+    """Return the angle token when transform is a single X/Y-axis rotation."""
     value = value.strip().lower()
     matched = re.fullmatch(r"rotate([xy])\(([^)]+)\)", value)
     if matched:
-        return _angle_is_odd_half_turn(matched.group(2))
+        return matched.group(2)
     if not (value.startswith("rotate3d(") and value.endswith(")")):
-        return False
+        return None
     parts = [part.strip() for part in value[9:-1].split(",")]
     if len(parts) != 4:
-        return False
+        return None
     try:
         axis_x = float(parts[0])
         axis_y = float(parts[1])
         axis_z = float(parts[2])
     except ValueError:
-        return False
+        return None
     if axis_z != 0 or (axis_x == 0 and axis_y == 0):
-        return False
+        return None
     if axis_x != 0 and axis_y != 0:
-        return False
-    return _angle_is_odd_half_turn(parts[3])
+        return None
+    return parts[3]
+
+
+def _transform_shows_backface(value):
+    """True when a single rotateX/rotateY/rotate3d turns the back face forward."""
+    angle = _single_axis_xy_rotation_angle(value)
+    return angle is not None and _angle_is_odd_half_turn(angle)
+
+
+def _transform_is_edge_on(value):
+    """True when a single rotateX/rotateY/rotate3d turns the element edge-on."""
+    angle = _single_axis_xy_rotation_angle(value)
+    return angle is not None and _angle_is_odd_quarter_turn(angle)
 
 
 def _scale3d_collapses(value):
@@ -900,6 +922,8 @@ def _style_hides(style):
         declarations.get("backface-visibility") == "hidden"
         and _transform_shows_backface(declarations.get("transform", ""))
     ):
+        return True
+    if _transform_is_edge_on(declarations.get("transform", "")):
         return True
     if _alpha_is_zero(declarations.get("zoom", "")):
         return True
