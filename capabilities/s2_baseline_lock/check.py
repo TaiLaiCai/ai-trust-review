@@ -120,6 +120,8 @@ HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 HTML_TAG = re.compile(r"</?[A-Za-z][A-Za-z0-9:-]*\b[^>]*>")
 HTML_SCRIPT = re.compile(r"<script\b[^>]*>.*?</script\s*>", re.DOTALL | re.IGNORECASE)
 HTML_SCRIPT_OPEN = re.compile(r"<script\b", re.IGNORECASE)
+HTML_STYLE = re.compile(r"<style\b[^>]*>.*?</style\s*>", re.DOTALL | re.IGNORECASE)
+HTML_STYLE_OPEN = re.compile(r"<style\b", re.IGNORECASE)
 
 
 def decode_html_markup(text):
@@ -268,6 +270,18 @@ def strip_html_scripts(text):
     return _drop_unclosed_html_script(HTML_SCRIPT.sub("", text))
 
 
+def _drop_unclosed_html_style(text):
+    matched = HTML_STYLE_OPEN.search(text)
+    if matched:
+        return text[:matched.start()]
+    return text
+
+
+def strip_html_styles(text):
+    """Drop style element bodies so hidden ruling lines are not evidence."""
+    return _drop_unclosed_html_style(HTML_STYLE.sub("", text))
+
+
 def strip_literal_html_comments(text):
     """Drop literal HTML comments without decoding entities."""
     return _drop_unclosed_html_comment(HTML_COMMENT.sub("", text))
@@ -286,12 +300,12 @@ def strip_html_comments_for_rulings(text):
 
 
 def strip_hidden_markup_for_rulings(text, decode_entities):
-    """Remove comments, then script bodies, before ruling-line matching."""
+    """Remove comments, then script and style bodies, before ruling-line matching."""
     if decode_entities:
         text = strip_html_comments_for_rulings(text)
     else:
         text = strip_literal_html_comments(text)
-    return strip_html_scripts(text)
+    return strip_html_styles(strip_html_scripts(text))
 
 
 def _ruling_key(item):
@@ -331,7 +345,7 @@ def _collect_exact_rulings(text):
 
 
 def iter_structured_rulings(text):
-    """Yield exact raw ruling lines that remain after comments and scripts are removed."""
+    """Yield exact raw ruling lines that remain after comments, scripts and styles are removed."""
     if not isinstance(text, str):
         return
     raw_items = _collect_exact_rulings(
