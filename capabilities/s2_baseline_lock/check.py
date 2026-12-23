@@ -1030,6 +1030,21 @@ def _font_size_is_zero(value):
     return _css_length_is_zero(value)
 
 
+def _text_indent_hides(value):
+    """True when text-indent pushes the first line fully off the left edge."""
+    value = value.strip().lower()
+    if value.startswith("-999"):
+        return True
+    number = _css_length_number(value)
+    if number is None:
+        return False
+    if value.endswith("vw") and number <= -100.0:
+        return True
+    if value.endswith("em") and number <= -100.0:
+        return True
+    return False
+
+
 def _functional_color_fully_transparent(value):
     """True when rgb()/rgba()/hsl()/hsla() has alpha 0."""
     value = value.strip()
@@ -1091,7 +1106,7 @@ def _style_hides(style):
         return True
     if declarations.get("clip", "").startswith("rect(0"):
         return True
-    if declarations.get("text-indent", "").startswith("-999"):
+    if _text_indent_hides(declarations.get("text-indent", "")):
         return True
     if declarations.get("position") in ("absolute", "fixed"):
         for side in ("left", "top", "right", "bottom"):

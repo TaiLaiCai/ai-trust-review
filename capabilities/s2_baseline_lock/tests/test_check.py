@@ -1339,6 +1339,33 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_text_indent_neg_100vw_ruling_blocks(self):
+        checklist = self.write(
+            "text-indent-neg-100vw-ruling.md",
+            '清单备注。\n<div style="text-indent:-100vw">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_text_indent_neg_100em_ruling_blocks(self):
+        checklist = self.write(
+            "text-indent-neg-100em-ruling.md",
+            '清单备注。\n<div style="text-indent:-100em">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_text_indent_neg_999px_ruling_blocks(self):
+        checklist = self.write(
+            "text-indent-neg-999px-ruling.md",
+            '清单备注。\n<div style="text-indent:-999px">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_contain_paint_height_0_ruling_blocks(self):
         checklist = self.write(
             "contain-paint-height-0-ruling.md",
@@ -2533,6 +2560,69 @@ class TestStructuredGrammar(BaselineCase):
         checklist = self.write(
             "mask-conic-black-gradient-ruling.md",
             '清单备注。\n<div style="mask-image:conic-gradient(black,black)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_text_indent_neg_100vw_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-text-indent-neg-100vw.md",
+            '<div style="text-indent:-100vw">清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_text_indent_0_ruling_still_counts(self):
+        checklist = self.write(
+            "text-indent-0-ruling.md",
+            '清单备注。\n<div style="text-indent:0">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_text_indent_2em_ruling_still_counts(self):
+        checklist = self.write(
+            "text-indent-2em-ruling.md",
+            '清单备注。\n<div style="text-indent:2em">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_text_indent_neg_2em_ruling_still_counts(self):
+        checklist = self.write(
+            "text-indent-neg-2em-ruling.md",
+            '清单备注。\n<div style="text-indent:-2em">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_text_indent_neg_50px_ruling_still_counts(self):
+        checklist = self.write(
+            "text-indent-neg-50px-ruling.md",
+            '清单备注。\n<div style="text-indent:-50px">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_text_indent_neg_100vh_ruling_still_counts(self):
+        checklist = self.write(
+            "text-indent-neg-100vh-ruling.md",
+            '清单备注。\n<div style="text-indent:-100vh">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_text_indent_neg_100pct_ruling_still_counts(self):
+        checklist = self.write(
+            "text-indent-neg-100pct-ruling.md",
+            '清单备注。\n<div style="text-indent:-100%">\n'
             + ruling_line() + "\n</div>\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
