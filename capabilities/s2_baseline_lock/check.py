@@ -354,6 +354,45 @@ def _css_unescape(value):
     return _CSS_ESCAPE.sub(repl, value)
 
 
+def _inset_percent(token):
+    """Return a percentage inset, or 0 for a zero length; otherwise None."""
+    if token in ("0", "0px", "0%", "0.0", "0.0%"):
+        return 0.0
+    if token.endswith("%"):
+        try:
+            return float(token[:-1])
+        except ValueError:
+            return None
+    return None
+
+
+def _clip_path_fully_inset(value):
+    """True when clip-path:inset(...) collapses the visible box to nothing."""
+    if not value.startswith("inset("):
+        return False
+    inner = value[6:]
+    if inner.endswith(")"):
+        inner = inner[:-1]
+    inner = inner.split("round", 1)[0]
+    parts = [part for part in inner.replace(",", " ").split() if part]
+    if not parts or len(parts) > 4:
+        return value.startswith("inset(100%")
+    nums = [_inset_percent(part) for part in parts]
+    if any(num is None for num in nums):
+        return value.startswith("inset(100%")
+    if len(nums) == 1:
+        top = right = bottom = left = nums[0]
+    elif len(nums) == 2:
+        top = bottom = nums[0]
+        right = left = nums[1]
+    elif len(nums) == 3:
+        top, right, bottom = nums
+        left = right
+    else:
+        top, right, bottom, left = nums
+    return (top + bottom) >= 100 or (right + left) >= 100
+
+
 def _style_hides(style):
     """True when an inline style makes the element invisible."""
     css = _css_unescape(_CSS_COMMENT.sub("", style)).lower()
@@ -375,7 +414,7 @@ def _style_hides(style):
         return True
     if declarations.get("color") in ("transparent", "rgba(0,0,0,0)"):
         return True
-    if declarations.get("clip-path", "").startswith("inset(100%"):
+    if _clip_path_fully_inset(declarations.get("clip-path", "")):
         return True
     if declarations.get("clip", "").startswith("rect(0"):
         return True

@@ -31,6 +31,7 @@ S1-RULING-V1 | ruler=<登录名> | gates=S1-01..08=CLOSED | ref=<裁定评论 UR
 - 带 `popover` 属性的元素内的裁定行不算正向证据。未闭合的此类开标签之后的文本同样不算。popover 默认不展示，直到被打开。
 - `aria-hidden="true"` 的元素内的裁定行不算正向证据。
 - inline `style` 使元素不可见时（例如 `display:none`、`visibility:hidden`、`opacity:0`、`filter:opacity(0)`），其中的裁定行不算正向证据。
+- `clip-path:inset(...)` 把可见区域收成空时（例如 `inset(50%)`、`inset(100%)`，或对边百分比之和达到 100%），其中的裁定行不算正向证据。`inset(10%)` 这类仍留下可见区域的写法不因此排除。
 - `iframe`、`object`、`title`、`head`、`textarea`、`select`、`svg`、`math`、`canvas`、`video`、`audio`、`map`、`picture`、`frameset`、`noframes`、`noembed`、`embed`、`applet` 内的裁定行不算正向证据。`<embed>` 的回退内容默认不作为页面正文展示；未闭合的 `<embed` 之后的文本同样不算。
 - `<fencedframe>` 元素内的裁定行不算正向证据。未闭合的 `<fencedframe` 之后的文本同样不算。fencedframe 的嵌入内容默认不作为页面正文展示。
 - `S1 八项均已由主人书面闭合`、`S1-01～08 已闭合` 以及「某人说 / 传闻 / 条件 / 否定」等自然语言，一律不算正向证据。
