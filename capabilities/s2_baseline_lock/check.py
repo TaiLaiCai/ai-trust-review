@@ -527,6 +527,18 @@ def _matrix3d_collapses(value):
     return parts[0] in _ZERO_SCALE or parts[5] in _ZERO_SCALE
 
 
+def _hex_color_fully_transparent(value):
+    """True when a #rgba or #rrggbbaa color has alpha 0."""
+    if not value.startswith("#"):
+        return False
+    hexpart = value[1:]
+    if len(hexpart) == 4 and all(ch in "0123456789abcdef" for ch in hexpart):
+        return hexpart[3] == "0"
+    if len(hexpart) == 8 and all(ch in "0123456789abcdef" for ch in hexpart):
+        return hexpart[6:] == "00"
+    return False
+
+
 def _style_hides(style):
     """True when an inline style makes the element invisible."""
     css = _css_unescape(_CSS_COMMENT.sub("", style)).lower()
@@ -547,6 +559,8 @@ def _style_hides(style):
     if declarations.get("font-size") in ("0", "0px", "0em", "0rem", "0%"):
         return True
     if declarations.get("color") in ("transparent", "rgba(0,0,0,0)"):
+        return True
+    if _hex_color_fully_transparent(declarations.get("color", "")):
         return True
     if declarations.get("-webkit-text-fill-color") in ("transparent", "rgba(0,0,0,0)"):
         return True

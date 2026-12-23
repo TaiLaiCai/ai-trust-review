@@ -32,6 +32,7 @@ S1-RULING-V1 | ruler=<登录名> | gates=S1-01..08=CLOSED | ref=<裁定评论 UR
 - `aria-hidden="true"` 的元素内的裁定行不算正向证据。
 - inline `style` 使元素不可见时（例如 `display:none`、`visibility:hidden`、`opacity:0`、`filter:opacity(0)`），其中的裁定行不算正向证据。属性值引号未闭合、但开标签仍以 `>` 结束时（例如 `<div style="display:none>`），同样按该 style 判定。引号与 `>` 都未闭合时（例如 `<div style="display:none`），同样按该 style 判定。
 - `-webkit-text-fill-color:transparent` 或 `text-fill-color:transparent` 把文字收成不可见时（含 `rgba(0,0,0,0)`），其中的裁定行不算正向证据。`-webkit-text-fill-color:black` 这类仍留下可见文字的写法不因此排除。
+- `color` 写成全透明十六进制时（例如 `#0000`、`#00000000`），其中的裁定行不算正向证据。`#000`、`#000f` 这类仍留下可见文字的写法不因此排除。
 - `clip-path:inset(...)` 把可见区域收成空时（例如 `inset(50%)`、`inset(100%)`，或对边百分比之和达到 100%），其中的裁定行不算正向证据。`inset(10%)` 这类仍留下可见区域的写法不因此排除。
 - `clip-path:circle(0)` 把可见区域收成空时（含 `circle(0px)`、`circle(0%)`），其中的裁定行不算正向证据。`circle(50%)` 这类仍留下可见区域的写法不因此排除。
 - `clip-path:ellipse(...)` 任一半径为 0 时（例如 `ellipse(0 0)`、`ellipse(0px 0px)`），其中的裁定行不算正向证据。`ellipse(50% 50%)` 这类仍留下可见区域的写法不因此排除。
