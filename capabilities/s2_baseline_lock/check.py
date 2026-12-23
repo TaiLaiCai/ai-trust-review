@@ -714,7 +714,7 @@ def _style_hides(style):
         or _css_length_is_zero(declarations.get("height", ""))
         or _css_length_is_zero(declarations.get("max-width", ""))
         or _css_length_is_zero(declarations.get("width", ""))
-        or declarations.get("line-height") in ("0", "0px")
+        or _css_length_is_zero(declarations.get("line-height", ""))
     ):
         return True
     if (
