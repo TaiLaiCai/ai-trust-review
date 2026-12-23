@@ -132,6 +132,10 @@ HTML_TEMPLATE = re.compile(
     r"<template\b[^>]*>.*?</template\s*>", re.DOTALL | re.IGNORECASE
 )
 HTML_TEMPLATE_OPEN = re.compile(r"<template\b", re.IGNORECASE)
+HTML_NOSCRIPT = re.compile(
+    r"<noscript\b[^>]*>.*?</noscript\s*>", re.DOTALL | re.IGNORECASE
+)
+HTML_NOSCRIPT_OPEN = re.compile(r"<noscript\b", re.IGNORECASE)
 
 
 def decode_html_markup(text):
@@ -328,6 +332,18 @@ def strip_html_templates(text):
     return _drop_unclosed_html_template(HTML_TEMPLATE.sub("", text))
 
 
+def _drop_unclosed_html_noscript(text):
+    matched = HTML_NOSCRIPT_OPEN.search(text)
+    if matched:
+        return text[:matched.start()]
+    return text
+
+
+def strip_html_noscripts(text):
+    """Drop noscript element bodies so hidden ruling lines are not evidence."""
+    return _drop_unclosed_html_noscript(HTML_NOSCRIPT.sub("", text))
+
+
 def strip_literal_html_comments(text):
     """Drop literal HTML comments without decoding entities."""
     return _drop_unclosed_html_comment(HTML_COMMENT.sub("", text))
@@ -346,14 +362,16 @@ def strip_html_comments_for_rulings(text):
 
 
 def strip_hidden_markup_for_rulings(text, decode_entities):
-    """Remove comments, then script, style, details, hidden span and template bodies."""
+    """Remove comments, then hidden markup bodies, before ruling-line matching."""
     if decode_entities:
         text = strip_html_comments_for_rulings(text)
     else:
         text = strip_literal_html_comments(text)
-    return strip_html_templates(
-        strip_html_span_hidden(
-            strip_html_details(strip_html_styles(strip_html_scripts(text)))
+    return strip_html_noscripts(
+        strip_html_templates(
+            strip_html_span_hidden(
+                strip_html_details(strip_html_styles(strip_html_scripts(text)))
+            )
         )
     )
 
