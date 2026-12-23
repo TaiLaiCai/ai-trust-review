@@ -539,6 +539,45 @@ def _hex_color_fully_transparent(value):
     return False
 
 
+def _color_declaration(style):
+    """Return the color value with internal spaces kept."""
+    css = _css_unescape(_CSS_COMMENT.sub("", style)).lower().replace("!important", "")
+    for part in css.split(";"):
+        if ":" not in part:
+            continue
+        key, _, val = part.partition(":")
+        if re.sub(r"\s+", "", key) == "color":
+            return re.sub(r"\s+", " ", val.strip())
+    return ""
+
+
+def _alpha_is_zero(token):
+    """True when a CSS alpha token is numerically 0."""
+    token = token.strip()
+    if token.endswith("%"):
+        token = token[:-1]
+    try:
+        return float(token) == 0.0
+    except ValueError:
+        return False
+
+
+def _functional_color_fully_transparent(value):
+    """True when rgb()/rgba()/hsl()/hsla() has alpha 0."""
+    value = value.strip()
+    for name in ("rgba(", "rgb(", "hsla(", "hsl("):
+        if not (value.startswith(name) and value.endswith(")")):
+            continue
+        inner = value[len(name):-1].strip()
+        if "/" in inner:
+            return _alpha_is_zero(inner.rsplit("/", 1)[1])
+        parts = [part.strip() for part in inner.split(",")]
+        if len(parts) == 4:
+            return _alpha_is_zero(parts[3])
+        return False
+    return False
+
+
 def _style_hides(style):
     """True when an inline style makes the element invisible."""
     css = _css_unescape(_CSS_COMMENT.sub("", style)).lower()
@@ -561,6 +600,8 @@ def _style_hides(style):
     if declarations.get("color") in ("transparent", "rgba(0,0,0,0)"):
         return True
     if _hex_color_fully_transparent(declarations.get("color", "")):
+        return True
+    if _functional_color_fully_transparent(_color_declaration(style)):
         return True
     if declarations.get("-webkit-text-fill-color") in ("transparent", "rgba(0,0,0,0)"):
         return True

@@ -1051,6 +1051,33 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_color_rgba_0_0_ruling_blocks(self):
+        checklist = self.write(
+            "color-rgba-0-0-ruling.md",
+            '清单备注。\n<div style="color:rgba(0,0,0,0.0)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_color_hsla_0_ruling_blocks(self):
+        checklist = self.write(
+            "color-hsla-0-ruling.md",
+            '清单备注。\n<div style="color:hsla(0,0%,0%,0)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_color_rgb_slash_0_ruling_blocks(self):
+        checklist = self.write(
+            "color-rgb-slash-0-ruling.md",
+            '清单备注。\n<div style="color:rgb(0 0 0 / 0)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_zoom_0_ruling_blocks(self):
         checklist = self.write(
             "zoom-0-ruling.md",
@@ -1584,6 +1611,33 @@ class TestStructuredGrammar(BaselineCase):
         checklist = self.write(
             "color-hex-000f-ruling.md",
             '清单备注。\n<div style="color:#000f">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_color_rgba_0_0_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-color-rgba-0-0.md",
+            '<div style="color:rgba(0,0,0,0.0)">清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_color_rgba_opaque_ruling_still_counts(self):
+        checklist = self.write(
+            "color-rgba-opaque-ruling.md",
+            '清单备注。\n<div style="color:rgba(0,0,0,1)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_color_rgb_slash_1_ruling_still_counts(self):
+        checklist = self.write(
+            "color-rgb-slash-1-ruling.md",
+            '清单备注。\n<div style="color:rgb(0 0 0 / 1)">\n'
             + ruling_line() + "\n</div>\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
