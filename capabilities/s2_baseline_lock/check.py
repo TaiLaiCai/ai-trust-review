@@ -435,6 +435,29 @@ def _clip_path_zero_ellipse(value):
     return parts[0] in _ZERO_CLIP_RADIUS or parts[1] in _ZERO_CLIP_RADIUS
 
 
+def _clip_path_zero_polygon(value):
+    """True when clip-path:polygon(...) collapses every vertex onto one point."""
+    if not value.startswith("polygon("):
+        return False
+    inner = value[8:]
+    if inner.endswith(")"):
+        inner = inner[:-1]
+    inner = inner.strip()
+    if inner.startswith("evenodd,") or inner.startswith("nonzero,"):
+        inner = inner.split(",", 1)[1]
+    elif inner.startswith("evenodd ") or inner.startswith("nonzero "):
+        inner = inner.split(" ", 1)[1]
+    points = []
+    for raw in inner.split(","):
+        coords = [part for part in raw.split() if part]
+        if len(coords) != 2:
+            return False
+        x = "0" if coords[0] in _ZERO_CLIP_RADIUS else coords[0]
+        y = "0" if coords[1] in _ZERO_CLIP_RADIUS else coords[1]
+        points.append((x, y))
+    return bool(points) and len(set(points)) == 1
+
+
 _ZERO_SCALE = {"0", "0.0", "0%"}
 
 
@@ -474,6 +497,8 @@ def _style_hides(style):
     if _clip_path_zero_circle(declarations.get("clip-path", "")):
         return True
     if _clip_path_zero_ellipse(_clip_path_declaration(style)):
+        return True
+    if _clip_path_zero_polygon(_clip_path_declaration(style)):
         return True
     if declarations.get("clip", "").startswith("rect(0"):
         return True

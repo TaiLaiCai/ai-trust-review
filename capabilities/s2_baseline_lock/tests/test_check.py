@@ -874,6 +874,24 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_clip_path_polygon_0_ruling_blocks(self):
+        checklist = self.write(
+            "clip-path-polygon-0-ruling.md",
+            '清单备注。\n<div style="clip-path:polygon(0 0,0 0,0 0)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_clip_path_polygon_0_percent_ruling_blocks(self):
+        checklist = self.write(
+            "clip-path-polygon-0-percent-ruling.md",
+            '清单备注。\n<div style="clip-path:polygon(0% 0%,0% 0%,0% 0%)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_scale_y_0_ruling_blocks(self):
         checklist = self.write(
             "scale-y-0-ruling.md",
@@ -1063,6 +1081,24 @@ class TestStructuredGrammar(BaselineCase):
         checklist = self.write(
             "clip-path-ellipse-50-ruling.md",
             '清单备注。\n<div style="clip-path:ellipse(50% 50%)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_clip_path_polygon_0_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-clip-path-polygon-0.md",
+            '<div style="clip-path:polygon(0 0,0 0,0 0)">清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_clip_path_polygon_visible_ruling_still_counts(self):
+        checklist = self.write(
+            "clip-path-polygon-visible-ruling.md",
+            '清单备注。\n<div style="clip-path:polygon(0 0,100% 0,100% 100%,0 100%)">\n'
             + ruling_line() + "\n</div>\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
