@@ -808,11 +808,11 @@ def _alpha_is_zero(token):
         return False
 
 
-def _css_length_is_zero(value):
-    """True when a CSS length is numerically 0, with or without a unit."""
+def _css_length_number(value):
+    """Return the numeric part of a CSS length, or None when it is not a length."""
     value = value.strip().lower()
     if not value:
-        return False
+        return None
     for unit in (
         "rem", "em", "ex", "ch", "vw", "vh", "vmin", "vmax",
         "px", "pt", "pc", "in", "cm", "mm", "q", "%",
@@ -820,7 +820,43 @@ def _css_length_is_zero(value):
         if value.endswith(unit):
             value = value[:-len(unit)]
             break
-    return _alpha_is_zero(value)
+    try:
+        return float(value)
+    except ValueError:
+        return None
+
+
+def _css_length_is_zero(value):
+    """True when a CSS length is numerically 0, with or without a unit."""
+    number = _css_length_number(value)
+    return number is not None and number == 0.0
+
+
+def _css_length_is_positive(value):
+    """True when a CSS length is numerically greater than 0."""
+    number = _css_length_number(value)
+    return number is not None and number > 0.0
+
+
+def _contain_declaration(style):
+    """Return the contain property value with internal spaces kept."""
+    css = _css_unescape(_CSS_COMMENT.sub("", style)).lower().replace("!important", "")
+    for part in css.split(";"):
+        if ":" not in part:
+            continue
+        key, _, val = part.partition(":")
+        if re.sub(r"\s+", "", key) == "contain":
+            return re.sub(r"\s+", " ", val.strip())
+    return ""
+
+
+def _contain_has_size_and_paint(value):
+    """True when contain includes both size and paint, including strict."""
+    value = value.strip().lower()
+    if value == "strict":
+        return True
+    parts = set(value.split())
+    return "size" in parts and "paint" in parts
 
 
 def _font_size_is_zero(value):
@@ -924,6 +960,11 @@ def _style_hides(style):
     ):
         return True
     if _transform_is_edge_on(declarations.get("transform", "")):
+        return True
+    if (
+        _contain_has_size_and_paint(_contain_declaration(style))
+        and not _css_length_is_positive(declarations.get("height", ""))
+    ):
         return True
     if _alpha_is_zero(declarations.get("zoom", "")):
         return True

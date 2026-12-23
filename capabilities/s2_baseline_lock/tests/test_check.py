@@ -1132,6 +1132,51 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_contain_strict_ruling_blocks(self):
+        checklist = self.write(
+            "contain-strict-ruling.md",
+            '清单备注。\n<div style="contain:strict">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_contain_size_paint_ruling_blocks(self):
+        checklist = self.write(
+            "contain-size-paint-ruling.md",
+            '清单备注。\n<div style="contain:size paint">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_contain_strict_height_0_ruling_blocks(self):
+        checklist = self.write(
+            "contain-strict-height-0-ruling.md",
+            '清单备注。\n<div style="contain:strict;height:0">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_contain_strict_width_0_ruling_blocks(self):
+        checklist = self.write(
+            "contain-strict-width-0-ruling.md",
+            '清单备注。\n<div style="contain:strict;width:0">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_contain_strict_width_800_ruling_blocks(self):
+        checklist = self.write(
+            "contain-strict-width-800-ruling.md",
+            '清单备注。\n<div style="contain:strict;width:800px">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_webkit_text_fill_color_transparent_ruling_blocks(self):
         checklist = self.write(
             "webkit-text-fill-color-transparent-ruling.md",
@@ -2047,6 +2092,60 @@ class TestStructuredGrammar(BaselineCase):
         checklist = self.write(
             "rotate-90-ruling.md",
             '清单备注。\n<div style="transform:rotate(90deg)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_contain_strict_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-contain-strict.md",
+            '<div style="contain:strict">清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_contain_strict_height_40_ruling_still_counts(self):
+        checklist = self.write(
+            "contain-strict-height-40-ruling.md",
+            '清单备注。\n<div style="contain:strict;height:40px">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_contain_strict_sized_ruling_still_counts(self):
+        checklist = self.write(
+            "contain-strict-sized-ruling.md",
+            '清单备注。\n<div style="contain:strict;width:800px;height:40px">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_contain_content_ruling_still_counts(self):
+        checklist = self.write(
+            "contain-content-ruling.md",
+            '清单备注。\n<div style="contain:content">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_contain_paint_ruling_still_counts(self):
+        checklist = self.write(
+            "contain-paint-ruling.md",
+            '清单备注。\n<div style="contain:paint">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_contain_size_ruling_still_counts(self):
+        checklist = self.write(
+            "contain-size-ruling.md",
+            '清单备注。\n<div style="contain:size">\n'
             + ruling_line() + "\n</div>\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
