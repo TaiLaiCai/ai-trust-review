@@ -49,6 +49,7 @@ S1-RULING-V1 | ruler=<登录名> | gates=S1-01..08=CLOSED | ref=<裁定评论 UR
 - `zoom:0` 把可见区域收成空时（含 `zoom:0%`、`zoom:0.00`、`zoom:0.0%`），其中的裁定行不算正向证据。`zoom:1` 这类仍留下可见区域的写法不因此排除。
 - `font-size:0` 把文字收成不可见时（含 `font-size:0px`、`font-size:0.0`、`font-size:0.0px`），其中的裁定行不算正向证据。`font-size:16px` 这类仍留下可见文字的写法不因此排除。
 - `width:0` 配 `overflow:hidden` 把可见宽度收成空时（含 `width:0px`），其中的裁定行不算正向证据。只写 `width:0`、或 `width:100px;overflow:hidden` 这类仍留下可见区域的写法不因此排除。
+- `height:0` 配 `overflow:hidden` 把可见高度收成空时（含 `height:0px`、`height:0.0`、`height:0.0px`），其中的裁定行不算正向证据。只写 `height:0.0`、或 `height:20px;overflow:hidden` 这类仍留下可见区域的写法不因此排除。
 - `line-height:0` 配 `overflow:hidden` 把可见行高收成空时（含 `line-height:0px`），其中的裁定行不算正向证据。只写 `line-height:0`、或 `line-height:1;overflow:hidden` 这类仍留下可见区域的写法不因此排除。
 - `iframe`、`object`、`title`、`head`、`textarea`、`select`、`svg`、`math`、`canvas`、`video`、`audio`、`map`、`picture`、`frameset`、`noframes`、`noembed`、`embed`、`applet` 内的裁定行不算正向证据。`<embed>` 的回退内容默认不作为页面正文展示；未闭合的 `<embed` 之后的文本同样不算。
 - `<fencedframe>` 元素内的裁定行不算正向证据。未闭合的 `<fencedframe` 之后的文本同样不算。fencedframe 的嵌入内容默认不作为页面正文展示。

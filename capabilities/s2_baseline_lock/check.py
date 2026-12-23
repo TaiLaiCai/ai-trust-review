@@ -599,8 +599,8 @@ def _alpha_is_zero(token):
         return False
 
 
-def _font_size_is_zero(value):
-    """True when font-size is numerically 0, with or without a unit."""
+def _css_length_is_zero(value):
+    """True when a CSS length is numerically 0, with or without a unit."""
     value = value.strip().lower()
     if not value:
         return False
@@ -612,6 +612,11 @@ def _font_size_is_zero(value):
             value = value[:-len(unit)]
             break
     return _alpha_is_zero(value)
+
+
+def _font_size_is_zero(value):
+    """True when font-size is numerically 0, with or without a unit."""
+    return _css_length_is_zero(value)
 
 
 def _functional_color_fully_transparent(value):
@@ -706,7 +711,7 @@ def _style_hides(style):
         return True
     if declarations.get("overflow") == "hidden" and (
         declarations.get("max-height") in ("0", "0px")
-        or declarations.get("height") in ("0", "0px")
+        or _css_length_is_zero(declarations.get("height", ""))
         or declarations.get("max-width") in ("0", "0px")
         or declarations.get("width") in ("0", "0px")
         or declarations.get("line-height") in ("0", "0px")
