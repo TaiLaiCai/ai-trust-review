@@ -409,6 +409,32 @@ def _clip_path_zero_circle(value):
     return radius in _ZERO_CLIP_RADIUS
 
 
+def _clip_path_declaration(style):
+    """Return the clip-path value with internal spaces kept."""
+    css = _css_unescape(_CSS_COMMENT.sub("", style)).lower().replace("!important", "")
+    for part in css.split(";"):
+        if ":" not in part:
+            continue
+        key, _, val = part.partition(":")
+        if re.sub(r"\s+", "", key) == "clip-path":
+            return re.sub(r"\s+", " ", val.strip())
+    return ""
+
+
+def _clip_path_zero_ellipse(value):
+    """True when clip-path:ellipse(...) collapses the visible box to nothing."""
+    if not value.startswith("ellipse("):
+        return False
+    inner = value[8:]
+    if inner.endswith(")"):
+        inner = inner[:-1]
+    radii = inner.split(" at ", 1)[0].strip()
+    parts = [part for part in radii.replace(",", " ").split() if part]
+    if len(parts) < 2:
+        return False
+    return parts[0] in _ZERO_CLIP_RADIUS or parts[1] in _ZERO_CLIP_RADIUS
+
+
 def _style_hides(style):
     """True when an inline style makes the element invisible."""
     css = _css_unescape(_CSS_COMMENT.sub("", style)).lower()
@@ -433,6 +459,8 @@ def _style_hides(style):
     if _clip_path_fully_inset(declarations.get("clip-path", "")):
         return True
     if _clip_path_zero_circle(declarations.get("clip-path", "")):
+        return True
+    if _clip_path_zero_ellipse(_clip_path_declaration(style)):
         return True
     if declarations.get("clip", "").startswith("rect(0"):
         return True
