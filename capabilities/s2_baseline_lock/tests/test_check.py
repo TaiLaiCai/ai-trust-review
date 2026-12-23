@@ -588,6 +588,14 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_entity_comment_hidden_ruling_blocks(self):
+        checklist = self.write(
+            "entity-comment-hidden-ruling.md",
+            "清单备注。\n&lt;!--\n" + ruling_line() + "\n--&gt;\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_fenced_natural_language_does_not_count(self):
         checklist = self.write("fenced-nl.md", "```\nS1-01～08 已闭合。\n```\n")
         code, out = self.run_cli(closed_lock(), checklist)

@@ -236,20 +236,37 @@ def parse_ruling_line(line):
     }
 
 
-def strip_html_comments_for_rulings(text):
-    """Drop HTML comments so a hidden ruling line is not positive evidence."""
-    text = HTML_COMMENT.sub("", text)
+def _drop_unclosed_html_comment(text):
     start = text.find("<!--")
     if start != -1:
         return text[:start]
     return text
 
 
-def iter_structured_rulings(text):
-    """Yield exact ruling lines that stand alone or fill a fenced block."""
-    if not isinstance(text, str):
-        return
-    text = strip_html_comments_for_rulings(text)
+def strip_literal_html_comments(text):
+    """Drop literal HTML comments without decoding entities."""
+    return _drop_unclosed_html_comment(HTML_COMMENT.sub("", text))
+
+
+def strip_html_comments_for_rulings(text):
+    """Decode entities, then drop HTML comments until the text is stable."""
+    current = text
+    while True:
+        nxt = html.unescape(current)
+        nxt = HTML_COMMENT.sub("", nxt)
+        nxt = _drop_unclosed_html_comment(nxt)
+        if nxt == current:
+            return nxt
+        current = nxt
+
+
+def _ruling_key(item):
+    return (item["ruler"], item["ref"], item["head"])
+
+
+def _collect_exact_rulings(text):
+    """Return exact ruling lines that stand alone or fill a fenced block."""
+    found = []
     lines = text.split("\n")
     i = 0
     n = len(lines)
@@ -270,12 +287,27 @@ def iter_structured_rulings(text):
             if closed and len(body) == 1:
                 parsed = parse_ruling_line(body[0])
                 if parsed is not None:
-                    yield parsed
+                    found.append(parsed)
             continue
         parsed = parse_ruling_line(line)
         if parsed is not None:
-            yield parsed
+            found.append(parsed)
         i += 1
+    return found
+
+
+def iter_structured_rulings(text):
+    """Yield exact raw ruling lines that remain after HTML comments are removed."""
+    if not isinstance(text, str):
+        return
+    raw_items = _collect_exact_rulings(strip_literal_html_comments(text))
+    decoded_keys = {
+        _ruling_key(item)
+        for item in _collect_exact_rulings(strip_html_comments_for_rulings(text))
+    }
+    for item in raw_items:
+        if _ruling_key(item) in decoded_keys:
+            yield item
 
 
 def has_positive_closure(text, ruler=None):
