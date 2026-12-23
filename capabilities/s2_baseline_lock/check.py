@@ -435,6 +435,19 @@ def _clip_path_zero_ellipse(value):
     return parts[0] in _ZERO_CLIP_RADIUS or parts[1] in _ZERO_CLIP_RADIUS
 
 
+_ZERO_SCALE = {"0", "0.0", "0%"}
+
+
+def _scale3d_collapses(value):
+    """True when scale3d zeros the visible width or height."""
+    if not value.startswith("scale3d(") or not value.endswith(")"):
+        return False
+    parts = value[8:-1].split(",")
+    if len(parts) != 3:
+        return False
+    return parts[0] in _ZERO_SCALE or parts[1] in _ZERO_SCALE
+
+
 def _style_hides(style):
     """True when an inline style makes the element invisible."""
     css = _css_unescape(_CSS_COMMENT.sub("", style)).lower()
@@ -484,6 +497,8 @@ def _style_hides(style):
     if declarations.get("transform", "").startswith("scaley(0"):
         return True
     if declarations.get("transform", "").startswith("scalex(0"):
+        return True
+    if _scale3d_collapses(declarations.get("transform", "")):
         return True
     if declarations.get("overflow") == "hidden" and (
         declarations.get("max-height") in ("0", "0px")
