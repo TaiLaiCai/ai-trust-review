@@ -517,6 +517,16 @@ def _matrix_collapses(value):
     return parts[0] in _ZERO_SCALE or parts[3] in _ZERO_SCALE
 
 
+def _matrix3d_collapses(value):
+    """True when matrix3d() zeros the visible width or height."""
+    if not value.startswith("matrix3d(") or not value.endswith(")"):
+        return False
+    parts = value[9:-1].split(",")
+    if len(parts) != 16:
+        return False
+    return parts[0] in _ZERO_SCALE or parts[5] in _ZERO_SCALE
+
+
 def _style_hides(style):
     """True when an inline style makes the element invisible."""
     css = _css_unescape(_CSS_COMMENT.sub("", style)).lower()
@@ -576,6 +586,8 @@ def _style_hides(style):
     if _scale3d_collapses(declarations.get("transform", "")):
         return True
     if _matrix_collapses(declarations.get("transform", "")):
+        return True
+    if _matrix3d_collapses(declarations.get("transform", "")):
         return True
     if declarations.get("zoom") in ("0", "0.0", "0%"):
         return True
