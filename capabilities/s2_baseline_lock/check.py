@@ -599,6 +599,21 @@ def _alpha_is_zero(token):
         return False
 
 
+def _font_size_is_zero(value):
+    """True when font-size is numerically 0, with or without a unit."""
+    value = value.strip().lower()
+    if not value:
+        return False
+    for unit in (
+        "rem", "em", "ex", "ch", "vw", "vh", "vmin", "vmax",
+        "px", "pt", "pc", "in", "cm", "mm", "q", "%",
+    ):
+        if value.endswith(unit):
+            value = value[:-len(unit)]
+            break
+    return _alpha_is_zero(value)
+
+
 def _functional_color_fully_transparent(value):
     """True when rgb()/rgba()/hsl()/hsla() has alpha 0."""
     value = value.strip()
@@ -632,7 +647,7 @@ def _style_hides(style):
         return True
     if _alpha_is_zero(declarations.get("opacity", "")):
         return True
-    if declarations.get("font-size") in ("0", "0px", "0em", "0rem", "0%"):
+    if _font_size_is_zero(declarations.get("font-size", "")):
         return True
     if declarations.get("color") in ("transparent", "rgba(0,0,0,0)"):
         return True

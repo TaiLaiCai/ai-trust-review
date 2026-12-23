@@ -1184,6 +1184,24 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_font_size_0_0_ruling_blocks(self):
+        checklist = self.write(
+            "font-size-0-0-ruling.md",
+            '清单备注。\n<div style="font-size:0.0">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_font_size_0_0px_ruling_blocks(self):
+        checklist = self.write(
+            "font-size-0-0px-ruling.md",
+            '清单备注。\n<div style="font-size:0.0px">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_width_0_overflow_hidden_ruling_blocks(self):
         checklist = self.write(
             "width-0-overflow-hidden-ruling.md",
@@ -1797,6 +1815,24 @@ class TestStructuredGrammar(BaselineCase):
         checklist = self.write(
             "zoom-1-ruling.md",
             '清单备注。\n<div style="zoom:1">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_font_size_0_0_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-font-size-0-0.md",
+            '<div style="font-size:0.0">清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_font_size_16px_ruling_still_counts(self):
+        checklist = self.write(
+            "font-size-16px-ruling.md",
+            '清单备注。\n<div style="font-size:16px">\n'
             + ruling_line() + "\n</div>\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
