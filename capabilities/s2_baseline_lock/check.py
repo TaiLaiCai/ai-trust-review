@@ -984,8 +984,30 @@ def _radial_gradient_fully_transparent(value):
     return bool(stops) and all(_mask_stop_fully_transparent(stop) for stop in stops)
 
 
+def _conic_gradient_prefix(part):
+    """True when a conic-gradient first argument is from-angle or at-position."""
+    part = part.strip().lower()
+    return part.startswith(("from ", "at "))
+
+
+def _conic_gradient_fully_transparent(value):
+    """True when conic-gradient(...) uses only fully transparent color stops."""
+    value = value.strip().lower()
+    if not (value.startswith("conic-gradient(") and value.endswith(")")):
+        return False
+    parts = _split_css_commas(value[len("conic-gradient("):-1])
+    if not parts:
+        return False
+    stops = []
+    for index, part in enumerate(parts):
+        if index == 0 and _conic_gradient_prefix(part):
+            continue
+        stops.append(part)
+    return bool(stops) and all(_mask_stop_fully_transparent(stop) for stop in stops)
+
+
 def _mask_hides(style):
-    """True when mask / mask-image is a fully transparent linear or radial gradient."""
+    """True when mask / mask-image is a fully transparent gradient."""
     css = _css_unescape(_CSS_COMMENT.sub("", style)).lower().replace("!important", "")
     for part in css.split(";"):
         if ":" not in part:
@@ -997,6 +1019,7 @@ def _mask_hides(style):
             if (
                 _linear_gradient_fully_transparent(normalized)
                 or _radial_gradient_fully_transparent(normalized)
+                or _conic_gradient_fully_transparent(normalized)
             ):
                 return True
     return False

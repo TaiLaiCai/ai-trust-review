@@ -1276,6 +1276,69 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_mask_conic_transparent_gradient_ruling_blocks(self):
+        checklist = self.write(
+            "mask-conic-transparent-gradient-ruling.md",
+            '清单备注。\n<div style="mask-image:conic-gradient(transparent,transparent)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_webkit_mask_conic_transparent_gradient_ruling_blocks(self):
+        checklist = self.write(
+            "webkit-mask-conic-transparent-gradient-ruling.md",
+            '清单备注。\n<div style="-webkit-mask-image:conic-gradient(transparent,transparent)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_mask_conic_rgba0_gradient_ruling_blocks(self):
+        checklist = self.write(
+            "mask-conic-rgba0-gradient-ruling.md",
+            '清单备注。\n<div style="mask-image:conic-gradient(rgba(0,0,0,0),rgba(0,0,0,0))">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_mask_conic_hex_0000_gradient_ruling_blocks(self):
+        checklist = self.write(
+            "mask-conic-hex-0000-gradient-ruling.md",
+            '清单备注。\n<div style="mask-image:conic-gradient(#0000,#0000)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_mask_shorthand_conic_transparent_gradient_ruling_blocks(self):
+        checklist = self.write(
+            "mask-shorthand-conic-transparent-gradient-ruling.md",
+            '清单备注。\n<div style="mask:conic-gradient(transparent,transparent)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_mask_conic_from_transparent_gradient_ruling_blocks(self):
+        checklist = self.write(
+            "mask-conic-from-transparent-gradient-ruling.md",
+            '清单备注。\n<div style="mask-image:conic-gradient(from 90deg,transparent,transparent)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_mask_conic_at_transparent_gradient_ruling_blocks(self):
+        checklist = self.write(
+            "mask-conic-at-transparent-gradient-ruling.md",
+            '清单备注。\n<div style="mask-image:conic-gradient(at 50% 50%,transparent,transparent)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_contain_paint_height_0_ruling_blocks(self):
         checklist = self.write(
             "contain-paint-height-0-ruling.md",
@@ -2452,6 +2515,33 @@ class TestStructuredGrammar(BaselineCase):
         checklist = self.write(
             "mask-radial-half-gradient-ruling.md",
             '清单备注。\n<div style="mask-image:radial-gradient(black,transparent)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_transparent_conic_mask_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-transparent-conic-mask.md",
+            '<div style="mask-image:conic-gradient(transparent,transparent)">清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_mask_conic_black_gradient_ruling_still_counts(self):
+        checklist = self.write(
+            "mask-conic-black-gradient-ruling.md",
+            '清单备注。\n<div style="mask-image:conic-gradient(black,black)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_mask_conic_half_gradient_ruling_still_counts(self):
+        checklist = self.write(
+            "mask-conic-half-gradient-ruling.md",
+            '清单备注。\n<div style="mask-image:conic-gradient(black,transparent)">\n'
             + ruling_line() + "\n</div>\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
