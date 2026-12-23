@@ -386,6 +386,14 @@ def _style_hides(style):
             matched = re.match(r"-([0-9]+)", val)
             if matched and int(matched.group(1)) >= 999:
                 return True
+    if declarations.get("transform", "").startswith("scale(0"):
+        return True
+    if declarations.get("overflow") == "hidden" and (
+        declarations.get("max-height") in ("0", "0px")
+        or declarations.get("height") in ("0", "0px")
+        or declarations.get("max-width") in ("0", "0px")
+    ):
+        return True
     if (
         declarations.get("width") in ("0", "0px")
         and declarations.get("height") in ("0", "0px")
@@ -433,6 +441,7 @@ def _parse_html_tag(text, start):
                 "name": name,
                 "closing": closing,
                 "hidden": hidden,
+                "attrs": attrs,
             }
         attr_match = re.match(r"[^\s=/>]+", text[i:])
         if not attr_match:
@@ -496,8 +505,36 @@ def _hidden_element_end(text, tag, pos):
     return pos
 
 
+def _hidden_css_selectors(text):
+    """Class/id/tag selectors that a <style> block hides."""
+    selectors = set()
+    for body in re.findall(r"<style\b[^>]*>(.*?)</style\s*>", text, re.DOTALL | re.IGNORECASE):
+        css = _css_unescape(_CSS_COMMENT.sub("", body))
+        for selector, declarations in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+            if _style_hides(declarations):
+                for part in selector.split(","):
+                    part = part.strip()
+                    if part:
+                        selectors.add(part)
+    return selectors
+
+
+def _selector_hides(tag, selectors):
+    attrs = tag.get("attrs", {})
+    classes = attrs.get("class", "").split()
+    for selector in selectors:
+        if selector.startswith(".") and selector[1:] in classes:
+            return True
+        if selector.startswith("#") and selector[1:] == attrs.get("id"):
+            return True
+        if selector.lower() == tag["name"].lower():
+            return True
+    return False
+
+
 def strip_html_hidden_elements(text):
     """Drop bodies of elements that carry a hidden attribute."""
+    selectors = _hidden_css_selectors(text)
     while True:
         pos = 0
         matched = None
@@ -505,7 +542,9 @@ def strip_html_hidden_elements(text):
             parsed = _next_html_tag(text, pos)
             if parsed is None:
                 break
-            if parsed["hidden"]:
+            if parsed["hidden"] or (
+                not parsed["closing"] and _selector_hides(parsed, selectors)
+            ):
                 matched = parsed
                 break
             pos = parsed["end"]
@@ -541,10 +580,15 @@ def strip_hidden_markup_for_rulings(text, decode_entities):
         text = strip_html_comments_for_rulings(text)
     else:
         text = strip_literal_html_comments(text)
-    return strip_html_hidden_elements(
-        strip_html_noscripts(
-            strip_html_templates(
-                strip_html_details(strip_html_styles(strip_html_scripts(text)))
+    # Hidden-element stripping runs first so <style> rules are still
+    # present for class/id selector matching; the element strippers
+    # below remain as a second pass for anything left over.
+    return strip_html_noscripts(
+        strip_html_templates(
+            strip_html_details(
+                strip_html_styles(
+                    strip_html_scripts(strip_html_hidden_elements(text))
+                )
             )
         )
     )

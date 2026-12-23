@@ -792,6 +792,24 @@ class TestStructuredGrammar(BaselineCase):
             code, out = self.run_cli(closed_lock(), checklist)
             self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_css_class_selector_hidden_ruling_blocks(self):
+        checklist = self.write(
+            "css-class-hidden.md",
+            "<style>.h{display:none}</style>\n<div class=\"h\">\n"
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_css_id_selector_hidden_ruling_blocks(self):
+        checklist = self.write(
+            "css-id-hidden.md",
+            "<style>#h{visibility:hidden}</style>\n<div id=\"h\">\n"
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_unclosed_tag_split_limited_pass_blocks(self):
         checklist = self.write(
             "unclosed-tag-limited.md",
