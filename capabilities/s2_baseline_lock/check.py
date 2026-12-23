@@ -539,6 +539,43 @@ def _hex_color_fully_transparent(value):
     return False
 
 
+def _scale_declaration(style):
+    """Return the scale property value with internal spaces kept."""
+    css = _css_unescape(_CSS_COMMENT.sub("", style)).lower().replace("!important", "")
+    for part in css.split(";"):
+        if ":" not in part:
+            continue
+        key, _, val = part.partition(":")
+        if re.sub(r"\s+", "", key) == "scale":
+            return re.sub(r"\s+", " ", val.strip())
+    return ""
+
+
+def _scale_token_is_zero(token):
+    """True when a CSS scale token is numerically 0."""
+    token = token.strip()
+    if token.endswith("%"):
+        token = token[:-1]
+    try:
+        return float(token) == 0.0
+    except ValueError:
+        return False
+
+
+def _scale_property_collapses(value):
+    """True when the scale property collapses the visible width or height."""
+    if not value or value == "none":
+        return False
+    parts = value.split()
+    if not parts:
+        return False
+    if _scale_token_is_zero(parts[0]):
+        return True
+    if len(parts) >= 2 and _scale_token_is_zero(parts[1]):
+        return True
+    return False
+
+
 def _color_declaration(style):
     """Return the color value with internal spaces kept."""
     css = _css_unescape(_CSS_COMMENT.sub("", style)).lower().replace("!important", "")
@@ -637,6 +674,8 @@ def _style_hides(style):
     if declarations.get("filter", "").startswith("opacity(0"):
         return True
     if declarations.get("transform", "").startswith("scale(0"):
+        return True
+    if _scale_property_collapses(_scale_declaration(style)):
         return True
     if declarations.get("transform", "").startswith("scaley(0"):
         return True
