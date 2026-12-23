@@ -723,6 +723,11 @@ def _style_hides(style):
         and declarations.get("overflow") in ("hidden", "clip")
     ):
         return True
+    if declarations.get("overflow-x") in ("hidden", "clip") and (
+        _css_length_is_zero(declarations.get("width", ""))
+        or _css_length_is_zero(declarations.get("max-width", ""))
+    ):
+        return True
     return False
 
 
