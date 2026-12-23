@@ -548,6 +548,10 @@ def _style_hides(style):
         return True
     if declarations.get("color") in ("transparent", "rgba(0,0,0,0)"):
         return True
+    if declarations.get("-webkit-text-fill-color") in ("transparent", "rgba(0,0,0,0)"):
+        return True
+    if declarations.get("text-fill-color") in ("transparent", "rgba(0,0,0,0)"):
+        return True
     if _clip_path_fully_inset(declarations.get("clip-path", "")):
         return True
     if _clip_path_zero_circle(declarations.get("clip-path", "")):

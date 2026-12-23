@@ -1015,6 +1015,24 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_webkit_text_fill_color_transparent_ruling_blocks(self):
+        checklist = self.write(
+            "webkit-text-fill-color-transparent-ruling.md",
+            '清单备注。\n<div style="-webkit-text-fill-color:transparent">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_text_fill_color_transparent_ruling_blocks(self):
+        checklist = self.write(
+            "text-fill-color-transparent-ruling.md",
+            '清单备注。\n<div style="text-fill-color:transparent">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_zoom_0_ruling_blocks(self):
         checklist = self.write(
             "zoom-0-ruling.md",
@@ -1105,6 +1123,7 @@ class TestStructuredGrammar(BaselineCase):
             '<div style="content-visibility:hidden">',
             '<div style="font-size:0">',
             '<div style="color:transparent">',
+            '<div style="-webkit-text-fill-color:transparent">',
             '<div style="position:absolute;left:-9999px">',
             '<div aria-hidden="true">',
             "<iframe>",
@@ -1503,6 +1522,24 @@ class TestStructuredGrammar(BaselineCase):
         checklist = self.write(
             "beside-display-none.md",
             '<div style="display:none">备注</div>\n' + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_webkit_text_fill_color_transparent_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-webkit-text-fill-color-transparent.md",
+            '<div style="-webkit-text-fill-color:transparent">清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_webkit_text_fill_color_black_ruling_still_counts(self):
+        checklist = self.write(
+            "webkit-text-fill-color-black-ruling.md",
+            '清单备注。\n<div style="-webkit-text-fill-color:black">\n'
+            + ruling_line() + "\n</div>\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_locked_not_s2(code, out)
