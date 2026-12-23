@@ -979,6 +979,24 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_matrix_0_ruling_blocks(self):
+        checklist = self.write(
+            "matrix-0-ruling.md",
+            '清单备注。\n<div style="transform:matrix(0,0,0,0,0,0)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_matrix_scale_x_0_ruling_blocks(self):
+        checklist = self.write(
+            "matrix-scale-x-0-ruling.md",
+            '清单备注。\n<div style="transform:matrix(0,0,0,1,0,0)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_zoom_0_ruling_blocks(self):
         checklist = self.write(
             "zoom-0-ruling.md",
@@ -1293,6 +1311,24 @@ class TestStructuredGrammar(BaselineCase):
             "visible-ruling-plus-scale3d-0.md",
             '<div style="transform:scale3d(0,0,0)">清单备注。</div>\n'
             + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_matrix_0_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-matrix-0.md",
+            '<div style="transform:matrix(0,0,0,0,0,0)">清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_matrix_identity_ruling_still_counts(self):
+        checklist = self.write(
+            "matrix-identity-ruling.md",
+            '清单备注。\n<div style="transform:matrix(1,0,0,1,0,0)">\n'
+            + ruling_line() + "\n</div>\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_locked_not_s2(code, out)

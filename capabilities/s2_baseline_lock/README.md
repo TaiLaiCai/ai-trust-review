@@ -40,6 +40,7 @@ S1-RULING-V1 | ruler=<登录名> | gates=S1-01..08=CLOSED | ref=<裁定评论 UR
 - `transform:scaleY(0)` 把可见高度收成空时，其中的裁定行不算正向证据。`scaleY(1)` 这类仍留下可见区域的写法不因此排除。
 - `transform:scaleX(0)` 把可见宽度收成空时，其中的裁定行不算正向证据。`scaleX(1)` 这类仍留下可见区域的写法不因此排除。
 - `transform:scale3d(...)` 把可见宽度或高度收成空时（例如 `scale3d(0,0,0)`、`scale3d(0,1,1)`、`scale3d(1,0,1)`），其中的裁定行不算正向证据。`scale3d(1,1,1)` 这类仍留下可见区域的写法不因此排除。
+- `transform:matrix(...)` 把可见宽度或高度收成空时（例如 `matrix(0,0,0,0,0,0)`、`matrix(0,0,0,1,0,0)`、`matrix(1,0,0,0,0,0)`），其中的裁定行不算正向证据。`matrix(1,0,0,1,0,0)` 这类仍留下可见区域的写法不因此排除。
 - `zoom:0` 把可见区域收成空时（含 `zoom:0%`），其中的裁定行不算正向证据。`zoom:1` 这类仍留下可见区域的写法不因此排除。
 - `width:0` 配 `overflow:hidden` 把可见宽度收成空时（含 `width:0px`），其中的裁定行不算正向证据。只写 `width:0`、或 `width:100px;overflow:hidden` 这类仍留下可见区域的写法不因此排除。
 - `line-height:0` 配 `overflow:hidden` 把可见行高收成空时（含 `line-height:0px`），其中的裁定行不算正向证据。只写 `line-height:0`、或 `line-height:1;overflow:hidden` 这类仍留下可见区域的写法不因此排除。
