@@ -1051,6 +1051,42 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_backface_hidden_rotate_y_180_ruling_blocks(self):
+        checklist = self.write(
+            "backface-hidden-rotate-y-180-ruling.md",
+            '清单备注。\n<div style="backface-visibility:hidden;transform:rotateY(180deg)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_backface_hidden_rotate_x_180_ruling_blocks(self):
+        checklist = self.write(
+            "backface-hidden-rotate-x-180-ruling.md",
+            '清单备注。\n<div style="backface-visibility:hidden;transform:rotateX(180deg)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_backface_hidden_rotate_y_neg_180_ruling_blocks(self):
+        checklist = self.write(
+            "backface-hidden-rotate-y-neg-180-ruling.md",
+            '清单备注。\n<div style="backface-visibility:hidden;transform:rotateY(-180deg)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_backface_hidden_rotate3d_y_180_ruling_blocks(self):
+        checklist = self.write(
+            "backface-hidden-rotate3d-y-180-ruling.md",
+            '清单备注。\n<div style="backface-visibility:hidden;transform:rotate3d(0,1,0,180deg)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_webkit_text_fill_color_transparent_ruling_blocks(self):
         checklist = self.write(
             "webkit-text-fill-color-transparent-ruling.md",
@@ -1867,6 +1903,60 @@ class TestStructuredGrammar(BaselineCase):
         checklist = self.write(
             "scale-y-1-ruling.md",
             '清单备注。\n<div style="transform:scaleY(1)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_backface_hidden_rotate_y_180_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-backface-hidden-rotate-y-180.md",
+            '<div style="backface-visibility:hidden;transform:rotateY(180deg)">清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_backface_hidden_without_flip_ruling_still_counts(self):
+        checklist = self.write(
+            "backface-hidden-ruling.md",
+            '清单备注。\n<div style="backface-visibility:hidden">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_rotate_y_180_without_backface_hidden_ruling_still_counts(self):
+        checklist = self.write(
+            "rotate-y-180-ruling.md",
+            '清单备注。\n<div style="transform:rotateY(180deg)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_backface_hidden_rotate_y_0_ruling_still_counts(self):
+        checklist = self.write(
+            "backface-hidden-rotate-y-0-ruling.md",
+            '清单备注。\n<div style="backface-visibility:hidden;transform:rotateY(0deg)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_backface_visible_rotate_y_180_ruling_still_counts(self):
+        checklist = self.write(
+            "backface-visible-rotate-y-180-ruling.md",
+            '清单备注。\n<div style="backface-visibility:visible;transform:rotateY(180deg)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_backface_hidden_rotate_z_180_ruling_still_counts(self):
+        checklist = self.write(
+            "backface-hidden-rotate-z-180-ruling.md",
+            '清单备注。\n<div style="backface-visibility:hidden;transform:rotateZ(180deg)">\n'
             + ruling_line() + "\n</div>\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)

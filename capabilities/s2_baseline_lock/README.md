@@ -47,6 +47,7 @@ S1-RULING-V1 | ruler=<登录名> | gates=S1-01..08=CLOSED | ref=<裁定评论 UR
 - `transform:scale3d(...)` 把可见宽度或高度收成空时（例如 `scale3d(0,0,0)`、`scale3d(0,1,1)`、`scale3d(1,0,1)`），其中的裁定行不算正向证据。`scale3d(1,1,1)` 这类仍留下可见区域的写法不因此排除。
 - `transform:matrix(...)` 把可见宽度或高度收成空时（例如 `matrix(0,0,0,0,0,0)`、`matrix(0,0,0,1,0,0)`、`matrix(1,0,0,0,0,0)`），其中的裁定行不算正向证据。`matrix(1,0,0,1,0,0)` 这类仍留下可见区域的写法不因此排除。
 - `transform:matrix3d(...)` 把可见宽度或高度收成空时（例如全部为 0，或 x / y 缩放为 0），其中的裁定行不算正向证据。单位矩阵这类仍留下可见区域的写法不因此排除。
+- `backface-visibility:hidden` 配把背面转到正面的旋转时（例如 `rotateY(180deg)`、`rotateX(180deg)`、`rotateY(-180deg)`、`rotateY(180.0deg)`、`rotate3d(0,1,0,180deg)`），其中的裁定行不算正向证据。只写 `backface-visibility:hidden`、只写 `rotateY(180deg)`、`rotateY(0deg)`、`rotateZ(180deg)`、或 `backface-visibility:visible;transform:rotateY(180deg)` 这类仍留下可见文字的写法不因此排除。
 - `zoom:0` 把可见区域收成空时（含 `zoom:0%`、`zoom:0.00`、`zoom:0.0%`），其中的裁定行不算正向证据。`zoom:1` 这类仍留下可见区域的写法不因此排除。
 - `font-size:0` 把文字收成不可见时（含 `font-size:0px`、`font-size:0.0`、`font-size:0.0px`），其中的裁定行不算正向证据。`font-size:16px` 这类仍留下可见文字的写法不因此排除。
 - `width:0` 配 `overflow:hidden` 把可见宽度收成空时（含 `width:0px`、`width:0.0`、`width:0.0px`），其中的裁定行不算正向证据。只写 `width:0.0`、或 `width:100px;overflow:hidden` 这类仍留下可见区域的写法不因此排除。
