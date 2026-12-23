@@ -483,6 +483,8 @@ def _style_hides(style):
         return True
     if declarations.get("transform", "").startswith("scaley(0"):
         return True
+    if declarations.get("transform", "").startswith("scalex(0"):
+        return True
     if declarations.get("overflow") == "hidden" and (
         declarations.get("max-height") in ("0", "0px")
         or declarations.get("height") in ("0", "0px")
