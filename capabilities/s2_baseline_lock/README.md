@@ -55,6 +55,7 @@ S1-RULING-V1 | ruler=<登录名> | gates=S1-01..08=CLOSED | ref=<裁定评论 UR
 - `line-height:0` 配 `overflow:hidden` 把可见行高收成空时（含 `line-height:0px`、`line-height:0.0`、`line-height:0.0px`），其中的裁定行不算正向证据。只写 `line-height:0.0`、或 `line-height:1;overflow:hidden` 这类仍留下可见区域的写法不因此排除。
 - `overflow:clip` 配宽度、高度、max-width、max-height 或 line-height 收成空时（例如 `width:0;overflow:clip`、`width:0.0;overflow:clip`、`height:0;overflow:clip`），其中的裁定行不算正向证据。只写 `width:0`、只写 `overflow:clip`、或 `width:100px;overflow:clip` 这类仍留下可见区域的写法不因此排除。
 - `overflow-x:hidden` 或 `overflow-x:clip` 配宽度或 max-width 收成空时（例如 `width:0;overflow-x:hidden`、`width:0.0;overflow-x:hidden`、`max-width:0;overflow-x:hidden`），其中的裁定行不算正向证据。只写 `overflow-x:hidden`、或 `width:100px;overflow-x:hidden` 这类仍留下可见区域的写法不因此排除。
+- `overflow-y:hidden` 或 `overflow-y:clip` 配高度或 max-height 收成空时（例如 `height:0;overflow-y:hidden`、`height:0.0;overflow-y:hidden`、`max-height:0;overflow-y:hidden`），其中的裁定行不算正向证据。只写 `overflow-y:hidden`、或 `height:20px;overflow-y:hidden` 这类仍留下可见区域的写法不因此排除。
 - `iframe`、`object`、`title`、`head`、`textarea`、`select`、`svg`、`math`、`canvas`、`video`、`audio`、`map`、`picture`、`frameset`、`noframes`、`noembed`、`embed`、`applet` 内的裁定行不算正向证据。`<embed>` 的回退内容默认不作为页面正文展示；未闭合的 `<embed` 之后的文本同样不算。
 - `<fencedframe>` 元素内的裁定行不算正向证据。未闭合的 `<fencedframe` 之后的文本同样不算。fencedframe 的嵌入内容默认不作为页面正文展示。
 - `<colgroup>` 元素内的裁定行不算正向证据。未闭合的 `<colgroup` 之后的文本同样不算。colgroup 只描述列，其中的文本默认不作为页面正文展示。
