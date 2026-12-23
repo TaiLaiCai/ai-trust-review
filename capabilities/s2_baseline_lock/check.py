@@ -544,6 +544,19 @@ def _style_hides(style):
     return False
 
 
+def _attrs_hide(name, attrs):
+    """True when an opening tag's attributes make the element hidden."""
+    if "hidden" in attrs or "popover" in attrs:
+        return True
+    if attrs.get("aria-hidden", "").strip().lower() == "true":
+        return True
+    if name.lower() in NON_RENDERED_ELEMENTS:
+        return True
+    if "style" in attrs and _style_hides(attrs["style"]):
+        return True
+    return False
+
+
 def _parse_html_tag(text, start):
     """Parse one HTML tag at start, keeping quoted '>' inside the tag."""
     n = len(text)
@@ -564,24 +577,23 @@ def _parse_html_tag(text, start):
         while i < n and (text[i].isspace() or text[i] == "/"):
             i += 1
         if i >= n:
-            return None
+            # Unclosed open tag at EOF: still apply hidden detection so
+            # "<div hidden" drops the following ruling text.
+            return {
+                "start": start,
+                "end": n,
+                "name": name,
+                "closing": closing,
+                "hidden": (not closing) and _attrs_hide(name, attrs),
+                "attrs": attrs,
+            }
         if text[i] == ">":
-            hidden = False
-            if not closing:
-                if "hidden" in attrs or "popover" in attrs:
-                    hidden = True
-                elif attrs.get("aria-hidden", "").strip().lower() == "true":
-                    hidden = True
-                elif name.lower() in NON_RENDERED_ELEMENTS:
-                    hidden = True
-                elif "style" in attrs and _style_hides(attrs["style"]):
-                    hidden = True
             return {
                 "start": start,
                 "end": i + 1,
                 "name": name,
                 "closing": closing,
-                "hidden": hidden,
+                "hidden": (not closing) and _attrs_hide(name, attrs),
                 "attrs": attrs,
             }
         attr_match = re.match(r"[^\s=/>]+", text[i:])

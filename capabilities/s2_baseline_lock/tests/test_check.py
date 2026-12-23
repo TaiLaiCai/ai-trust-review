@@ -796,6 +796,14 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_unclosed_hidden_without_gt_ruling_blocks(self):
+        checklist = self.write(
+            "unclosed-hidden-without-gt-ruling.md",
+            "清单备注。\n<div hidden\n" + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_nested_same_tag_hidden_ruling_blocks(self):
         checklist = self.write(
             "nested-same-tag-hidden-ruling.md",
@@ -1295,6 +1303,22 @@ class TestStructuredGrammar(BaselineCase):
         checklist = self.write(
             "unclosed-quote-visible-style-ruling.md",
             '清单备注。\n<div style="color:red>\n' + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_before_unclosed_hidden_without_gt_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-before-unclosed-hidden-without-gt.md",
+            ruling_line() + "\n<div hidden\n清单备注。\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_unclosed_div_without_gt_ruling_still_counts(self):
+        checklist = self.write(
+            "unclosed-div-without-gt-ruling.md",
+            "清单备注。\n<div\n" + ruling_line() + "\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_locked_not_s2(code, out)
