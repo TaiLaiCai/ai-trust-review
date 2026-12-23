@@ -593,7 +593,7 @@ def _style_hides(style):
         return True
     if declarations.get("content-visibility") == "hidden":
         return True
-    if declarations.get("opacity") in ("0", "0.0", "0%"):
+    if _alpha_is_zero(declarations.get("opacity", "")):
         return True
     if declarations.get("font-size") in ("0", "0px", "0em", "0rem", "0%"):
         return True

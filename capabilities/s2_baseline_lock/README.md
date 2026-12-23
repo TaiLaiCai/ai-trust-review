@@ -30,7 +30,7 @@ S1-RULING-V1 | ruler=<登录名> | gates=S1-01..08=CLOSED | ref=<裁定评论 UR
 - 带 `hidden` 属性的元素内的裁定行不算正向证据。未闭合的此类开标签之后的文本同样不算，包括开标签没有 `>` 就到达文末的写法（例如 `<div hidden`）。同名元素嵌套时，去掉整个外层隐藏元素，不以第一个同名闭合标签提前结束。开标签属性值里的 `>` 不提前结束该标签；写在该 `>` 之后的 `hidden` 仍使该元素内裁定行不算正向证据。
 - 带 `popover` 属性的元素内的裁定行不算正向证据。未闭合的此类开标签之后的文本同样不算。popover 默认不展示，直到被打开。
 - `aria-hidden="true"` 的元素内的裁定行不算正向证据。
-- inline `style` 使元素不可见时（例如 `display:none`、`visibility:hidden`、`opacity:0`、`filter:opacity(0)`），其中的裁定行不算正向证据。属性值引号未闭合、但开标签仍以 `>` 结束时（例如 `<div style="display:none>`），同样按该 style 判定。引号与 `>` 都未闭合时（例如 `<div style="display:none`），同样按该 style 判定。
+- inline `style` 使元素不可见时（例如 `display:none`、`visibility:hidden`、`opacity:0`、`filter:opacity(0)`），其中的裁定行不算正向证据。`opacity` 写成数值 0 的等价写法时（例如 `0.00`、`.0`、`0.0%`）同样不算正向证据。`opacity:1`、`opacity:0.01` 这类仍留下可见内容的写法不因此排除。属性值引号未闭合、但开标签仍以 `>` 结束时（例如 `<div style="display:none>`），同样按该 style 判定。引号与 `>` 都未闭合时（例如 `<div style="display:none`），同样按该 style 判定。
 - `-webkit-text-fill-color:transparent` 或 `text-fill-color:transparent` 把文字收成不可见时（含 `rgba(0,0,0,0)`），其中的裁定行不算正向证据。`-webkit-text-fill-color:black` 这类仍留下可见文字的写法不因此排除。
 - `color` 写成全透明十六进制时（例如 `#0000`、`#00000000`），其中的裁定行不算正向证据。`#000`、`#000f` 这类仍留下可见文字的写法不因此排除。
 - `color` 写成全透明函数色时（例如 `rgba(0,0,0,0.0)`、`hsla(0,0%,0%,0)`、`rgb(0 0 0 / 0)`），其中的裁定行不算正向证据。`rgba(0,0,0,1)`、`rgb(0 0 0 / 1)` 这类仍留下可见文字的写法不因此排除。
