@@ -118,6 +118,8 @@ def read_trusted(path, expected_sha, label):
 MARKDOWN_MARKS = set("*_`[]")
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 HTML_TAG = re.compile(r"</?[A-Za-z][A-Za-z0-9:-]*\b[^>]*>")
+HTML_SCRIPT = re.compile(r"<script\b[^>]*>.*?</script\s*>", re.DOTALL | re.IGNORECASE)
+HTML_SCRIPT_OPEN = re.compile(r"<script\b", re.IGNORECASE)
 
 
 def decode_html_markup(text):
@@ -254,6 +256,18 @@ def _drop_unclosed_html_comment(text):
     return text
 
 
+def _drop_unclosed_html_script(text):
+    matched = HTML_SCRIPT_OPEN.search(text)
+    if matched:
+        return text[:matched.start()]
+    return text
+
+
+def strip_html_scripts(text):
+    """Drop script element bodies so hidden ruling lines are not evidence."""
+    return _drop_unclosed_html_script(HTML_SCRIPT.sub("", text))
+
+
 def strip_literal_html_comments(text):
     """Drop literal HTML comments without decoding entities."""
     return _drop_unclosed_html_comment(HTML_COMMENT.sub("", text))
@@ -269,6 +283,15 @@ def strip_html_comments_for_rulings(text):
         if nxt == current:
             return nxt
         current = nxt
+
+
+def strip_hidden_markup_for_rulings(text, decode_entities):
+    """Remove comments, then script bodies, before ruling-line matching."""
+    if decode_entities:
+        text = strip_html_comments_for_rulings(text)
+    else:
+        text = strip_literal_html_comments(text)
+    return strip_html_scripts(text)
 
 
 def _ruling_key(item):
@@ -308,13 +331,17 @@ def _collect_exact_rulings(text):
 
 
 def iter_structured_rulings(text):
-    """Yield exact raw ruling lines that remain after HTML comments are removed."""
+    """Yield exact raw ruling lines that remain after comments and scripts are removed."""
     if not isinstance(text, str):
         return
-    raw_items = _collect_exact_rulings(strip_literal_html_comments(text))
+    raw_items = _collect_exact_rulings(
+        strip_hidden_markup_for_rulings(text, decode_entities=False)
+    )
     decoded_keys = {
         _ruling_key(item)
-        for item in _collect_exact_rulings(strip_html_comments_for_rulings(text))
+        for item in _collect_exact_rulings(
+            strip_hidden_markup_for_rulings(text, decode_entities=True)
+        )
     }
     for item in raw_items:
         if _ruling_key(item) in decoded_keys:
