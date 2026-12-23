@@ -331,6 +331,27 @@ def strip_html_noscripts(text):
     return _drop_unclosed_html_noscript(HTML_NOSCRIPT.sub("", text))
 
 
+def _hidden_element_end(text, tag, pos):
+    """Return the index after the matching close tag, or None if unclosed."""
+    open_re = re.compile(r"<" + re.escape(tag) + r"\b[^>]*>", re.IGNORECASE)
+    close_re = re.compile(r"</" + re.escape(tag) + r"\s*>", re.IGNORECASE)
+    depth = 1
+    while depth and pos <= len(text):
+        next_open = open_re.search(text, pos)
+        next_close = close_re.search(text, pos)
+        if next_close is None:
+            return None
+        if next_open is not None and next_open.start() < next_close.start():
+            depth += 1
+            pos = next_open.end()
+            continue
+        depth -= 1
+        pos = next_close.end()
+    if depth:
+        return None
+    return pos
+
+
 def strip_html_hidden_elements(text):
     """Drop bodies of elements that carry a hidden attribute."""
     while True:
@@ -339,11 +360,10 @@ def strip_html_hidden_elements(text):
             return text
         tag = matched.group(1)
         start = matched.start()
-        close = re.compile(r"</" + re.escape(tag) + r"\s*>", re.IGNORECASE)
-        closed = close.search(text, matched.end())
-        if closed is None:
+        end = _hidden_element_end(text, tag, matched.end())
+        if end is None:
             return text[:start]
-        text = text[:start] + text[closed.end():]
+        text = text[:start] + text[end:]
 
 
 def strip_literal_html_comments(text):
