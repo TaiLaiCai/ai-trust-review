@@ -479,6 +479,146 @@ def _clip_rect_edge(token):
     return token
 
 
+_PATH_COMMANDS = set("MmZzLlHhVvCcSsQqTtAa")
+_PATH_TOKEN = re.compile(
+    r"[MmZzLlHhVvCcSsQqTtAa]|[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?"
+)
+
+
+def _svg_path_collapses_to_point(data):
+    """True when path data never leaves a single point."""
+    tokens = _PATH_TOKEN.findall(data)
+    if not tokens:
+        return False
+    index = 0
+    current_x = current_y = None
+    start_x = start_y = None
+    points = []
+    saw_geometry = False
+
+    def read_number():
+        nonlocal index
+        if index >= len(tokens) or tokens[index] in _PATH_COMMANDS:
+            raise ValueError("missing path number")
+        number = float(tokens[index])
+        index += 1
+        return number
+
+    try:
+        while index < len(tokens):
+            command = tokens[index]
+            if command not in _PATH_COMMANDS:
+                return False
+            index += 1
+            relative = command.islower()
+            kind = command.lower()
+            if kind == "z":
+                if start_x is None:
+                    return False
+                current_x, current_y = start_x, start_y
+                points.append((current_x, current_y))
+                continue
+            first = True
+            while index < len(tokens) and tokens[index] not in _PATH_COMMANDS:
+                if kind == "m":
+                    x, y = read_number(), read_number()
+                    if relative and current_x is not None:
+                        x += current_x
+                        y += current_y
+                    current_x, current_y = x, y
+                    if first:
+                        start_x, start_y = current_x, current_y
+                        first = False
+                        kind = "l"
+                    points.append((current_x, current_y))
+                    saw_geometry = True
+                elif kind == "l":
+                    x, y = read_number(), read_number()
+                    if relative and current_x is not None:
+                        x += current_x
+                        y += current_y
+                    current_x, current_y = x, y
+                    points.append((current_x, current_y))
+                    saw_geometry = True
+                    first = False
+                elif kind == "h":
+                    x = read_number()
+                    if relative and current_x is not None:
+                        x += current_x
+                    current_x = x
+                    if current_y is None:
+                        return False
+                    points.append((current_x, current_y))
+                    saw_geometry = True
+                    first = False
+                elif kind == "v":
+                    y = read_number()
+                    if relative and current_y is not None:
+                        y += current_y
+                    current_y = y
+                    if current_x is None:
+                        return False
+                    points.append((current_x, current_y))
+                    saw_geometry = True
+                    first = False
+                elif kind in ("c", "s", "q", "t"):
+                    counts = {"c": 6, "s": 4, "q": 4, "t": 2}
+                    coords = [read_number() for _ in range(counts[kind])]
+                    if current_x is None or current_y is None:
+                        return False
+                    pairs = list(zip(coords[0::2], coords[1::2]))
+                    for x, y in pairs:
+                        if relative:
+                            x += current_x
+                            y += current_y
+                        points.append((x, y))
+                    current_x, current_y = points[-1]
+                    saw_geometry = True
+                    first = False
+                elif kind == "a":
+                    for _ in range(5):
+                        read_number()
+                    x, y = read_number(), read_number()
+                    if relative and current_x is not None:
+                        x += current_x
+                        y += current_y
+                    current_x, current_y = x, y
+                    points.append((current_x, current_y))
+                    saw_geometry = True
+                    first = False
+                else:
+                    return False
+            if first:
+                return False
+    except ValueError:
+        return False
+    if not saw_geometry or not points:
+        return False
+    origin_x, origin_y = points[0]
+    return all(x == origin_x and y == origin_y for x, y in points)
+
+
+def _clip_path_zero_path(value):
+    """True when clip-path:path(...) collapses the visible box to a point."""
+    value = re.sub(r"\s+", " ", value.strip())
+    if not (value.startswith("path(") and value.endswith(")")):
+        return False
+    inner = value[5:-1].strip()
+    for rule in ("evenodd", "nonzero"):
+        if inner.startswith(rule):
+            rest = inner[len(rule):].lstrip()
+            if rest.startswith(","):
+                rest = rest[1:].lstrip()
+            inner = rest
+            break
+    if len(inner) < 2 or inner[0] not in "'\"" or inner[-1] != inner[0]:
+        return False
+    data = inner[1:-1].strip()
+    if not data:
+        return False
+    return _svg_path_collapses_to_point(data)
+
+
 def _clip_path_zero_rect(value):
     """True when clip-path:rect(...) collapses width or height to nothing."""
     if not value.startswith("rect("):
@@ -675,6 +815,8 @@ def _style_hides(style):
     if _clip_path_zero_xywh(_clip_path_declaration(style)):
         return True
     if _clip_path_zero_rect(_clip_path_declaration(style)):
+        return True
+    if _clip_path_zero_path(_clip_path_declaration(style)):
         return True
     if declarations.get("clip", "").startswith("rect(0"):
         return True

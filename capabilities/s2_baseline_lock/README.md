@@ -40,6 +40,7 @@ S1-RULING-V1 | ruler=<登录名> | gates=S1-01..08=CLOSED | ref=<裁定评论 UR
 - `clip-path:polygon(...)` 把全部顶点收成同一点时（例如 `polygon(0 0,0 0,0 0)`、`polygon(0% 0%,0% 0%,0% 0%)`），其中的裁定行不算正向证据。仍留下可见区域的 polygon 不因此排除。
 - `clip-path:xywh(...)` 把宽度或高度收成空时（例如 `xywh(0 0 0 0)`、`xywh(0px 0px 0px 0px)`），其中的裁定行不算正向证据。`xywh(0 0 100px 20px)` 这类仍留下可见区域的写法不因此排除。
 - `clip-path:rect(...)` 把宽度或高度收成空时（例如 `rect(0 0 0 0)`、`rect(0px 0px 0px 0px)`），其中的裁定行不算正向证据。`rect(0px 100px 20px 0px)` 这类仍留下可见区域的写法不因此排除。
+- `clip-path:path(...)` 把路径收成同一点时（例如 `path('M0 0')`、`path('M0,0')`、`path('M 0 0')`、`path('M0 0Z')`、`path('M0 0 L0 0')`），其中的裁定行不算正向证据。`path('')`、`path('Z')`、或仍留下可见区域的 path 不因此排除。
 - `transform:scaleY(0)` 把可见高度收成空时，其中的裁定行不算正向证据。`scaleY(1)` 这类仍留下可见区域的写法不因此排除。
 - `transform:scaleX(0)` 把可见宽度收成空时，其中的裁定行不算正向证据。`scaleX(1)` 这类仍留下可见区域的写法不因此排除。
 - 独立 `scale` 属性把可见宽度或高度收成空时（例如 `scale:0`、`scale:0%`、`scale:0 0`），其中的裁定行不算正向证据。`scale:1` 这类仍留下可见区域的写法不因此排除。

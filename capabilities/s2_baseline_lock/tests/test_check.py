@@ -952,6 +952,42 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_clip_path_path_m0_0_ruling_blocks(self):
+        checklist = self.write(
+            "clip-path-path-m0-0-ruling.md",
+            '清单备注。\n<div style="clip-path:path(\'M0 0\')">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_clip_path_path_m0_comma_0_ruling_blocks(self):
+        checklist = self.write(
+            "clip-path-path-m0-comma-0-ruling.md",
+            '清单备注。\n<div style="clip-path:path(\'M0,0\')">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_clip_path_path_m0_0_z_ruling_blocks(self):
+        checklist = self.write(
+            "clip-path-path-m0-0-z-ruling.md",
+            '清单备注。\n<div style="clip-path:path(\'M0 0Z\')">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_clip_path_path_m0_0_l0_0_ruling_blocks(self):
+        checklist = self.write(
+            "clip-path-path-m0-0-l0-0-ruling.md",
+            '清单备注。\n<div style="clip-path:path(\'M0 0 L0 0\')">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_scale_y_0_ruling_blocks(self):
         checklist = self.write(
             "scale-y-0-ruling.md",
@@ -1777,6 +1813,42 @@ class TestStructuredGrammar(BaselineCase):
         checklist = self.write(
             "clip-path-rect-visible-ruling.md",
             '清单备注。\n<div style="clip-path:rect(0px 100px 20px 0px)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_clip_path_path_m0_0_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-clip-path-path-m0-0.md",
+            '<div style="clip-path:path(\'M0 0\')">清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_clip_path_path_empty_ruling_still_counts(self):
+        checklist = self.write(
+            "clip-path-path-empty-ruling.md",
+            '清单备注。\n<div style="clip-path:path(\'\')">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_clip_path_path_z_ruling_still_counts(self):
+        checklist = self.write(
+            "clip-path-path-z-ruling.md",
+            '清单备注。\n<div style="clip-path:path(\'Z\')">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_clip_path_path_triangle_ruling_still_counts(self):
+        checklist = self.write(
+            "clip-path-path-triangle-ruling.md",
+            '清单备注。\n<div style="clip-path:path(\'M0 0 L100 0 L50 80 Z\')">\n'
             + ruling_line() + "\n</div>\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
