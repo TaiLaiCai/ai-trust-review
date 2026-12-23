@@ -336,7 +336,7 @@ NON_RENDERED_ELEMENTS = {
     "iframe", "object", "title", "head", "textarea", "select",
     "svg", "math", "canvas", "video", "audio", "map", "picture",
     "frameset", "noframes", "noembed", "embed", "applet", "slot", "rp", "frame", "portal",
-    "fencedframe",
+    "fencedframe", "colgroup",
 }
 
 _CSS_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
