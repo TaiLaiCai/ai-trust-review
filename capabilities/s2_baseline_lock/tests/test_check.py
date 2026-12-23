@@ -1357,6 +1357,33 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_webkit_filter_opacity_0_ruling_blocks(self):
+        checklist = self.write(
+            "webkit-filter-opacity-0-ruling.md",
+            '清单备注。\n<div style="-webkit-filter:opacity(0)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_webkit_filter_opacity_0_percent_ruling_blocks(self):
+        checklist = self.write(
+            "webkit-filter-opacity-0-percent-ruling.md",
+            '清单备注。\n<div style="-webkit-filter:opacity(0%)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_webkit_filter_opacity_0_00_ruling_blocks(self):
+        checklist = self.write(
+            "webkit-filter-opacity-0-00-ruling.md",
+            '清单备注。\n<div style="-webkit-filter:opacity(0.00)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_color_hex_0000_ruling_blocks(self):
         checklist = self.write(
             "color-hex-0000-ruling.md",
@@ -2479,6 +2506,33 @@ class TestStructuredGrammar(BaselineCase):
         checklist = self.write(
             "backdrop-filter-blur-999px-ruling.md",
             '清单备注。\n<div style="backdrop-filter:blur(999px)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_webkit_filter_opacity_0_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-webkit-filter-opacity-0.md",
+            '<div style="-webkit-filter:opacity(0)">清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_webkit_filter_opacity_1_ruling_still_counts(self):
+        checklist = self.write(
+            "webkit-filter-opacity-1-ruling.md",
+            '清单备注。\n<div style="-webkit-filter:opacity(1)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_backdrop_filter_opacity_0_ruling_still_counts(self):
+        checklist = self.write(
+            "backdrop-filter-opacity-0-ruling.md",
+            '清单备注。\n<div style="backdrop-filter:opacity(0)">\n'
             + ruling_line() + "\n</div>\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)

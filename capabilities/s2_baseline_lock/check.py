@@ -1047,6 +1047,8 @@ def _style_hides(style):
                 return True
     if declarations.get("filter", "").startswith("opacity(0"):
         return True
+    if declarations.get("-webkit-filter", "").startswith("opacity(0"):
+        return True
     if declarations.get("transform", "").startswith("scale(0"):
         return True
     if _scale_property_collapses(_scale_declaration(style)):
