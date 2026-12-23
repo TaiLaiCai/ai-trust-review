@@ -668,6 +668,22 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_datalist_hidden_ruling_blocks(self):
+        checklist = self.write(
+            "datalist-hidden-ruling.md",
+            "清单备注。\n<datalist>\n" + ruling_line() + "\n</datalist>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_unclosed_datalist_ruling_blocks(self):
+        checklist = self.write(
+            "unclosed-datalist-ruling.md",
+            "清单备注。\n<datalist>\n" + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_div_hidden_ruling_blocks(self):
         checklist = self.write(
             "div-hidden-ruling.md",
@@ -923,6 +939,14 @@ class TestStructuralOnly(BaselineCase):
         checklist = self.write(
             "visible-ruling-plus-dialog.md",
             "<dialog>清单备注。</dialog>\n" + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_unrelated_datalist_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-datalist.md",
+            "<datalist>清单备注。</datalist>\n" + ruling_line() + "\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_locked_not_s2(code, out)

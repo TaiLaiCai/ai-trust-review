@@ -332,7 +332,7 @@ def strip_html_noscripts(text):
 # Elements whose bodies are not rendered as normal flow text; a ruling
 # line inside one is not visible evidence.
 NON_RENDERED_ELEMENTS = {
-    "script", "style", "template", "noscript", "details", "dialog",
+    "script", "style", "template", "noscript", "details", "dialog", "datalist",
     "iframe", "object", "title", "head", "textarea", "select",
     "svg", "math", "canvas", "video", "audio", "map", "picture",
     "frameset", "noframes", "noembed", "applet",
