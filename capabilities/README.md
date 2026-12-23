@@ -18,5 +18,6 @@ Each directory is one atomic capability with an explicit contract, its own tests
 | [maintenance_prototype](maintenance_prototype/README.md) | 独立维护原型四项阻断反例与后续事故的只读校验 + 保留集边界 · read-only check of the four blocking counterexamples and retention-set boundary |
 | [loop_closure](loop_closure/README.md) | 闭环检测组件：步骤证据、地图覆盖与作者独立性；摘要 closed 不算闭合，也不是完整 C6 · closure component: step evidence, map coverage and author independence; a summary of closed is not closure and this is not full C6 |
 | [s2_baseline_lock](s2_baseline_lock/README.md) | S2-01：对照信任的 S1 清单锁定能力与版本；八项未闭合或限域通过不能解锁 S2 · locks capability and version against a trusted S1 checklist; open gates or a limited pass cannot unlock S2 |
+| [s2_admission](s2_admission/README.md) | S2-01～08 公开记录盘点；失败关闭；退出 0 不是准入，不写阶段 · fail-closed S2 gate inventory; exit 0 is not admission and does not write stages |
 
 这些工具都不授予权限、不写实际等级；`message_identity` 做的是**认证**（把消息绑到平台机器字段给出的发件人），不是授权。None of these tools grant permissions or write actual stages; `message_identity` performs *authentication* (binds a message to the sender the platform machine fields assert), not authorization.

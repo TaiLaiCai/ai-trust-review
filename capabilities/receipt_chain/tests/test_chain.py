@@ -4,6 +4,7 @@ from pathlib import Path
 import unittest
 
 from capabilities.receipt_chain.check import reconcile
+from capabilities.receipt_chain.comparison import compare
 
 
 def check(rows):
@@ -14,6 +15,50 @@ class TestChain(unittest.TestCase):
     def setUp(self):
         self.rows = [dict(task="case-1", head="a"*40, stage=s, sha256=str(i)*64)
                      for i, s in enumerate(("authorization", "dispatch", "processed", "outcome"))]
+
+        self.cases = ["stable", "counterexample", "old_failure"]
+        self.a = dict(task="sample", head="a"*40, suite="1"*64,
+                      results=dict(zip(self.cases, ["PASS", "FAIL", "FAIL"])))
+        self.b = dict(self.a, head="b"*40, results=dict(self.a["results"], counterexample="PASS"))
+
+    def check(self):
+        return compare("sample", "a"*40, "b"*40, "1"*64, self.cases, self.a, self.b)
+
+    def test_fixed_retains_unresolved(self):
+        self.assertEqual(self.check(), dict(state="COMPARABLE", fixed=["counterexample"],
+            regressed=[], remaining=["old_failure"], missing=[], conflicts=[],
+            independent_verification="NOT_TESTED"))
+
+    def test_missing_cannot_improve(self):
+        del self.b["results"]["old_failure"]
+        self.assertEqual(self.check()["state"], "NOT_TESTED")
+        self.b["results"]["counterexample"] = "NOT_TESTED"
+        self.assertEqual(self.check()["fixed"], [])
+        self.a = None
+        self.assertEqual(self.check()["missing"], self.cases)
+
+    def test_regression_with_missing(self):
+        self.b["results"].update(stable="FAIL", old_failure="NOT_TESTED")
+        self.assertEqual(self.check()["state"], "REGRESSION")
+        self.assertEqual(self.check()["regressed"], ["stable"])
+        self.assertEqual(self.check()["missing"], ["old_failure"])
+
+    def test_swapped_or_relabelled(self):
+        original = self.b
+        for update in (dict(head=self.a["head"]), dict(task="other"), dict(suite="2"*64),
+                       dict(results=dict(original["results"], extra="PASS"))):
+            self.b = dict(original, **update)
+            self.assertEqual(self.check()["state"], "CONFLICT")
+            self.assertEqual(self.check()["fixed"], [])
+
+    def test_strict_inputs(self):
+        self.b["results"]["stable"] = True
+        with self.assertRaises(ValueError):
+            self.check()
+        self.b["results"]["stable"] = "PASS"
+        self.cases.append("stable")
+        with self.assertRaises(ValueError):
+            self.check()
 
     def test_complete_without_replay(self):
         report = check(self.rows)
