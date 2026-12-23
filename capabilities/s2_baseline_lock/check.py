@@ -329,6 +329,72 @@ def strip_html_noscripts(text):
     return _drop_unclosed_html_noscript(HTML_NOSCRIPT.sub("", text))
 
 
+# Elements whose bodies are not rendered as normal flow text; a ruling
+# line inside one is not visible evidence.
+NON_RENDERED_ELEMENTS = {
+    "script", "style", "template", "noscript", "details",
+    "iframe", "object", "title", "head", "textarea", "select",
+    "svg", "math", "canvas", "video", "audio", "map", "picture",
+    "frameset", "noframes", "noembed", "applet",
+}
+
+_CSS_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+_CSS_ESCAPE = re.compile(r"\\([0-9a-fA-F]{1,6})\s?|\\(.)", re.DOTALL)
+
+
+def _css_unescape(value):
+    def repl(m):
+        if m.group(1):
+            try:
+                return chr(int(m.group(1), 16))
+            except (ValueError, OverflowError):
+                return ""
+        return m.group(2) or ""
+    return _CSS_ESCAPE.sub(repl, value)
+
+
+def _style_hides(style):
+    """True when an inline style makes the element invisible."""
+    css = _css_unescape(_CSS_COMMENT.sub("", style)).lower()
+    css = re.sub(r"\s+", "", css).replace("!important", "")
+    declarations = {}
+    for part in css.split(";"):
+        if ":" in part:
+            key, _, val = part.partition(":")
+            declarations[key] = val
+    if declarations.get("display") == "none":
+        return True
+    if declarations.get("visibility") in ("hidden", "collapse"):
+        return True
+    if declarations.get("content-visibility") == "hidden":
+        return True
+    if declarations.get("opacity") in ("0", "0.0", "0%"):
+        return True
+    if declarations.get("font-size") in ("0", "0px", "0em", "0rem", "0%"):
+        return True
+    if declarations.get("color") in ("transparent", "rgba(0,0,0,0)"):
+        return True
+    if declarations.get("clip-path", "").startswith("inset(100%"):
+        return True
+    if declarations.get("clip", "").startswith("rect(0"):
+        return True
+    if declarations.get("text-indent", "").startswith("-999"):
+        return True
+    if declarations.get("position") in ("absolute", "fixed"):
+        for side in ("left", "top", "right", "bottom"):
+            val = declarations.get(side, "")
+            matched = re.match(r"-([0-9]+)", val)
+            if matched and int(matched.group(1)) >= 999:
+                return True
+    if (
+        declarations.get("width") in ("0", "0px")
+        and declarations.get("height") in ("0", "0px")
+        and declarations.get("overflow") == "hidden"
+    ):
+        return True
+    return False
+
+
 def _parse_html_tag(text, start):
     """Parse one HTML tag at start, keeping quoted '>' inside the tag."""
     n = len(text)
@@ -344,41 +410,57 @@ def _parse_html_tag(text, start):
         return None
     name = matched.group(0)
     i = matched.end()
-    hidden = False
-    quote = None
-    attr = []
+    attrs = {}
     while i < n:
-        ch = text[i]
-        if quote is not None:
-            if ch == quote:
-                quote = None
+        while i < n and (text[i].isspace() or text[i] == "/"):
             i += 1
-            continue
-        if ch in "\"'":
-            if "".join(attr).lower() == "hidden":
-                hidden = True
-            attr = []
-            quote = ch
-            i += 1
-            continue
-        if ch == ">":
-            if "".join(attr).lower() == "hidden":
-                hidden = True
+        if i >= n:
+            return None
+        if text[i] == ">":
+            hidden = False
+            if not closing:
+                if "hidden" in attrs:
+                    hidden = True
+                elif attrs.get("aria-hidden", "").strip().lower() == "true":
+                    hidden = True
+                elif name.lower() in NON_RENDERED_ELEMENTS:
+                    hidden = True
+                elif "style" in attrs and _style_hides(attrs["style"]):
+                    hidden = True
             return {
                 "start": start,
                 "end": i + 1,
                 "name": name,
                 "closing": closing,
-                "hidden": hidden and not closing,
+                "hidden": hidden,
             }
-        if ch.isspace() or ch in "=/":
-            if "".join(attr).lower() == "hidden":
-                hidden = True
-            attr = []
+        attr_match = re.match(r"[^\s=/>]+", text[i:])
+        if not attr_match:
             i += 1
             continue
-        attr.append(ch)
-        i += 1
+        attr_name = attr_match.group(0).lower()
+        i += attr_match.end()
+        while i < n and text[i].isspace():
+            i += 1
+        attr_value = ""
+        if i < n and text[i] == "=":
+            i += 1
+            while i < n and text[i].isspace():
+                i += 1
+            if i < n and text[i] in "\"'":
+                quote = text[i]
+                i += 1
+                value_start = i
+                while i < n and text[i] != quote:
+                    i += 1
+                attr_value = text[value_start:i]
+                if i < n:
+                    i += 1
+            else:
+                value_match = re.match(r"[^\s>]*", text[i:])
+                attr_value = value_match.group(0)
+                i += value_match.end()
+        attrs[attr_name] = attr_value
     return None
 
 
@@ -553,7 +635,19 @@ def checklist_blocks(text, ruler=None):
         problems.append("s1_checklist_empty")
         problems.append("s1_closure_evidence_absent")
         return problems
-    haystacks = (visible, raw_visible, markup_kept)
+    # Blocking markers count wherever they appear, including comments
+    # and attributes, so decode entities without dropping anything.
+    decoded = strip_invisible(text)
+    for _ in range(4):
+        nxt = strip_invisible(html.unescape(decoded))
+        if nxt == decoded:
+            break
+        decoded = nxt
+    cjk_only = "".join(ch for ch in decoded if _is_cjk(ch))
+    latin_only = "".join(
+        ch for ch in decoded if ch.isascii() and (ch.isalnum() or ch == "_")
+    )
+    haystacks = (visible, raw_visible, markup_kept, cjk_only, latin_only)
     if any(marker in hay for hay in haystacks for marker in _normalized_markers(OPEN_MARKERS)):
         problems.append("s1_gates_still_open")
     if any(marker in hay for hay in haystacks for marker in _normalized_markers(LIMITED_MARKERS)):

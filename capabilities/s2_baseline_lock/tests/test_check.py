@@ -740,6 +740,66 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_display_none_ruling_blocks(self):
+        checklist = self.write(
+            "display-none-ruling.md",
+            '清单备注。\n<div style="display:none">\n' + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_display_none_variants_ruling_block(self):
+        wrappers = [
+            '<div style="display : none !important">',
+            "<div style='DISPLAY:NONE'>",
+            "<div style=display:none>",
+            '<div style="display&#58;none">',
+            '<div style="display:/**/none">',
+            '<div style="visibility:hidden">',
+            '<div style="opacity:0">',
+            '<div style="content-visibility:hidden">',
+            '<div style="font-size:0">',
+            '<div style="color:transparent">',
+            '<div style="position:absolute;left:-9999px">',
+            '<div aria-hidden="true">',
+            "<iframe>",
+            "<title>",
+            "<textarea>",
+            "<object>",
+        ]
+        for idx, wrapper in enumerate(wrappers):
+            tag = wrapper.split()[0].strip("<>")
+            checklist = self.write(
+                f"hidden-variant-{idx}.md",
+                "清单备注。\n" + wrapper + "\n" + ruling_line() + f"\n</{tag}>\n",
+            )
+            code, out = self.run_cli(closed_lock(), checklist)
+            self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_unclosed_tag_split_limited_pass_blocks(self):
+        checklist = self.write(
+            "unclosed-tag-limited.md",
+            ruling_line() + "\n限域<span\n通过\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_limited_pass_is_not_baseline")
+
+    def test_comment_limited_pass_blocks(self):
+        checklist = self.write(
+            "comment-limited.md",
+            ruling_line() + "\n<!-- 限域通过 -->\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_limited_pass_is_not_baseline")
+
+    def test_visible_ruling_beside_display_none_still_counts(self):
+        checklist = self.write(
+            "beside-display-none.md",
+            '<div style="display:none">备注</div>\n' + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
     def test_fenced_natural_language_does_not_count(self):
         checklist = self.write("fenced-nl.md", "```\nS1-01～08 已闭合。\n```\n")
         code, out = self.run_cli(closed_lock(), checklist)
