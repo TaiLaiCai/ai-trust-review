@@ -197,13 +197,20 @@ def unwrap_markdown_links(text):
     return MD_LINK_REF.sub(r"\1", text)
 
 
-def visible_checklist(text):
-    """Drop markdown emphasis, HTML markup and combining marks so split phrases still match."""
-    visible = "".join(
+def strip_invisible(text):
+    """NFKC, then drop Cf and Mn characters."""
+    return "".join(
         ch for ch in normalize_checklist(text)
         if unicodedata.category(ch) != "Mn"
     )
-    visible = decode_html_markup(visible)
+
+
+def visible_checklist(text):
+    """Drop markdown emphasis, HTML markup and combining marks so split phrases still match."""
+    visible = strip_invisible(text)
+    # Entity decoding can reintroduce invisible/combining characters
+    # (e.g. &#8203; -> U+200B), so re-run the filter after decoding.
+    visible = strip_invisible(decode_html_markup(visible))
     visible = unwrap_markdown_links(visible)
     visible = "".join(ch for ch in visible if ch not in MARKDOWN_MARKS)
     return collapse_cjk_separators(collapse_cjk_whitespace(visible))
@@ -280,12 +287,7 @@ def checklist_blocks(text, ruler=None):
     visible = visible_checklist(text)
     raw_visible = collapse_cjk_separators(
         collapse_cjk_whitespace(
-            decode_html_markup(
-                "".join(
-                    ch for ch in normalize_checklist(text)
-                    if unicodedata.category(ch) != "Mn"
-                )
-            )
+            strip_invisible(decode_html_markup(strip_invisible(text)))
         )
     )
     if visible.strip() == "":

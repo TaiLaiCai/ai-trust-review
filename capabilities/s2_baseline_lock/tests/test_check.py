@@ -351,6 +351,41 @@ class TestBlocked(BaselineCase):
             "s1_limited_pass_is_not_baseline",
         )
 
+    def test_entity_encoded_zero_width_limited_pass_blocks(self):
+        self._assert_open_or_limited_bypass(
+            "entity-zwsp-limited.md",
+            "限&#8203;域通过。",
+            "s1_limited_pass_is_not_baseline",
+        )
+
+    def test_entity_encoded_zero_width_open_marker_blocks(self):
+        self._assert_open_or_limited_bypass(
+            "entity-zwsp-open.md",
+            "S1-01～08 仍未&#8203;闭合。",
+            "s1_gates_still_open",
+        )
+
+    def test_hex_entity_encoded_bom_limited_pass_blocks(self):
+        self._assert_open_or_limited_bypass(
+            "entity-bom-limited.md",
+            "限&#xFEFF;域通过。",
+            "s1_limited_pass_is_not_baseline",
+        )
+
+    def test_hex_entity_encoded_combining_open_marker_blocks(self):
+        self._assert_open_or_limited_bypass(
+            "entity-combining-open.md",
+            "S1-01～08 仍未&#x301;闭合。",
+            "s1_gates_still_open",
+        )
+
+    def test_double_encoded_zero_width_limited_pass_blocks(self):
+        self._assert_open_or_limited_bypass(
+            "entity-double-zwsp-limited.md",
+            "限&amp;#8203;域通过。",
+            "s1_limited_pass_is_not_baseline",
+        )
+
     def test_html_comment_split_open_marker_blocks(self):
         self._assert_open_or_limited_bypass(
             "html-comment-open.md",
