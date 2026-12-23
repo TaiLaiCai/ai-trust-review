@@ -1177,6 +1177,51 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_mask_transparent_gradient_ruling_blocks(self):
+        checklist = self.write(
+            "mask-transparent-gradient-ruling.md",
+            '清单备注。\n<div style="mask-image:linear-gradient(transparent,transparent)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_webkit_mask_transparent_gradient_ruling_blocks(self):
+        checklist = self.write(
+            "webkit-mask-transparent-gradient-ruling.md",
+            '清单备注。\n<div style="-webkit-mask-image:linear-gradient(transparent,transparent)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_mask_rgba0_gradient_ruling_blocks(self):
+        checklist = self.write(
+            "mask-rgba0-gradient-ruling.md",
+            '清单备注。\n<div style="mask-image:linear-gradient(rgba(0,0,0,0),rgba(0,0,0,0))">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_mask_hex_0000_gradient_ruling_blocks(self):
+        checklist = self.write(
+            "mask-hex-0000-gradient-ruling.md",
+            '清单备注。\n<div style="mask-image:linear-gradient(#0000,#0000)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_mask_shorthand_transparent_gradient_ruling_blocks(self):
+        checklist = self.write(
+            "mask-shorthand-transparent-gradient-ruling.md",
+            '清单备注。\n<div style="mask:linear-gradient(transparent,transparent)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_webkit_text_fill_color_transparent_ruling_blocks(self):
         checklist = self.write(
             "webkit-text-fill-color-transparent-ruling.md",
@@ -2146,6 +2191,42 @@ class TestStructuredGrammar(BaselineCase):
         checklist = self.write(
             "contain-size-ruling.md",
             '清单备注。\n<div style="contain:size">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_transparent_mask_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-transparent-mask.md",
+            '<div style="mask-image:linear-gradient(transparent,transparent)">清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_mask_none_ruling_still_counts(self):
+        checklist = self.write(
+            "mask-none-ruling.md",
+            '清单备注。\n<div style="mask-image:none">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_mask_black_gradient_ruling_still_counts(self):
+        checklist = self.write(
+            "mask-black-gradient-ruling.md",
+            '清单备注。\n<div style="mask-image:linear-gradient(black,black)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_mask_half_gradient_ruling_still_counts(self):
+        checklist = self.write(
+            "mask-half-gradient-ruling.md",
+            '清单备注。\n<div style="mask-image:linear-gradient(black,transparent)">\n'
             + ruling_line() + "\n</div>\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)

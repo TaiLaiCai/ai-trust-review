@@ -859,6 +859,82 @@ def _contain_has_size_and_paint(value):
     return "size" in parts and "paint" in parts
 
 
+def _split_css_commas(value):
+    """Split a CSS value on commas that are not inside parentheses."""
+    parts = []
+    current = []
+    depth = 0
+    for ch in value:
+        if ch == "(":
+            depth += 1
+            current.append(ch)
+        elif ch == ")":
+            depth = max(0, depth - 1)
+            current.append(ch)
+        elif ch == "," and depth == 0:
+            parts.append("".join(current).strip())
+            current = []
+        else:
+            current.append(ch)
+    if current:
+        parts.append("".join(current).strip())
+    return [part for part in parts if part]
+
+
+def _mask_stop_fully_transparent(stop):
+    """True when a mask gradient color stop is fully transparent."""
+    token = stop.strip().lower()
+    if not token:
+        return False
+    if token == "transparent" or token.startswith("transparent "):
+        return True
+    color = token.split()[0]
+    if color.startswith(("rgba(", "rgb(", "hsla(", "hsl(")):
+        # Keep the functional color, including commas, then drop a trailing position.
+        matched = re.match(r"((?:rgba?|hsla?)\([^)]*\))", token)
+        if not matched:
+            return False
+        color = matched.group(1)
+    return (
+        color == "transparent"
+        or _hex_color_fully_transparent(color)
+        or _functional_color_fully_transparent(color)
+    )
+
+
+def _linear_gradient_fully_transparent(value):
+    """True when linear-gradient(...) uses only fully transparent color stops."""
+    value = value.strip().lower()
+    if not (value.startswith("linear-gradient(") and value.endswith(")")):
+        return False
+    parts = _split_css_commas(value[len("linear-gradient("):-1])
+    if not parts:
+        return False
+    stops = []
+    for index, part in enumerate(parts):
+        if index == 0 and (
+            part.startswith("to ")
+            or part.endswith(("deg", "turn", "rad", "grad"))
+        ):
+            continue
+        stops.append(part)
+    return bool(stops) and all(_mask_stop_fully_transparent(stop) for stop in stops)
+
+
+def _mask_hides(style):
+    """True when mask / mask-image is a fully transparent linear gradient."""
+    css = _css_unescape(_CSS_COMMENT.sub("", style)).lower().replace("!important", "")
+    for part in css.split(";"):
+        if ":" not in part:
+            continue
+        key, _, val = part.partition(":")
+        key = re.sub(r"\s+", "", key)
+        if key in ("mask-image", "-webkit-mask-image", "mask", "-webkit-mask"):
+            if _linear_gradient_fully_transparent(re.sub(r"\s+", " ", val.strip())):
+                return True
+    return False
+
+
 def _font_size_is_zero(value):
     """True when font-size is numerically 0, with or without a unit."""
     return _css_length_is_zero(value)
@@ -965,6 +1041,8 @@ def _style_hides(style):
         _contain_has_size_and_paint(_contain_declaration(style))
         and not _css_length_is_positive(declarations.get("height", ""))
     ):
+        return True
+    if _mask_hides(style):
         return True
     if _alpha_is_zero(declarations.get("zoom", "")):
         return True
