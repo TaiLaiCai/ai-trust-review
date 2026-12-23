@@ -660,6 +660,14 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_p_hidden_ruling_blocks(self):
+        checklist = self.write(
+            "p-hidden-ruling.md",
+            "清单备注。\n<p hidden>\n" + ruling_line() + "\n</p>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_fenced_natural_language_does_not_count(self):
         checklist = self.write("fenced-nl.md", "```\nS1-01～08 已闭合。\n```\n")
         code, out = self.run_cli(closed_lock(), checklist)
@@ -749,6 +757,14 @@ class TestStructuralOnly(BaselineCase):
         checklist = self.write(
             "visible-ruling-plus-hidden-div.md",
             "<div hidden>清单备注。</div>\n" + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_unrelated_hidden_p_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-hidden-p.md",
+            "<p hidden>清单备注。</p>\n" + ruling_line() + "\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_locked_not_s2(code, out)

@@ -140,6 +140,10 @@ HTML_DIV_HIDDEN = re.compile(
     r"<div\b[^>]*\bhidden\b[^>]*>.*?</div\s*>", re.DOTALL | re.IGNORECASE
 )
 HTML_DIV_HIDDEN_OPEN = re.compile(r"<div\b[^>]*\bhidden\b", re.IGNORECASE)
+HTML_P_HIDDEN = re.compile(
+    r"<p\b[^>]*\bhidden\b[^>]*>.*?</p\s*>", re.DOTALL | re.IGNORECASE
+)
+HTML_P_HIDDEN_OPEN = re.compile(r"<p\b[^>]*\bhidden\b", re.IGNORECASE)
 
 
 def decode_html_markup(text):
@@ -360,6 +364,18 @@ def strip_html_div_hidden(text):
     return _drop_unclosed_html_div_hidden(HTML_DIV_HIDDEN.sub("", text))
 
 
+def _drop_unclosed_html_p_hidden(text):
+    matched = HTML_P_HIDDEN_OPEN.search(text)
+    if matched:
+        return text[:matched.start()]
+    return text
+
+
+def strip_html_p_hidden(text):
+    """Drop hidden p bodies so hidden ruling lines are not evidence."""
+    return _drop_unclosed_html_p_hidden(HTML_P_HIDDEN.sub("", text))
+
+
 def strip_literal_html_comments(text):
     """Drop literal HTML comments without decoding entities."""
     return _drop_unclosed_html_comment(HTML_COMMENT.sub("", text))
@@ -383,11 +399,13 @@ def strip_hidden_markup_for_rulings(text, decode_entities):
         text = strip_html_comments_for_rulings(text)
     else:
         text = strip_literal_html_comments(text)
-    return strip_html_div_hidden(
-        strip_html_noscripts(
-            strip_html_templates(
-                strip_html_span_hidden(
-                    strip_html_details(strip_html_styles(strip_html_scripts(text)))
+    return strip_html_p_hidden(
+        strip_html_div_hidden(
+            strip_html_noscripts(
+                strip_html_templates(
+                    strip_html_span_hidden(
+                        strip_html_details(strip_html_styles(strip_html_scripts(text)))
+                    )
                 )
             )
         )
