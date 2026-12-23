@@ -124,6 +124,10 @@ HTML_STYLE = re.compile(r"<style\b[^>]*>.*?</style\s*>", re.DOTALL | re.IGNORECA
 HTML_STYLE_OPEN = re.compile(r"<style\b", re.IGNORECASE)
 HTML_DETAILS = re.compile(r"<details\b[^>]*>.*?</details\s*>", re.DOTALL | re.IGNORECASE)
 HTML_DETAILS_OPEN = re.compile(r"<details\b", re.IGNORECASE)
+HTML_SPAN_HIDDEN = re.compile(
+    r"<span\b[^>]*\bhidden\b[^>]*>.*?</span\s*>", re.DOTALL | re.IGNORECASE
+)
+HTML_SPAN_HIDDEN_OPEN = re.compile(r"<span\b[^>]*\bhidden\b", re.IGNORECASE)
 
 
 def decode_html_markup(text):
@@ -296,6 +300,18 @@ def strip_html_details(text):
     return _drop_unclosed_html_details(HTML_DETAILS.sub("", text))
 
 
+def _drop_unclosed_html_span_hidden(text):
+    matched = HTML_SPAN_HIDDEN_OPEN.search(text)
+    if matched:
+        return text[:matched.start()]
+    return text
+
+
+def strip_html_span_hidden(text):
+    """Drop hidden span bodies so hidden ruling lines are not evidence."""
+    return _drop_unclosed_html_span_hidden(HTML_SPAN_HIDDEN.sub("", text))
+
+
 def strip_literal_html_comments(text):
     """Drop literal HTML comments without decoding entities."""
     return _drop_unclosed_html_comment(HTML_COMMENT.sub("", text))
@@ -314,12 +330,14 @@ def strip_html_comments_for_rulings(text):
 
 
 def strip_hidden_markup_for_rulings(text, decode_entities):
-    """Remove comments, then script, style and details bodies, before ruling-line matching."""
+    """Remove comments, then script, style, details and hidden span bodies."""
     if decode_entities:
         text = strip_html_comments_for_rulings(text)
     else:
         text = strip_literal_html_comments(text)
-    return strip_html_details(strip_html_styles(strip_html_scripts(text)))
+    return strip_html_span_hidden(
+        strip_html_details(strip_html_styles(strip_html_scripts(text)))
+    )
 
 
 def _ruling_key(item):
@@ -359,7 +377,7 @@ def _collect_exact_rulings(text):
 
 
 def iter_structured_rulings(text):
-    """Yield exact raw ruling lines that remain after comments, scripts, styles and details are removed."""
+    """Yield exact raw ruling lines remaining after comments and hidden markup are removed."""
     if not isinstance(text, str):
         return
     raw_items = _collect_exact_rulings(
