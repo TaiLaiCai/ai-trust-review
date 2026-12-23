@@ -687,7 +687,7 @@ def _style_hides(style):
         return True
     if _matrix3d_collapses(declarations.get("transform", "")):
         return True
-    if declarations.get("zoom") in ("0", "0.0", "0%"):
+    if _alpha_is_zero(declarations.get("zoom", "")):
         return True
     if declarations.get("overflow") == "hidden" and (
         declarations.get("max-height") in ("0", "0px")

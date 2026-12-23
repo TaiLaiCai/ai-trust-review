@@ -1166,6 +1166,24 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_zoom_0_00_ruling_blocks(self):
+        checklist = self.write(
+            "zoom-0-00-ruling.md",
+            '清单备注。\n<div style="zoom:0.00">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_zoom_0_0_percent_ruling_blocks(self):
+        checklist = self.write(
+            "zoom-0-0-percent-ruling.md",
+            '清单备注。\n<div style="zoom:0.0%">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_width_0_overflow_hidden_ruling_blocks(self):
         checklist = self.write(
             "width-0-overflow-hidden-ruling.md",
@@ -1761,6 +1779,24 @@ class TestStructuredGrammar(BaselineCase):
         checklist = self.write(
             "scale-property-1-ruling.md",
             '清单备注。\n<div style="scale:1">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_zoom_0_00_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-zoom-0-00.md",
+            '<div style="zoom:0.00">清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_zoom_1_ruling_still_counts(self):
+        checklist = self.write(
+            "zoom-1-ruling.md",
+            '清单备注。\n<div style="zoom:1">\n'
             + ruling_line() + "\n</div>\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
