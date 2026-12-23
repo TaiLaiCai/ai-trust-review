@@ -128,6 +128,10 @@ HTML_SPAN_HIDDEN = re.compile(
     r"<span\b[^>]*\bhidden\b[^>]*>.*?</span\s*>", re.DOTALL | re.IGNORECASE
 )
 HTML_SPAN_HIDDEN_OPEN = re.compile(r"<span\b[^>]*\bhidden\b", re.IGNORECASE)
+HTML_TEMPLATE = re.compile(
+    r"<template\b[^>]*>.*?</template\s*>", re.DOTALL | re.IGNORECASE
+)
+HTML_TEMPLATE_OPEN = re.compile(r"<template\b", re.IGNORECASE)
 
 
 def decode_html_markup(text):
@@ -312,6 +316,18 @@ def strip_html_span_hidden(text):
     return _drop_unclosed_html_span_hidden(HTML_SPAN_HIDDEN.sub("", text))
 
 
+def _drop_unclosed_html_template(text):
+    matched = HTML_TEMPLATE_OPEN.search(text)
+    if matched:
+        return text[:matched.start()]
+    return text
+
+
+def strip_html_templates(text):
+    """Drop template element bodies so hidden ruling lines are not evidence."""
+    return _drop_unclosed_html_template(HTML_TEMPLATE.sub("", text))
+
+
 def strip_literal_html_comments(text):
     """Drop literal HTML comments without decoding entities."""
     return _drop_unclosed_html_comment(HTML_COMMENT.sub("", text))
@@ -330,13 +346,15 @@ def strip_html_comments_for_rulings(text):
 
 
 def strip_hidden_markup_for_rulings(text, decode_entities):
-    """Remove comments, then script, style, details and hidden span bodies."""
+    """Remove comments, then script, style, details, hidden span and template bodies."""
     if decode_entities:
         text = strip_html_comments_for_rulings(text)
     else:
         text = strip_literal_html_comments(text)
-    return strip_html_span_hidden(
-        strip_html_details(strip_html_styles(strip_html_scripts(text)))
+    return strip_html_templates(
+        strip_html_span_hidden(
+            strip_html_details(strip_html_styles(strip_html_scripts(text)))
+        )
     )
 
 
