@@ -393,6 +393,22 @@ def _clip_path_fully_inset(value):
     return (top + bottom) >= 100 or (right + left) >= 100
 
 
+_ZERO_CLIP_RADIUS = {
+    "0", "0px", "0%", "0.0", "0.0%", "0em", "0rem", "0vw", "0vh",
+}
+
+
+def _clip_path_zero_circle(value):
+    """True when clip-path:circle(0) collapses the visible box to nothing."""
+    if not value.startswith("circle("):
+        return False
+    inner = value[7:]
+    if inner.endswith(")"):
+        inner = inner[:-1]
+    radius = inner.split("at", 1)[0]
+    return radius in _ZERO_CLIP_RADIUS
+
+
 def _style_hides(style):
     """True when an inline style makes the element invisible."""
     css = _css_unescape(_CSS_COMMENT.sub("", style)).lower()
@@ -415,6 +431,8 @@ def _style_hides(style):
     if declarations.get("color") in ("transparent", "rgba(0,0,0,0)"):
         return True
     if _clip_path_fully_inset(declarations.get("clip-path", "")):
+        return True
+    if _clip_path_zero_circle(declarations.get("clip-path", "")):
         return True
     if declarations.get("clip", "").startswith("rect(0"):
         return True

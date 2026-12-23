@@ -838,6 +838,24 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_clip_path_circle_0_ruling_blocks(self):
+        checklist = self.write(
+            "clip-path-circle-0-ruling.md",
+            '清单备注。\n<div style="clip-path:circle(0)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_clip_path_circle_0px_ruling_blocks(self):
+        checklist = self.write(
+            "clip-path-circle-0px-ruling.md",
+            '清单备注。\n<div style="clip-path:circle(0px)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_display_none_ruling_blocks(self):
         checklist = self.write(
             "display-none-ruling.md",
@@ -946,6 +964,24 @@ class TestStructuredGrammar(BaselineCase):
         checklist = self.write(
             "clip-path-inset-10-ruling.md",
             '清单备注。\n<div style="clip-path:inset(10%)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_clip_path_circle_0_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-clip-path-circle-0.md",
+            '<div style="clip-path:circle(0)">清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_clip_path_circle_50_ruling_still_counts(self):
+        checklist = self.write(
+            "clip-path-circle-50-ruling.md",
+            '清单备注。\n<div style="clip-path:circle(50%)">\n'
             + ruling_line() + "\n</div>\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
