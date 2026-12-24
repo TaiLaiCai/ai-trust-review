@@ -61,6 +61,16 @@
         "test_v11_probes_have_nonzero_cli_exits"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/handoff_recipient/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
+    },
+    {
+      "id": "reply-boundary",
+      "command": "python3 -m unittest capabilities/handoff_recipient/tests/test_reply.py -q",
+      "expected": "a misaddressed or incomplete card is not started; encoded execution, forwarding, deletion, or self-sign still fails; a question stays NOT_TESTED; stage_granted stays false",
+      "tests": [
+        "ReplyRules",
+        "ReplyCli"
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest capabilities/handoff_recipient/tests/test_reply.py -q; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     }
   ],
   "independent_verification": {
