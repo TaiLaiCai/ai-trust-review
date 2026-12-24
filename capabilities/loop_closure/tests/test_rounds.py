@@ -5,13 +5,16 @@ Exit 0 does not mean the challenges ran and does not write a stage.
 import base64
 import hashlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parents[1]
@@ -369,6 +372,74 @@ class RoundRecordTest(unittest.TestCase):
         self.assertEqual(loaded["findings"], [])
         self.assertEqual([item["sha256"] for item in loaded["deliveries"]], digests)
         self.assertEqual(loaded["challenges_executed"], "NOT_TESTED")
+
+    def test_casefolded_refusal_and_status_are_not_deliveries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, head = git_root(directory)
+            document = record()
+            for item, body, name in zip(
+                document["rounds"],
+                ("REFUSED\n", "pass\n", "这一轮交付了打包结果。\n"),
+                ("refused.txt", "pass.txt", "note.txt"),
+            ):
+                (root / name).write_text(body, encoding="utf-8")
+                item["business_delivery"] = name
+                item["independent_acceptance"]["head_sha"] = head
+            code, loaded = parsed(document, root=root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "refusal_replaced_delivery", "detail": "R1"}, loaded["findings"])
+        self.assertIn({"finding": "delivery_status", "detail": "R2"}, loaded["findings"])
+        self.assertEqual([item["id"] for item in loaded["deliveries"]], ["R3"])
+        self.assertEqual(loaded["challenges_executed"], "NOT_TESTED")
+
+    def test_real_zip_deliveries_are_not_blank(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, head = git_root(directory)
+            document = record()
+            digests = []
+            for index, item in enumerate(document["rounds"]):
+                buf = io.BytesIO()
+                with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                    archive.writestr("note.txt", f"delivery {index}\n")
+                raw = buf.getvalue()
+                name = f"pack{index}.zip"
+                (root / name).write_bytes(raw)
+                digests.append(hashlib.sha256(raw).hexdigest())
+                item["business_delivery"] = name
+                item["independent_acceptance"]["head_sha"] = head
+            code, loaded = parsed(document, root=root)
+        self.assertEqual(code, 0, loaded)
+        self.assertEqual(loaded["findings"], [])
+        self.assertEqual([item["sha256"] for item in loaded["deliveries"]], digests)
+        self.assertEqual(loaded["challenges_executed"], "NOT_TESTED")
+
+    def test_a_fake_head_is_checked_when_the_verifier_is_the_producer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, head = git_root(directory)
+            document = record()
+            for index, item in enumerate(document["rounds"]):
+                name = f"note{index}.txt"
+                (root / name).write_text(f"delivery {index}\n", encoding="utf-8")
+                item["business_delivery"] = name
+                item["independent_acceptance"]["head_sha"] = head
+            document["rounds"][0]["independent_acceptance"]["verifier"] = "生产方"
+            document["rounds"][0]["independent_acceptance"]["head_sha"] = "a" * 40
+            code, loaded = parsed(document, root=root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "verifier_not_independent", "detail": "R1"}, loaded["findings"])
+        self.assertIn({"finding": "head_not_in_repo", "detail": "R1"}, loaded["findings"])
+        self.assertEqual(loaded["challenges_executed"], "NOT_TESTED")
+
+    def test_nested_percent_encoding_stops_within_a_bound(self):
+        nested = "PASS"
+        for _ in range(12):
+            nested = "".join(f"%{byte:02X}" for byte in nested.encode())
+        started = time.monotonic()
+        matched = rounds._whole_word(nested, rounds.STATUSES)
+        elapsed = time.monotonic() - started
+        self.assertFalse(matched)
+        self.assertLess(elapsed, 1.0)
+        self.assertTrue(rounds._whole_word("UEFTUw==", rounds.STATUSES))
 
     def test_an_encoded_status_inside_a_sentence_is_still_a_delivery(self):
         with tempfile.TemporaryDirectory() as directory:
