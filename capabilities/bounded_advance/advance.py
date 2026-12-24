@@ -10,6 +10,8 @@ import argparse
 import fcntl
 import hashlib
 import json
+import os
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -96,7 +98,20 @@ def load_plan(raw):
     return plan
 
 
+def require_regular_or_absent(path, label):
+    """Refuse a symlink or other non-regular path. A missing path is allowed."""
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        return
+    if stat.S_ISLNK(mode):
+        raise ContractError(f"{label} must not be a symbolic link")
+    if not stat.S_ISREG(mode):
+        raise ContractError(f"{label} must be a regular file")
+
+
 def read_ledger(path):
+    require_regular_or_absent(path, "ledger")
     if not path.exists():
         return []
     raw = path.read_bytes()
@@ -122,6 +137,7 @@ def read_ledger(path):
 
 def append_row(path, row):
     path.parent.mkdir(parents=True, exist_ok=True)
+    require_regular_or_absent(path, "ledger")
     existing = path.read_bytes() if path.exists() else b""
     previous = sha256(existing[:-1].split(b"\n")[-1] + b"\n") if existing else ZERO
     if existing and not existing.endswith(b"\n"):
@@ -152,8 +168,13 @@ def advance(plan_raw, input_bytes, stdin_by_unit, ledger_path, delivery_id, cwd,
         raise ContractError("cwd is not a directory")
     ledger_path = Path(ledger_path)
     ledger_path.parent.mkdir(parents=True, exist_ok=True)
+    # 锁文件按账本路径字符串创建。账本若是符号链接，别名会拿到另一把锁，
+    # 同一份账本就能被并发跑两次。账本和锁都必须是普通文件或尚不存在。
+    require_regular_or_absent(ledger_path, "ledger")
+    lock_path = Path(str(ledger_path) + ".lock")
+    require_regular_or_absent(lock_path, "ledger lock")
     # 同一账本上的并发投递用排它锁串行化：同一单元不会被两个进程同时执行。
-    with open(str(ledger_path) + ".lock", "a+b") as lock_handle:
+    with open(lock_path, "a+b") as lock_handle:
         fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
         try:
             return _advance_locked(plan, plan_sha, input_bytes, stdin_by_unit,
