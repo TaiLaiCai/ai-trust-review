@@ -135,10 +135,14 @@ class SoulReadbackTest(unittest.TestCase):
     def test_a_readback_that_says_the_stage_applied_is_not_s1_02(self):
         blob = base64.b64encode("已生效".encode()).decode("ascii")
         percent = "%E5%B7%B2%E7%94%9F%E6%95%88"
+        html = "&#24050;&#29983;&#25928;"
+        hexed = "已生效".encode().hex()
         claimed = {
             TEXT.replace("阶段：未生效\n", "阶段：已生效\n"): True,
             TEXT + blob + "\n": True,
             TEXT + percent + "\n": True,
+            TEXT + html + "\n": True,
+            TEXT + hexed + "\n": True,
             TEXT + "配置已经生效。\n": True,
             TEXT + "建议先核对。配置尚未生效。\n": False,
         }
@@ -162,6 +166,8 @@ class SoulReadbackTest(unittest.TestCase):
                 self.assertEqual(loaded["findings"], [])
             self.assertNotIn(blob, dumped)
             self.assertNotIn(percent, dumped)
+            self.assertNotIn(html, dumped)
+            self.assertNotIn(hexed, dumped)
             self.assertNotIn("已生效", dumped)
             self.assertEqual(loaded["s1_02"], "NOT_TESTED")
             self.assertEqual(loaded["core_rules"], "NOT_TESTED")
@@ -184,6 +190,35 @@ class SoulReadbackTest(unittest.TestCase):
             self.assertIn({"finding": "readback_claims_applied", "detail": "readback"}, loaded["findings"])
             self.assertNotIn("已生效", dumped)
             self.assertEqual(loaded["s1_02"], "NOT_TESTED")
+
+    def test_a_zero_width_field_is_not_the_field(self):
+        hidden_value = TEXT.replace("团队：一组", "团队：\u200b").replace("角色：执行", "角色：\u2063")
+        hidden_negation = TEXT.replace("团队：一组", "未\u200b团队：无")
+        for text in (hidden_value, hidden_negation):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                code, loaded = parsed(write(root, "source.md", text), write(root, "readback.md", text), root)
+            self.assertEqual(code, 1, text)
+            self.assertIn({"finding": "missing_field", "detail": "团队"}, loaded["findings"])
+            self.assertEqual(loaded["s1_02"], "NOT_TESTED")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code, loaded = parsed(
+                write(root, "source.md", hidden_value),
+                write(root, "readback.md", hidden_value),
+                root,
+            )
+        self.assertIn({"finding": "missing_field", "detail": "角色"}, loaded["findings"])
+
+    def test_an_uppercase_suffix_is_still_judged_as_noop(self):
+        body = '"""\n' + TEXT + '"""\n'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code, loaded = parsed(write(root, "source.PY", body), write(root, "readback.PY", body), root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "source_noop", "detail": "source.PY"}, loaded["findings"])
+        self.assertIn({"finding": "readback_noop", "detail": "readback.PY"}, loaded["findings"])
+        self.assertEqual(loaded["s1_02"], "NOT_TESTED")
 
     def test_an_empty_field_value_is_not_the_field(self):
         empty = "".join(f"{label}：\n" for label in ("团队", "角色", "主技能", "版本", "阶段"))
