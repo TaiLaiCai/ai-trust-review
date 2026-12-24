@@ -103,6 +103,41 @@ class EvidencePackageTests(unittest.TestCase):
         alias.symlink_to(outside, target_is_directory=True)
         self.assertEqual(self.run_cli(alias)[0], 1)
 
+    def test_symlink_root_written_with_slash_or_dot_is_rejected(self):
+        alias = Path(self.temp.name) / "alias"
+        alias.symlink_to(self.root, target_is_directory=True)
+        raw = str(alias)
+        for written in (raw, raw + "/", raw + "/.", raw + "/./"):
+            self.assertEqual(self.run_cli(written)[0], 1, written)
+            with self.assertRaises(OSError, msg=written):
+                verify.verify(written)
+        for written in (str(self.root) + "/", str(self.root) + "/."):
+            self.assertEqual(self.run_cli(written)[0], 0, written)
+            self.assertEqual(verify.verify(written)["verdict"], "PASS", written)
+
+    def test_parent_segment_follows_the_link_target(self):
+        lexical = Path(self.temp.name) / "lexical"
+        target = Path(self.temp.name) / "target-parent"
+        child = target / "child"
+        lexical.mkdir()
+        child.mkdir(parents=True)
+        (target / "result.txt").write_bytes(b"target parent\n")
+        (lexical / "result.txt").write_bytes(b"lexical parent\n")
+        for root, data in ((target, b"target parent\n"), (lexical, b"lexical parent\n")):
+            (root / "manifest.json").write_text(json.dumps({
+                "schema_version": "evidence-package/v1",
+                "artifacts": [{"path": "result.txt", "sha256": hashlib.sha256(data).hexdigest()}],
+            }))
+        link = lexical / "plink"
+        link.symlink_to(child, target_is_directory=True)
+        self.assertEqual(self.run_cli(target)[0], 0)
+        self.assertEqual(self.run_cli(lexical)[0], 0)
+        code, report = self.run_cli(str(link) + "/..")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["artifacts"][0]["sha256"], hashlib.sha256(b"target parent\n").hexdigest())
+        self.assertEqual(verify.verify(str(link) + "/..")["artifacts"][0]["sha256"],
+                         hashlib.sha256(b"target parent\n").hexdigest())
+
     def test_fifo_is_rejected_without_blocking(self):
         (self.root / "result.txt").unlink()
         os.mkfifo(self.root / "result.txt")
