@@ -3,8 +3,10 @@
 Exit 0 does not mean the challenges ran and does not write a stage.
 """
 import base64
+import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -321,17 +323,75 @@ class RoundRecordTest(unittest.TestCase):
             )
             self.assertEqual(missing.returncode, 5)
             self.assertEqual(json.loads(missing.stdout)["result"], "INPUT_ERROR")
-        tmp_record = Path("/tmp/correction-rounds-cli.json")
-        tmp_record.write_bytes(encode(document))
+        fd, name = tempfile.mkstemp(prefix="correction-rounds-", suffix=".json", dir="/tmp")
         try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(encode(document))
             via_tmp = subprocess.run(
-                [sys.executable, str(SCRIPT), "--record", str(tmp_record), "--root", str(REPO)],
+                [sys.executable, str(SCRIPT), "--record", name, "--root", str(REPO)],
                 capture_output=True, timeout=20,
             )
         finally:
-            tmp_record.unlink(missing_ok=True)
+            Path(name).unlink(missing_ok=True)
         self.assertEqual(via_tmp.returncode, 0, via_tmp.stderr)
         self.assertEqual(json.loads(via_tmp.stdout)["challenges_executed"], "NOT_TESTED")
+
+    def test_acceptance_key_order_does_not_change_the_record(self):
+        document = record()
+        paths = (
+            "docs/reviews/2026-11-02-worker-stage2-pilot.md",
+            "capabilities/loop_closure/rounds.py",
+            "capabilities/loop_closure/README.md",
+        )
+        for item, path in zip(document["rounds"], paths):
+            item["business_delivery"] = path
+        raw = json.dumps(document, ensure_ascii=False, sort_keys=True).encode()
+        code, body = rounds.assess_rounds(raw, root=REPO)
+        loaded = json.loads(body)
+        self.assertEqual(code, 0, loaded)
+        self.assertEqual(loaded["findings"], [])
+        self.assertEqual(loaded["challenges_executed"], "NOT_TESTED")
+
+    def test_a_non_text_delivery_is_not_blank(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, head = git_root(directory)
+            document = record()
+            digests = []
+            for index, item in enumerate(document["rounds"]):
+                name = f"shot{index}.png"
+                raw = b"\x89PNG\r\n\x1a\n" + bytes([index]) + b"\x00binary"
+                (root / name).write_bytes(raw)
+                digests.append(hashlib.sha256(raw).hexdigest())
+                item["business_delivery"] = name
+                item["independent_acceptance"]["head_sha"] = head
+            code, loaded = parsed(document, root=root)
+        self.assertEqual(code, 0, loaded)
+        self.assertEqual(loaded["findings"], [])
+        self.assertEqual([item["sha256"] for item in loaded["deliveries"]], digests)
+        self.assertEqual(loaded["challenges_executed"], "NOT_TESTED")
+
+    def test_an_encoded_status_inside_a_sentence_is_still_a_delivery(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, head = git_root(directory)
+            blob = base64.b64encode(b"PASS").decode("ascii")
+            bodies = (
+                f"Delivery includes result: {blob}.\n",
+                "second delivery with different bytes\n",
+                "third delivery with other bytes\n",
+            )
+            document = record()
+            for item, body, name in zip(document["rounds"], bodies, ("a.txt", "b.txt", "c.txt")):
+                (root / name).write_text(body, encoding="utf-8")
+                item["business_delivery"] = name
+                item["independent_acceptance"]["head_sha"] = head
+            code, loaded = parsed(document, root=root)
+            dumped = json.dumps(loaded, ensure_ascii=False)
+        self.assertEqual(code, 0, loaded)
+        self.assertEqual(loaded["findings"], [])
+        self.assertEqual([item["id"] for item in loaded["deliveries"]], ["R1", "R2", "R3"])
+        self.assertNotIn(blob, dumped)
+        self.assertNotIn("PASS", dumped)
+        self.assertEqual(loaded["challenges_executed"], "NOT_TESTED")
 
 
 if __name__ == "__main__":

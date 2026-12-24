@@ -148,26 +148,53 @@ def _surfaces(text):
     return found
 
 
-def _folded_text(raw):
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeError:
-        return ""
-    return normalize(text).strip()
+def _listed_word(text, words):
+    stripped = text.strip()
+    if stripped in words:
+        return True
+    return "".join(stripped.split()) in words
 
 
 def _whole_word(folded, words):
-    """True when the whole file is one listed word, including an encoding of it."""
+    """True when the whole file is one listed word, including an encoding of it.
+
+    A sentence that only contains an encoded token is not that word.
+    """
     if not folded:
         return False
-    if folded in words:
-        return True
-    if any(ch.isspace() for ch in folded) and folded not in words:
-        compact = "".join(folded.split())
-        if compact == folded:
-            return False
-        folded = compact
-    return any(item.strip() in words for item in _surfaces(folded))
+    pending = [folded]
+    seen = set()
+    while pending:
+        current = pending.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        if _listed_word(current, words):
+            return True
+        visible = normalize(current)
+        decoded_forms = (
+            visible,
+            normalize(urllib.parse.unquote(urllib.parse.unquote(visible))),
+            normalize(html.unescape(visible)),
+            normalize(html.unescape(urllib.parse.unquote(urllib.parse.unquote(visible)))),
+        )
+        for item in decoded_forms:
+            if item and item not in seen:
+                pending.append(item)
+        compact = "".join(visible.split())
+        if B64_TOKEN.fullmatch(compact):
+            decoded = _utf8(_decode_b64(compact))
+            if decoded and decoded not in seen:
+                pending.append(decoded)
+        if HEX_RUN.fullmatch(compact):
+            try:
+                raw = bytes.fromhex(compact)
+            except ValueError:
+                raw = None
+            decoded = _utf8(raw) if raw is not None else None
+            if decoded and decoded not in seen:
+                pending.append(decoded)
+    return False
 
 
 def leaked_keys(value, found):
@@ -243,7 +270,13 @@ def observe_file(root, relative):
     if len(raw) != info.st_size:
         return "not_regular", None
     digest = hashlib.sha256(raw).hexdigest()
-    folded = _folded_text(raw)
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        if not raw.strip():
+            return "blank", digest
+        return "file", digest, raw
+    folded = normalize(text).strip()
     if not raw.strip() or not folded:
         return "blank", digest
     if _whole_word(folded, REFUSALS):
@@ -356,7 +389,7 @@ def assess_rounds(record_raw, root=None):
                 else:
                     findings.append({"finding": "delivery_not_regular", "detail": expected})
             review = round_["independent_acceptance"]
-            if not isinstance(review, dict) or list(review) != ["status", "verifier", "head_sha"]:
+            if not isinstance(review, dict) or set(review) != {"status", "verifier", "head_sha"}:
                 raise InputError("independent_acceptance keys must be status, verifier, head_sha")
             status = review["status"]
             verifier = review["verifier"]
