@@ -174,9 +174,11 @@ def _decode_b64(token):
 def _expanded(token):
     """Visible forms of one argv element. Decoded text is not executed."""
     found = []
+    seen = set()
 
     def add(text):
-        if isinstance(text, str) and text and text not in found:
+        if isinstance(text, str) and text and text not in seen:
+            seen.add(text)
             found.append(text)
 
     def expand(text):
@@ -232,16 +234,68 @@ def _scan_text(text, add):
     return sources(words)
 
 
+def _source_option(token):
+    """Return (flag, attached value) when token names a source option.
+
+    The value is None when the next argv element is the source. `--index-url=URL`
+    and `-iURL` keep the flag and the value in one element.
+    """
+    if token in SOURCE_FLAGS:
+        return token, None
+    name, sep, value = token.partition("=")
+    if sep and name in SOURCE_FLAGS:
+        return name, value or None
+    if token.startswith("-i") and not token.startswith("--") and len(token) > 2:
+        rest = token[2:]
+        if rest.startswith("="):
+            rest = rest[1:]
+        if rest:
+            return "-i", rest
+    return None
+
+
+def _recordable_source(token):
+    """A source spelling that is already visible. An encoded spelling is left for expansion."""
+    if "://" in token:
+        return listed_source(token)
+    if token.startswith("-"):
+        return None
+    decoded = normalize(html.unescape(urllib.parse.unquote(token)))
+    if decoded != token:
+        return None
+    return listed_source(token)
+
+
 def sources(argv):
     found = []
-    previous = None
+    expect_value = False
     for token in argv:
-        if previous in SOURCE_FLAGS and not token.startswith("-"):
+        option = _source_option(token)
+        if option is not None:
+            _flag, attached = option
+            if attached:
+                recorded = _recordable_source(attached)
+                if recorded is not None:
+                    found.append(recorded)
+                expect_value = False
+            else:
+                expect_value = True
+            continue
+        if expect_value and not token.startswith("-"):
+            recorded = _recordable_source(token)
+            if recorded is not None:
+                found.append(recorded)
+            expect_value = False
+            continue
+        expect_value = False
+        if "://" in token:
             found.append(listed_source(token))
-        elif "://" in token:
-            found.append(listed_source(token))
-        previous = token
     return found
+
+
+def _bare_source_flag(text):
+    words = text.split()
+    return len(words) == 1 and words[0] in SOURCE_FLAGS
 
 
 def assess_install_source(record_raw):
@@ -265,9 +319,23 @@ def assess_install_source(record_raw):
                 seen.add(item)
                 findings.append({"finding": finding, "detail": detail})
 
-        for token in argv:
-            for text in _expanded(token):
+        expanded = [_expanded(token) for token in argv]
+        for index, token in enumerate(argv):
+            for text in expanded[index]:
                 named.extend(_scan_text(text, add))
+            if index + 1 >= len(argv):
+                continue
+            if not any(_bare_source_flag(text) for text in ([token] + expanded[index])):
+                continue
+            following = argv[index + 1]
+            if following.startswith("-"):
+                continue
+            for text in [following, *expanded[index + 1]]:
+                if not text or " " in text or text.startswith("-"):
+                    continue
+                recorded = _recordable_source(text)
+                if recorded is not None:
+                    named.append(recorded)
         allow = set(FROZEN_SOURCES)
         named = list(dict.fromkeys(named))
         if not named:
