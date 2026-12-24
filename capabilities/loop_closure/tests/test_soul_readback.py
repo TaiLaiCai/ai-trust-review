@@ -273,6 +273,64 @@ class SoulReadbackTest(unittest.TestCase):
         self.assertIn({"finding": "readback_not_file", "detail": "readback.md"}, loaded["findings"])
         self.assertFalse(loaded["executed"])
 
+    def test_a_symlink_root_is_an_input_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            real = os.path.join(directory, "real")
+            os.mkdir(real)
+            source = write(Path(real), "source.md", TEXT)
+            readback = write(Path(real), "readback.md", TEXT)
+            link = os.path.join(directory, "link")
+            os.symlink(real, link)
+            code, loaded = parsed(source, readback, real)
+            self.assertEqual(code, 0)
+            self.assertEqual(loaded["s1_02"], "NOT_TESTED")
+            code, loaded = parsed(source, readback, real + "/")
+            self.assertEqual(code, 0)
+            code, loaded = parsed(source, readback, real + "/.")
+            self.assertEqual(code, 0)
+            record = os.path.join(directory, "record.json")
+            with open(record, "w", encoding="utf-8") as handle:
+                json.dump({
+                    "schema_version": "soul-readback/v1",
+                    "source": source,
+                    "readback": readback,
+                }, handle)
+            for value, expected in ((real + "/", 0), (link + "/", 5), (link + "/.", 5)):
+                cli = subprocess.run(
+                    [sys.executable, str(SCRIPT), "--record", record, "--root", value],
+                    capture_output=True, timeout=20)
+                self.assertEqual(cli.returncode, expected, value)
+                report = json.loads(cli.stdout)
+                self.assertEqual(report["s1_02"], "NOT_TESTED")
+                if expected == 5:
+                    self.assertEqual(report["reason"], "soul root is not a directory")
+            for value in (link, link + "/", link + "/.", link + "/./"):
+                code, loaded = parsed(source, readback, value)
+                self.assertEqual(code, 5, value)
+                self.assertEqual(loaded["result"], "INPUT_ERROR")
+                self.assertEqual(loaded["reason"], "soul root is not a directory")
+                self.assertEqual(loaded["s1_02"], "NOT_TESTED")
+            parent = os.path.join(directory, "b")
+            os.mkdir(parent)
+            child = os.path.join(parent, "child")
+            os.mkdir(child)
+            lexical = os.path.join(directory, "a")
+            os.mkdir(lexical)
+            alias = os.path.join(lexical, "link")
+            os.symlink(child, alias)
+            other = "团队：另一组\n角色：执行\n主技能：pack@1\n版本：1\n阶段：未生效\n"
+            parent_source = write(Path(parent), "source.md", TEXT)
+            parent_readback = write(Path(parent), "readback.md", TEXT)
+            write(Path(lexical), "source.md", other)
+            write(Path(lexical), "readback.md", other)
+            code, loaded = parsed(parent_source, parent_readback, alias + "/..")
+            self.assertEqual(code, 0)
+            self.assertEqual(loaded["findings"], [])
+            self.assertEqual(loaded["s1_02"], "NOT_TESTED")
+            code, loaded = parsed(parent_source, parent_readback, lexical)
+            self.assertEqual(code, 1)
+            self.assertIn({"finding": "source_sha_mismatch", "detail": "source.md"}, loaded["findings"])
+
     def test_a_constant_return_stub_is_not_a_readback(self):
         cases = {
             "js": "/*\n" + TEXT + "*/\nfunction probe() { return 1; }\n",
