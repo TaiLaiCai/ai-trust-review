@@ -35,6 +35,17 @@
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/message_identity/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
+      "id": "ambiguous-sender",
+      "command": "python3 -m unittest discover -s capabilities/message_identity/tests -v",
+      "expected": "a message sent on behalf of a user, or carrying both an agent id and a user id, has no single sender: exit 3 REJECTED_UNAUTHENTICATED with sender null, and attest prints nothing on stdout",
+      "tests": [
+        "AmbiguousSender.test_message_sent_on_behalf_of_a_user_is_refused",
+        "AmbiguousSender.test_message_with_two_sender_ids_is_refused",
+        "AmbiguousSender.test_ambiguous_sender_attests_nothing"
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/message_identity/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
+    },
+    {
       "id": "body-author-role",
       "command": "python3 -m unittest discover -s capabilities/message_identity/tests -v",
       "expected": "body author_role (plain, quoted, aliased, nested, invisible- or full-width keyed) never becomes the sender: exit 3 REJECTED_UNAUTHENTICATED",
