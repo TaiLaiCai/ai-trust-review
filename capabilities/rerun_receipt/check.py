@@ -45,10 +45,50 @@ def unique_object(pairs):
     return result
 
 
-def load_json(path, max_bytes, what):
-    raw = path.read_bytes()
+def read_regular_bytes(path, max_bytes, what):
+    """Read a regular file. Refuse a symlink last component.
+
+    lstat does not follow the final component. Parent directories stay
+    operator-selected. Missing paths keep the previous FileNotFoundError.
+    """
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        raise
+    except OSError as error:
+        raise InvalidContract("cannot inspect %s path: %s" % (what, path)) from error
+    if stat.S_ISLNK(mode):
+        raise InvalidContract("refusing symlink %s path: %s" % (what, path))
+    if not stat.S_ISREG(mode):
+        raise InvalidContract("%s must be a regular file" % what)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(str(path), flags)
+    except OSError as error:
+        raise InvalidContract("cannot read regular %s: %s" % (what, path)) from error
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise InvalidContract("%s must be a regular file" % what)
+        chunks = []
+        total = 0
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+            if total > max_bytes:
+                break
+        raw = b"".join(chunks)
+    finally:
+        os.close(fd)
     if len(raw) > max_bytes:
         raise InvalidContract(f"{what} exceeds size limit")
+    return raw
+
+
+def load_json(path, max_bytes, what):
+    raw = read_regular_bytes(path, max_bytes, what)
     try:
         return json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
     except UnicodeDecodeError as error:
