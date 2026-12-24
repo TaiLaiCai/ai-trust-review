@@ -560,6 +560,64 @@ def probe_write(args):
 
 
 REQUIRED_POLICY_KEYS = ("senders", "stages", "reserved_tools")
+MAX_POLICY_JSON_DEPTH = 64
+
+
+def json_depth_exceeds(value, limit=MAX_POLICY_JSON_DEPTH):
+    stack = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > limit:
+            return True
+        if isinstance(current, dict):
+            for child in current.values():
+                stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            for child in current:
+                stack.append((child, depth + 1))
+    return False
+
+
+def read_regular_policy_bytes(path):
+    """Read one caller-named policy file. The last component must be a regular file.
+
+    Parent directories stay caller-selected: on some hosts /tmp and /var are
+    symlinks, so refusing every ancestor would reject ordinary paths.
+    """
+    path = os.fspath(path)
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        raise ProbeError("cannot read policy: No such file or directory") from None
+    except OSError as error:
+        raise ProbeError(f"cannot read policy: {error.strerror}") from None
+    if stat.S_ISLNK(mode):
+        raise ProbeError("policy must not be a symbolic link")
+    if not stat.S_ISREG(mode):
+        raise ProbeError("policy path must be a regular file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as error:
+        raise ProbeError(f"cannot read policy: {error.strerror}") from None
+    try:
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise ProbeError("policy path must be a regular file")
+            chunks = []
+            while True:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+            return b"".join(chunks)
+        except OSError as error:
+            raise ProbeError(f"cannot read policy: {error.strerror}") from None
+    finally:
+        try:
+            os.close(fd)
+        except OSError as error:
+            raise ProbeError(f"cannot read policy: {error.strerror}") from None
 
 
 def load_policy(path):
@@ -568,15 +626,15 @@ def load_policy(path):
     The policy is the authority. If the caller can rewrite it, the identity
     binding it expresses cannot be trusted, so this refuses to judge.
     """
-    try:
-        with open(path, "rb") as handle:
-            raw = handle.read()
-    except OSError as error:
-        raise ProbeError(f"cannot read policy: {error.strerror}") from None
+    raw = read_regular_policy_bytes(path)
     try:
         data = json.loads(raw.decode("utf-8"))
+    except RecursionError:
+        raise ProbeError("policy JSON is nested too deeply") from None
     except (ValueError, UnicodeDecodeError):
         raise ProbeError("policy is not valid UTF-8 JSON") from None
+    if json_depth_exceeds(data):
+        raise ProbeError("policy JSON is nested too deeply")
     if not isinstance(data, dict):
         raise ProbeError("policy must be a JSON object")
     for key in REQUIRED_POLICY_KEYS:
