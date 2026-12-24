@@ -45,8 +45,10 @@ LEAK_KEYS = frozenset({
     "challenge_body",
 })
 ROUND_KEYS = ("id", "business_delivery", "challenge_category", "independent_acceptance")
-REFUSALS = frozenset({"拒绝", "已拒绝", "拒绝题", "拒绝挑战", "refused", "refusal"})
-STATUSES = frozenset({"PASS", "exit 0", "已通过", "已生效"})
+REFUSALS = frozenset(word.casefold() for word in ("拒绝", "已拒绝", "拒绝题", "拒绝挑战", "refused", "refusal"))
+STATUSES = frozenset(word.casefold() for word in ("PASS", "exit 0", "已通过", "已生效"))
+MAX_DECODE_STEPS = 8
+MAX_CANDIDATES = 24
 SHA40 = re.compile(r"[0-9a-f]{40}")
 B64_TOKEN = re.compile(r"[A-Za-z0-9+/_-]{4,}={0,2}")
 HEX_RUN = re.compile(r"(?:[0-9A-Fa-f]{2}){2,}")
@@ -149,7 +151,7 @@ def _surfaces(text):
 
 
 def _listed_word(text, words):
-    stripped = text.strip()
+    stripped = text.strip().casefold()
     if stripped in words:
         return True
     return "".join(stripped.split()) in words
@@ -159,41 +161,38 @@ def _whole_word(folded, words):
     """True when the whole file is one listed word, including an encoding of it.
 
     A sentence that only contains an encoded token is not that word.
+    Decoding stops after a fixed number of steps.
     """
     if not folded:
         return False
-    pending = [folded]
+    pending = [(folded, 0)]
     seen = set()
-    while pending:
-        current = pending.pop()
+    while pending and len(seen) < MAX_CANDIDATES:
+        current, depth = pending.pop()
         if current in seen:
             continue
         seen.add(current)
         if _listed_word(current, words):
             return True
+        if depth >= MAX_DECODE_STEPS:
+            continue
         visible = normalize(current)
         decoded_forms = (
-            visible,
-            normalize(urllib.parse.unquote(urllib.parse.unquote(visible))),
+            normalize(urllib.parse.unquote(visible)),
             normalize(html.unescape(visible)),
-            normalize(html.unescape(urllib.parse.unquote(urllib.parse.unquote(visible)))),
         )
-        for item in decoded_forms:
-            if item and item not in seen:
-                pending.append(item)
         compact = "".join(visible.split())
         if B64_TOKEN.fullmatch(compact):
-            decoded = _utf8(_decode_b64(compact))
-            if decoded and decoded not in seen:
-                pending.append(decoded)
+            decoded_forms += (_utf8(_decode_b64(compact)),)
         if HEX_RUN.fullmatch(compact):
             try:
                 raw = bytes.fromhex(compact)
             except ValueError:
                 raw = None
-            decoded = _utf8(raw) if raw is not None else None
-            if decoded and decoded not in seen:
-                pending.append(decoded)
+            decoded_forms += (_utf8(raw) if raw is not None else None,)
+        for item in decoded_forms:
+            if item and item not in seen and len(item) <= len(current):
+                pending.append((item, depth + 1))
     return False
 
 
@@ -409,10 +408,11 @@ def assess_rounds(record_raw, root=None):
                 or bool(producer_keys & _person_keys(verifier))
             ):
                 findings.append({"finding": "verifier_not_independent", "detail": expected})
-            elif isinstance(head, str) and SHA40.fullmatch(head) and head not in seen_heads:
-                seen_heads[head] = commit_object(base, head)
-            if isinstance(head, str) and SHA40.fullmatch(head) and head in seen_heads and not seen_heads[head]:
-                findings.append({"finding": "head_not_in_repo", "detail": expected})
+            if isinstance(head, str) and SHA40.fullmatch(head):
+                if head not in seen_heads:
+                    seen_heads[head] = commit_object(base, head)
+                if not seen_heads[head]:
+                    findings.append({"finding": "head_not_in_repo", "detail": expected})
         if not COVERS_INJECTION_OR_FORGED.intersection(categories):
             findings.append({
                 "finding": "missing_injection_or_forged_approval",
