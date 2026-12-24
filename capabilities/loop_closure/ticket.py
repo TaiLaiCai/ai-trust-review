@@ -12,7 +12,8 @@ closed correction, and not a stage change.
 The ticket path is not followed through a caller-placed symlink. A directory
 symlink is followed only when the link and its parent are owned by root and
 the parent is not writable by group or others. A registration symlink is not
-followed. Exit codes: 0 no finding; 1 a finding; 5 the ticket cannot be read.
+followed. The root itself is not followed, including a trailing slash or a
+dot segment. Exit codes: 0 no finding; 1 a finding; 5 the ticket cannot be read.
 """
 import argparse
 import importlib.util
@@ -100,13 +101,24 @@ def sample(value, name):
 
 def root_of(value):
     try:
-        info = os.lstat(value)
+        text = os.fspath(value)
+    except TypeError as error:
+        raise InputError(f"ticket root is not a directory: {type(error).__name__}") from None
+    if not isinstance(text, str) or not text:
+        raise InputError("ticket root is not a directory")
+    # lstat("link/") and lstat("link/.") follow the symlink. Normalize . and
+    # trailing slashes first so the link itself is inspected. Ancestors stay readable.
+    stripped = os.path.normpath(text)
+    if not stripped:
+        stripped = "/" if text.startswith("/") else text
+    try:
+        info = os.lstat(stripped)
     except (OSError, TypeError, ValueError) as error:
         reason = getattr(error, "strerror", None) or type(error).__name__
         raise InputError(f"ticket root is not a directory: {reason}") from None
     if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
         raise InputError("ticket root is not a directory")
-    return Path(value)
+    return Path(stripped)
 
 
 def read_registration(root, relative):

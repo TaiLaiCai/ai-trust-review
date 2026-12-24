@@ -210,6 +210,24 @@ class CorrectionTicketTest(unittest.TestCase):
             "detail": "check.py::test_open_ticket_is_not_a_stage_change",
         }, loaded["findings"])
 
+    def test_a_symlink_root_is_an_input_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            real = os.path.join(directory, "real")
+            os.mkdir(real)
+            link = os.path.join(directory, "link")
+            os.symlink(real, link)
+            code, loaded = parsed(run(open_body(), root=real))
+            self.assertEqual(code, 0)
+            self.assertEqual(loaded["executed_red_green"], "NOT_TESTED")
+            code, loaded = parsed(run(open_body(), root=real + "/."))
+            self.assertEqual(code, 0)
+            for value in (link, link + "/", link + "/.", link + "/./"):
+                code, loaded = parsed(run(open_body(), root=value))
+                self.assertEqual(code, 5, value)
+                self.assertEqual(loaded["result"], "INPUT_ERROR")
+                self.assertEqual(loaded["reason"], "ticket root is not a directory")
+                self.assertEqual(loaded["executed_red_green"], "NOT_TESTED")
+
     def test_a_registration_symlink_is_not_followed(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
