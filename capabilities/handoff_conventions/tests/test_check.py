@@ -130,6 +130,37 @@ class Contract(unittest.TestCase):
         out = self.assert_verdict(recursive, 3, "NEEDS_CLARIFICATION")
         self.assertIn("老规矩", out["undefined"])
 
+    def test_symlink_handoff_or_terms_are_input_errors(self):
+        defined = (ROOT / "fixtures/defined.txt").read_bytes()
+        undefined = ROOT / "fixtures/undefined.txt"
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            outside = base / "outside-defined.txt"
+            outside.write_bytes(defined)
+            handoff_link = base / "handoff-link.txt"
+            handoff_link.symlink_to(outside)
+            p = self.run_check(None, str(handoff_link))
+            self.assertEqual(p.returncode, 5, p.stderr)
+            out = json.loads(p.stdout)
+            self.assertEqual(out["verdict"], "INPUT_ERROR")
+            self.assertIn("symlink", out["reason"])
+            self.assertEqual(outside.read_bytes(), defined)
+            other_terms = base / "other-terms.json"
+            other_terms.write_text('["照旧"]\n', encoding="utf-8")
+            terms_link = base / "terms-link.json"
+            terms_link.symlink_to(other_terms)
+            p = self.run_check(None, "--terms", str(terms_link), str(undefined))
+            self.assertEqual(p.returncode, 5, p.stderr)
+            out = json.loads(p.stdout)
+            self.assertEqual(out["verdict"], "INPUT_ERROR")
+            self.assertIn("symlink", out["reason"])
+            self.assertEqual(other_terms.read_text(encoding="utf-8"), '["照旧"]\n')
+            p = self.run_check(None, str(ROOT / "fixtures/defined.txt"))
+            self.assertEqual(p.returncode, 0)
+            self.assertEqual(json.loads(p.stdout)["verdict"], "LEXICAL_CLEAR")
+            p = self.run_check(None, str(undefined))
+            self.assertEqual(p.returncode, 3)
+
     def test_shell_content_is_never_executed(self):
         with tempfile.TemporaryDirectory() as d:
             marker = Path(d) / "marker"
