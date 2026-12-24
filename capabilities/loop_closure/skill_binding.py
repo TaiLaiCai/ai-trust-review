@@ -114,8 +114,9 @@ def _open_directory(path):
         return fd
     except InputError:
         raise
-    except OSError as error:
-        raise InputError(f"root is not a directory: {error.strerror}") from None
+    except (OSError, ValueError) as error:
+        reason = error.strerror if isinstance(error, OSError) else "embedded null character"
+        raise InputError(f"root is not a directory: {reason}") from None
     finally:
         if opened >= 0:
             os.close(opened)
@@ -126,7 +127,13 @@ def observe_file(root, relative):
 
     The path must be relative. Symlinks are not followed. The file is not executed.
     """
-    if not isinstance(relative, str) or not relative or relative.startswith(("/", "\\")) or "\\" in relative:
+    if (
+        not isinstance(relative, str)
+        or not relative
+        or "\x00" in relative
+        or relative.startswith(("/", "\\"))
+        or "\\" in relative
+    ):
         raise InputError("skill_path must be a relative path")
     parts = relative.split("/")
     if any(part in ("", ".", "..") for part in parts):
@@ -171,6 +178,10 @@ def observe_file(root, relative):
                 return "not_regular", None
             digest.update(chunk)
         return "file", digest.hexdigest()
+    except InputError:
+        raise
+    except ValueError:
+        raise InputError("skill_path must be a relative path") from None
     finally:
         if fd >= 0:
             os.close(fd)
@@ -270,8 +281,9 @@ def read_record(path):
             raw = stream.read(MAX_FILE + 1)
     except InputError:
         raise
-    except OSError as error:
-        raise InputError(f"unreadable record: {error.strerror}") from None
+    except (OSError, ValueError) as error:
+        reason = error.strerror if isinstance(error, OSError) else "embedded null character"
+        raise InputError(f"unreadable record: {reason}") from None
     finally:
         if fd >= 0:
             os.close(fd)
