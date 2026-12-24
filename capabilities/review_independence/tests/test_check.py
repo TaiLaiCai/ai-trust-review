@@ -205,6 +205,15 @@ class Gate(unittest.TestCase):
             self.assertIn("REVIEW_INDEPENDENCE_VIOLATION", p.stdout)
             self.assertIn("insufficient, not PASS", p.stdout)
             self.assertNotIn("Traceback", p.stderr)
+            moderate = Path(tmp) / "moderate-reviews.json"
+            moderate.write_text("[" * 65 + "]" * 65)
+            p = run("reviews", "--pr-author", AUTHOR, "--pr-head-sha", HEAD,
+                    "--reviews-file", str(moderate))
+            self.assertEqual(p.returncode, 1)
+            self.assertIn("REVIEW_INDEPENDENCE_VIOLATION", p.stdout)
+            self.assertIn("insufficient, not PASS", p.stdout)
+            self.assertIn("nested too deeply", p.stdout)
+            self.assertNotIn("Traceback", p.stderr)
 
     def test_symlink_reviews_file_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:

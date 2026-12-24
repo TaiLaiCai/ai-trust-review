@@ -22,6 +22,21 @@ import sys
 
 SCHEMA = "rerun-receipt/v1"
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+MAX_JSON_DEPTH = 64
+
+
+def reject_deep_json(value):
+    stack = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > MAX_JSON_DEPTH:
+            raise ValueError("JSON nested too deeply")
+        if isinstance(current, dict):
+            for child in current.values():
+                stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            for child in current:
+                stack.append((child, depth + 1))
 
 
 def _no_duplicate_keys(pairs):
@@ -64,7 +79,12 @@ def read_regular_bytes(path):
 
 
 def load_receipt(path):
-    return json.loads(read_regular_bytes(path).decode("utf-8"), object_pairs_hook=_no_duplicate_keys)
+    try:
+        data = json.loads(read_regular_bytes(path).decode("utf-8"), object_pairs_hook=_no_duplicate_keys)
+    except RecursionError as error:
+        raise ValueError("JSON nested too deeply") from error
+    reject_deep_json(data)
+    return data
 
 
 def check(pr_author, pr_head_sha, producers, receipts):
@@ -124,6 +144,7 @@ def check_reviews(pr_author, pr_head_sha, producers, path):
         return 2, "USAGE", usage
     try:
         payload = json.loads(read_regular_bytes(path).decode("utf-8"))
+        reject_deep_json(payload)
     except (OSError, ValueError, json.JSONDecodeError, RecursionError) as exc:
         return 1, "REVIEW_INDEPENDENCE_VIOLATION", [
             "%s: reviews payload unreadable or invalid JSON (%s) (insufficient, not PASS)"
