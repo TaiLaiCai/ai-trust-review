@@ -152,6 +152,25 @@
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest capabilities.loop_closure.tests.test_ticket_tree -q; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
+      "id": "skill-binding",
+      "command": "python3 -m unittest capabilities.loop_closure.tests.test_skill_binding -q",
+      "expected": "a global install or a file on disk is not this profile; a matching skill hash still exits 1 with session_not_observed; a reused profile id exits 1; a non-string discovery, a symlink, or an unreadable record exits 5; skill_view stays NOT_TESTED",
+      "tests": [
+        "test_global_install_is_not_this_profile",
+        "test_file_exists_is_not_this_profile",
+        "test_reset_cannot_reuse_the_same_profile_id",
+        "test_a_v1_record_is_not_accepted",
+        "test_profile_session_record_does_not_prove_a_load",
+        "test_a_matching_file_is_not_a_session",
+        "test_a_different_file_is_a_mismatch",
+        "test_a_shell_fragment_in_the_path_is_not_executed",
+        "test_a_symlink_is_not_followed",
+        "test_a_non_string_discovery_is_an_input_error",
+        "test_cli_exit_codes_match_the_finding"
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest capabilities.loop_closure.tests.test_skill_binding -q; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
+    },
+    {
       "id": "fingerprint",
       "command": "python3 capabilities/loop_closure/detect.py --version",
       "expected": "exit 0 printing v1 plus full sha256 of detect.py, locked by test",
