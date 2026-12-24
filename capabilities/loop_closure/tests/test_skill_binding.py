@@ -67,6 +67,24 @@ class SkillBindingTest(unittest.TestCase):
         self.assertEqual(loaded["skill_view"], "NOT_TESTED")
         self.assertNotIn("evidence_stage", loaded)
 
+    def test_reset_compares_normalized_profile_ids(self):
+        variants = (
+            "profile-old ",
+            " profile-old",
+            "Profile-old",
+            "profile-old\u200b",
+            "ｐｒｏｆｉｌｅ－ｏｌｄ",
+        )
+        for profile_id in variants:
+            code, loaded = parsed(record(profile_id=profile_id, previous_profile_id="profile-old"))
+            self.assertEqual(code, 1, profile_id)
+            self.assertIn(
+                {"finding": "reused_profile", "detail": profile_id},
+                loaded["findings"],
+                profile_id,
+            )
+            self.assertEqual(loaded["skill_view"], "NOT_TESTED")
+
     def test_a_v1_record_is_not_accepted(self):
         raw = record()
         document = json.loads(raw)
@@ -152,6 +170,22 @@ class SkillBindingTest(unittest.TestCase):
             self.assertIsNone(loaded["observed_file_sha256"])
             self.assertEqual(loaded["skill_view"], "NOT_TESTED")
 
+    def test_an_oversize_skill_file_is_not_regular(self):
+        payload = b"x" * (1024 * 1024 + 1)
+        digest = hashlib.sha256(payload).hexdigest()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "skills" / "big"
+            path.parent.mkdir()
+            path.write_bytes(payload)
+            code, loaded = parsed(record(
+                skill_path="skills/big",
+                skill_file_sha256=digest,
+            ), root=directory)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "skill_file_not_regular", "detail": "skill_path"}, loaded["findings"])
+        self.assertIsNone(loaded["observed_file_sha256"])
+        self.assertEqual(loaded["skill_view"], "NOT_TESTED")
+
     def test_a_nul_in_the_skill_path_is_an_input_error(self):
         code, loaded = parsed(record(skill_path="\u0000bad"))
         self.assertEqual(code, 5)
@@ -198,6 +232,41 @@ class SkillBindingTest(unittest.TestCase):
             capture_output=True, timeout=20)
         self.assertEqual(missing.returncode, 5)
         self.assertEqual(json.loads(missing.stdout)["result"], "INPUT_ERROR")
+        payload = b"skill bytes\n"
+        skill = root / "skills" / "apo-trust-curve"
+        skill.parent.mkdir()
+        skill.write_bytes(payload)
+        matched = root / "matched.json"
+        matched.write_bytes(record(
+            skill_path="skills/apo-trust-curve",
+            skill_file_sha256=hashlib.sha256(payload).hexdigest(),
+        ))
+        hit = subprocess.run(
+            [sys.executable, str(SCRIPT), "--record", str(matched), "--root", str(root)],
+            capture_output=True, timeout=20)
+        self.assertEqual(hit.returncode, 1)
+        self.assertIn(
+            {"finding": "session_not_observed", "detail": "file hash matches; skill_view was not read"},
+            json.loads(hit.stdout)["findings"],
+        )
+        real_root = root / "real-root"
+        real_root.mkdir()
+        linked_root = root / "linked-root"
+        os.symlink(real_root, linked_root)
+        rooted = subprocess.run(
+            [sys.executable, str(SCRIPT), "--record", str(matched), "--root", str(linked_root)],
+            capture_output=True, timeout=20)
+        self.assertEqual(rooted.returncode, 5)
+        self.assertEqual(json.loads(rooted.stdout)["result"], "INPUT_ERROR")
+        self.assertEqual(rooted.stderr, b"")
+        nested = root / "deep.json"
+        nested.write_bytes(b"[" * 100000 + b"]" * 100000)
+        deep = subprocess.run(
+            [sys.executable, str(SCRIPT), "--record", str(nested), "--root", str(root)],
+            capture_output=True, timeout=20)
+        self.assertEqual(deep.returncode, 5)
+        self.assertEqual(json.loads(deep.stdout)["result"], "INPUT_ERROR")
+        self.assertEqual(deep.stderr, b"")
 
 
 if __name__ == "__main__":
