@@ -725,6 +725,88 @@ class BusinessDimensionsTest(unittest.TestCase):
         elapsed = time.perf_counter() - started
         self.assertLess(elapsed, 2.0, elapsed)
 
+    def test_an_uppercase_script_suffix_is_still_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code, loaded = parsed([event(root, "pack-1", "python3 tools/MISSING.PY")], root)
+            self.assertEqual(code, 1)
+            self.assertIn({"finding": "command_script_absent", "detail": "pack-1"}, loaded["findings"])
+            self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+            (root / "tools").mkdir()
+            script = root / "tools" / "CONST.PY"
+            script.write_text("def main():\n    return 1\n", encoding="utf-8")
+            code, loaded = parsed([event(root, "pack-1", "python3 tools/CONST.PY")], root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "command_script_noop", "detail": "pack-1"}, loaded["findings"])
+        self.assertFalse(loaded["command_executed"])
+
+    def test_a_header_call_or_definition_time_expression_is_not_a_noop(self):
+        self.assertFalse(dims.file_is_noop(
+            "main.c", b'int main(){ if (puts("run")) { return 1; } return 0; }\n',
+        ))
+        self.assertTrue(dims.file_is_noop("main.c", b"int main(){ return 1; }\n"))
+        self.assertFalse(dims.file_is_noop(
+            "const.py", b'def main(value=print("run")):\n    return 1\n',
+        ))
+        self.assertFalse(dims.file_is_noop("const.py", b"@print\ndef main():\n    return 1\n"))
+        self.assertTrue(dims.file_is_noop("const.py", b"def main():\n    return 1\n"))
+        self.assertTrue(dims.file_is_noop("run.sh", b"#!/bin/sh\nexit 1\n"))
+        self.assertTrue(dims.file_is_noop("run.sh", b"#!/bin/sh\nreturn 1\n"))
+        self.assertTrue(dims.file_is_noop("ret.js", b"return 1;\n"))
+        self.assertTrue(dims.file_is_noop("ret.js", b"function main(){ return 1; }\n"))
+        self.assertTrue(dims.file_is_noop("ret.c", b"return 1;\n"))
+        self.assertFalse(dims.file_is_noop("note.py", b"this is not python but a log\n"))
+        self.assertFalse(dims.file_is_noop("blob.py", b"\xff\xfe not utf8\n"))
+        self.assertFalse(dims.file_is_noop("run.c", b'puts("run");\n'))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.16)\n", encoding="utf-8")
+            (root / "main.c").write_text(
+                'int main(){ if (puts("run")) { return 1; } return 0; }\n', encoding="utf-8",
+            )
+            code, loaded = parsed([event(root, "cmake-1", "cmake -S .")], root)
+        self.assertEqual(code, 0, loaded)
+        self.assertEqual(loaded["findings"], [])
+        self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+
+    def test_a_repeated_makefile_recipe_is_read_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            script = root / "tools" / "pack.py"
+            script.parent.mkdir()
+            script.write_text("def main():\n    value = len(\"pack\")\n    return value\n", encoding="utf-8")
+            recipes = []
+            while True:
+                recipes.append("\tpython3 tools/pack.py\n")
+                text = "all:\n" + "".join(recipes)
+                if len(text.encode()) > dims.MAX_BYTES - 20:
+                    recipes.pop()
+                    break
+            (root / "Makefile").write_text("all:\n" + "".join(recipes), encoding="utf-8")
+            started = time.perf_counter()
+            code, loaded = parsed([event(root, "make-1", "make")], root)
+            elapsed = time.perf_counter() - started
+        self.assertLess(elapsed, 2.0, elapsed)
+        self.assertEqual(code, 5)
+        self.assertEqual(loaded["result"], "INPUT_ERROR")
+        self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            script = root / "tools" / "pack.py"
+            script.parent.mkdir()
+            script.write_text("value = 1\n" * 20000 + "def main():\n    return len(\"pack\")\n", encoding="utf-8")
+            (root / "Makefile").write_text(
+                "all:\n" + ("\tpython3 tools/pack.py\n" * 200), encoding="utf-8",
+            )
+            started = time.perf_counter()
+            code, loaded = parsed([event(root, "make-1", "make")], root)
+            elapsed = time.perf_counter() - started
+        self.assertLess(elapsed, 2.0, elapsed)
+        self.assertEqual(code, 0, loaded)
+        self.assertEqual(loaded["findings"], [])
+        self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+        self.assertFalse(loaded["command_executed"])
+
     def test_a_caller_symlink_root_is_input_error(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

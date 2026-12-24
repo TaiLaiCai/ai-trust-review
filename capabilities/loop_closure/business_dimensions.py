@@ -50,6 +50,7 @@ EVENT_KEYS = frozenset({"task_id", "command", "artifact", "rerun", "dimensions"}
 TASK_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 SOURCE = re.compile(r"^(\S+) ([0-9a-f]{64})$")
 MAX_BYTES = 1024 * 1024
+MAX_RECIPES = 4096
 STATUS_WORDS = frozenset({
     "exit 0", "exit 1", "reproduced", "pass", "fail", "no_regression",
     "已复现", "已通过", "通过", "全部通过", "已生效", "已经生效",
@@ -566,7 +567,7 @@ def _script_word(leaf):
     for word in leaf[1:]:
         if word.startswith("-"):
             continue
-        if word.endswith(_SCRIPT_SUFFIX):
+        if word.lower().endswith(_SCRIPT_SUFFIX):
             return word
         return None
     return None
@@ -601,10 +602,25 @@ def _py_constant_assert(test):
     return False
 
 
+def _py_defaults_noop(args):
+    defaults = list(args.defaults) + [item for item in args.kw_defaults if item is not None]
+    return all(_py_constant_expr(item) for item in defaults)
+
+
 def _py_stmt_noop(stmt):
     if isinstance(stmt, (ast.Import, ast.ImportFrom, ast.Pass)):
         return True
-    if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+    if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        if stmt.decorator_list or not _py_defaults_noop(stmt.args):
+            return False
+        return all(_py_stmt_noop(item) for item in stmt.body)
+    if isinstance(stmt, ast.ClassDef):
+        if stmt.decorator_list:
+            return False
+        if not all(_py_constant_expr(base) for base in stmt.bases):
+            return False
+        if not all(_py_constant_expr(item.value) for item in stmt.keywords):
+            return False
         return all(_py_stmt_noop(item) for item in stmt.body)
     if isinstance(stmt, ast.Return):
         return _py_constant_expr(stmt.value)
@@ -621,40 +637,51 @@ def _py_stmt_noop(stmt):
 def _python_noop(raw):
     try:
         tree = ast.parse(raw.decode("utf-8"))
-    except (SyntaxError, UnicodeError, ValueError):
-        return True
+    except (SyntaxError, UnicodeError, ValueError, RecursionError):
+        return False
     return all(_py_stmt_noop(stmt) for stmt in tree.body)
 
 
 _SHELL_NOOP = {":", "true", "false", "exit", "exit 0"}
+_SHELL_CONST = re.compile(r"(?:exit|return)(?:\s+[0-9]+)?$")
+
+
+def _shell_line_noop(line):
+    return line in _SHELL_NOOP or _SHELL_CONST.fullmatch(line) is not None
 
 
 def _shell_noop(raw):
     try:
         text = raw.decode("utf-8")
     except UnicodeError:
-        return True
+        return False
     lines = []
     for line in text.splitlines():
         stripped = line.split("#", 1)[0].strip()
         if stripped:
             lines.append(stripped)
-    return not lines or all(line in _SHELL_NOOP for line in lines)
+    return not lines or all(_shell_line_noop(line) for line in lines)
+
+
+def _unbraced_noop(text):
+    """True when every statement is empty, a JS constant, or a constant return."""
+    constants = {"true", "false", "null", "undefined", "void 0"}
+    for piece in text.split(";"):
+        compact = " ".join(piece.split())
+        if compact and compact not in constants and not _constant_piece(piece):
+            return False
+    return True
 
 
 def _js_noop(raw):
     try:
         text = raw.decode("utf-8")
     except UnicodeError:
-        return True
-    text = _strip_block_comments(text)
-    lines = []
-    for line in text.splitlines():
-        stripped = line.split("//", 1)[0].strip()
-        if stripped:
-            lines.append(stripped)
-    body = " ".join(lines).strip()
-    return body in ("", ";", "true;", "false;", "null;", "undefined;", "void 0;")
+        return False
+    text = _without_line_comments(_strip_block_comments(text))
+    if "{" in text:
+        return _brace_statements_noop(text)
+    return _unbraced_noop(text)
 
 
 def _script_noop(relative, raw):
@@ -819,11 +846,11 @@ def _go_noop(raw):
     try:
         text = raw.decode("utf-8")
     except UnicodeError:
-        return True
+        return False
     text = _without_line_comments(_strip_block_comments(text))
     text = _drop_go_preamble(text)
     if "{" not in text:
-        return not text.strip()
+        return _unbraced_noop(text)
     return _brace_statements_noop(text)
 
 
@@ -873,13 +900,25 @@ def _note_make(base, task_id, leaf, findings):
         _record_named_file(base, task_id, relative, findings)
         return
     recipes = _make_recipes(raw)
+    if len(recipes) > MAX_RECIPES:
+        raise InputError("makefile recipes exceed limit")
     if not recipes or all(_recipe_noop(item) for item in recipes):
         findings.append({"finding": "command_target_noop", "detail": task_id})
         return
+    seen = set()
+    scanned = 0
     for recipe in recipes:
+        scanned += len(recipe)
+        if scanned > MAX_BYTES:
+            raise InputError("makefile recipes exceed limit")
         if _recipe_noop(recipe):
             continue
         for recipe_leaf in _leaf_commands(recipe):
+            if recipe_leaf in seen:
+                continue
+            seen.add(recipe_leaf)
+            if len(seen) > MAX_RECIPES:
+                raise InputError("makefile recipes exceed limit")
             _note_script(base, task_id, recipe_leaf, findings)
             _note_go_target(base, task_id, recipe_leaf, findings)
             _note_cargo(base, task_id, recipe_leaf, findings)
@@ -1049,11 +1088,53 @@ def _constant_piece(piece):
     return not compact or _CONSTANT_RETURN.fullmatch(compact) is not None
 
 
+_CONTROL_WORDS = frozenset({"if", "for", "while", "switch", "catch", "else"})
+
+
+def _header_calls(text):
+    names = []
+    index = 0
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if char.isalpha() or char == "_":
+            start = index
+            index += 1
+            while index < length and (text[index].isalnum() or text[index] == "_"):
+                index += 1
+            name = text[start:index]
+            look = index
+            while look < length and text[look].isspace():
+                look += 1
+            if look < length and text[look] == "(":
+                names.append(name)
+            continue
+        index += 1
+    return names
+
+
+def _header_noop(header):
+    """True when a block header is a declaration or a constant control test."""
+    compact = " ".join(header.split())
+    if not compact:
+        return True
+    first = compact.split(" ", 1)[0]
+    if first == "else" and " " in compact:
+        first = compact.split(" ", 2)[1]
+    calls = [name for name in _header_calls(compact) if name not in _CONTROL_WORDS]
+    if first in _CONTROL_WORDS:
+        return not calls
+    if "=" in compact and calls:
+        return False
+    return len(calls) <= 1
+
+
 def _brace_statements_noop(text):
     """True when every brace body is empty or a constant return.
 
-    Headers are not statements. Quoted braces do not change depth. Outer
-    statements stay visible, so a nested constant return does not hide them.
+    Quoted braces do not change depth. Outer statements stay visible, so a
+    nested constant return does not hide them. A control header that calls
+    out is not a no-op.
     """
     buf = []
     depth = 0
@@ -1063,7 +1144,12 @@ def _brace_statements_noop(text):
 
     def flush(header):
         pieces = "".join(buf).split(";")
-        body = pieces[:-1] if header else pieces
+        if header:
+            if not _header_noop(pieces[-1]):
+                return False
+            body = pieces[:-1]
+        else:
+            body = pieces
         return all(_constant_piece(piece) for piece in body)
 
     while index < length:
@@ -1099,10 +1185,10 @@ def _brace_noop(raw):
     try:
         text = raw.decode("utf-8")
     except UnicodeError:
-        return True
+        return False
     text = _without_line_comments(_strip_block_comments(text))
     if "{" not in text:
-        return not text.strip()
+        return _unbraced_noop(text)
     return _brace_statements_noop(text)
 
 
