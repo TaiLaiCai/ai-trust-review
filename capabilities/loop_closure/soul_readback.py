@@ -142,6 +142,7 @@ def claims_applied(text):
 
 def field_present(text, label):
     """True when the label is a field, not a bare or negated substring."""
+    text = normalize(text)
     start = 0
     width = len(label)
     while True:
@@ -344,15 +345,16 @@ def file_is_noop(relative, raw):
     """True when a named source file has no statement. Other files are not judged."""
     if not isinstance(relative, str) or not isinstance(raw, (bytes, bytearray)):
         return False
-    if relative.endswith(".py"):
+    lowered = relative.lower()
+    if lowered.endswith(".py"):
         return _python_noop(raw)
-    if relative.endswith(".sh"):
+    if lowered.endswith(".sh"):
         return _shell_noop(raw)
-    if relative.endswith(".js"):
+    if lowered.endswith(".js"):
         return _js_noop(raw)
-    if relative.endswith(".go"):
+    if lowered.endswith(".go"):
         return _go_noop(raw)
-    if relative.endswith(BRACE_SUFFIX):
+    if lowered.endswith(BRACE_SUFFIX):
         return _brace_noop(raw)
     return False
 
