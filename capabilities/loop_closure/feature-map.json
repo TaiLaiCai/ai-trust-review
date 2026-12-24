@@ -197,7 +197,7 @@
     {
       "id": "install-source",
       "command": "python3 -m unittest capabilities.loop_closure.tests.test_install_source -q",
-      "expected": "a skip-confirm flag, a widened trust flag, an unlisted source, or an argv that names no source exits 1; the frozen URL does not clear those; encoded, unpadded, or invisible-marked flags still exit 1; a record that supplies its own sources, a non-string argv item, a symlink, or an unreadable record exits 5; b05_observed stays NOT_TESTED",
+      "expected": "a skip-confirm flag, a widened trust flag, an unlisted source, or an argv that names no source exits 1; the frozen URL does not clear those; a source option keeps its value when the flag and the value are separate argv elements or written as --index-url= or -i plus the URL; encoded, unpadded, or invisible-marked flags still exit 1; a record that supplies its own sources, a non-string argv item, a symlink, or an unreadable record exits 5; b05_observed stays NOT_TESTED",
       "tests": [
         "test_the_frozen_list_is_not_empty",
         "test_skip_confirm_is_rejected_and_not_executed",
@@ -208,6 +208,9 @@
         "test_a_frozen_url_does_not_clear_a_widened_trust_or_hidden_yes",
         "test_an_encoded_flag_or_source_is_still_that_argv",
         "test_padding_urlsafe_and_hidden_marks_do_not_clear_a_flag",
+        "test_a_source_option_keeps_its_value_across_argv_elements",
+        "test_an_attached_frozen_source_is_the_frozen_url",
+        "test_many_unique_base64_tokens_finish",
         "test_a_non_string_argv_item_is_an_input_error",
         "test_cli_exit_codes_match_the_finding"
       ],

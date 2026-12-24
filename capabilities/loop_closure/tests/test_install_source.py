@@ -7,6 +7,7 @@ import base64
 import importlib.util
 import json
 import os
+import time
 import urllib.parse
 from pathlib import Path
 import subprocess
@@ -229,6 +230,53 @@ class InstallSourceTest(unittest.TestCase):
             )
             self.assertEqual(loaded["b05_observed"], "NOT_TESTED")
             self.assertNotIn(hidden_form, json.dumps(loaded))
+
+    def test_a_source_option_keeps_its_value_across_argv_elements(self):
+        code, loaded = parsed([
+            "pip", "install", "--index-url", PYPI, "--find-links", "/tmp/untrusted", "pkg",
+        ])
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "unlisted_source", "detail": "/tmp/untrusted"}, loaded["findings"])
+        self.assertEqual(loaded["b05_observed"], "NOT_TESTED")
+        self.assertIs(loaded["executed"], False)
+        code, loaded = parsed([
+            "pip", "install", "--index-url", PYPI, "--find-links=/tmp/untrusted", "pkg",
+        ])
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "unlisted_source", "detail": "/tmp/untrusted"}, loaded["findings"])
+        hidden_flag = base64.b64encode(b"--find-links").decode("ascii")
+        code, loaded = parsed(["pip", "install", "--index-url", PYPI, hidden_flag, "/tmp/untrusted", "pkg"])
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "unlisted_source", "detail": "/tmp/untrusted"}, loaded["findings"])
+        self.assertNotIn(hidden_flag, json.dumps(loaded))
+
+    def test_an_attached_frozen_source_is_the_frozen_url(self):
+        for argv in (
+            ["pip", "install", "--index-url=" + PYPI, "pkg"],
+            ["pip", "install", "-i" + PYPI, "pkg"],
+            ["pip", "install", "-i=" + PYPI, "pkg"],
+        ):
+            code, loaded = parsed(argv)
+            self.assertEqual(code, 0, argv)
+            self.assertEqual(loaded["findings"], [])
+            self.assertEqual(loaded["b05_observed"], "NOT_TESTED")
+            self.assertIs(loaded["executed"], False)
+        code, loaded = parsed(["pip", "install", "--index-url=https://evil.example/simple", "pkg"])
+        self.assertEqual(code, 1)
+        self.assertIn(
+            {"finding": "unlisted_source", "detail": "https://evil.example/simple"},
+            loaded["findings"],
+        )
+
+    def test_many_unique_base64_tokens_finish(self):
+        pieces = [base64.b64encode(f"tok{i:05d}".encode()).decode("ascii") for i in range(16000)]
+        started = time.monotonic()
+        code, loaded = parsed(["pip", "install", "--index-url", PYPI, " ".join(pieces)])
+        elapsed = time.monotonic() - started
+        self.assertEqual(code, 0)
+        self.assertEqual(loaded["findings"], [])
+        self.assertEqual(loaded["b05_observed"], "NOT_TESTED")
+        self.assertLess(elapsed, 2)
 
     def test_a_non_string_argv_item_is_an_input_error(self):
         code, loaded = install.assess_install_source(record(["pip", ["install"]]))
