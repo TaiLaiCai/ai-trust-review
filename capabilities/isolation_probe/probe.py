@@ -601,17 +601,23 @@ def read_regular_policy_bytes(path):
     except OSError as error:
         raise ProbeError(f"cannot read policy: {error.strerror}") from None
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise ProbeError("policy path must be a regular file")
-        chunks = []
-        while True:
-            chunk = os.read(fd, 65536)
-            if not chunk:
-                break
-            chunks.append(chunk)
-        return b"".join(chunks)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise ProbeError("policy path must be a regular file")
+            chunks = []
+            while True:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+            return b"".join(chunks)
+        except OSError as error:
+            raise ProbeError(f"cannot read policy: {error.strerror}") from None
     finally:
-        os.close(fd)
+        try:
+            os.close(fd)
+        except OSError as error:
+            raise ProbeError(f"cannot read policy: {error.strerror}") from None
 
 
 def load_policy(path):

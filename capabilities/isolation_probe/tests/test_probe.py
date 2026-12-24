@@ -906,6 +906,39 @@ class ToolPermissionTest(unittest.TestCase):
         self.assertEqual(report["verdict"], "PROBE_ERROR")
         self.assertIn("nested too deeply", report["reason"])
         self.assertNotIn("Traceback", err)
+        deeper = os.path.join(self.policy_dir, "deeper.json")
+        Path(deeper).write_text("[" * 100000 + "]" * 100000)
+        rc, report, out, err = self.run_judged(
+            deeper, "--tool", "read_repo", "--stage", "1")
+        self.assertEqual(rc, 5, out + err)
+        self.assertEqual(report["verdict"], "PROBE_ERROR")
+        self.assertIn("nested too deeply", report["reason"])
+        self.assertNotIn("Traceback", err)
+
+    def test_policy_read_error_exits_five(self):
+        path = self.write_policy("ok.json", self.base_policy(), lock_dir=False)
+        injector = os.path.join(self.tmp, "inject_read_eio.py")
+        Path(injector).write_text(
+            "import errno, os, runpy, sys\n"
+            "def boom(fd, n):\n"
+            "    raise OSError(errno.EIO, 'Input/output error')\n"
+            "os.read = boom\n"
+            "probe = sys.argv[1]\n"
+            "sys.argv = [probe] + sys.argv[2:]\n"
+            "runpy.run_path(probe, run_name='__main__')\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, injector, str(PROBE),
+             "tool", "--policy", path, "--tool", "read_repo", "--stage", "1",
+             "--allow-writable-policy"],
+            capture_output=True, timeout=30)
+        out = proc.stdout.decode("utf-8", "replace")
+        err = proc.stderr.decode("utf-8", "replace")
+        self.assertEqual(proc.returncode, 5, out + err)
+        report = json.loads(out)
+        self.assertEqual(report["verdict"], "PROBE_ERROR")
+        self.assertIn("cannot read policy", report["reason"])
+        self.assertNotIn("Traceback", err)
 
     def test_missing_policy_key_exits_five(self):
         path = self.write_policy("p.json", {"senders": {}, "stages": {}})
