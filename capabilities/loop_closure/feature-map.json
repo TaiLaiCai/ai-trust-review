@@ -134,6 +134,30 @@
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest capabilities.loop_closure.tests.test_final_report -q; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
+      "id": "correction-ticket",
+      "command": "python3 -m unittest capabilities.loop_closure.tests.test_ticket -q",
+      "expected": "correction-ticket/v1: a closed ticket, or an unclosed ticket that still carries a red or green sample, records samples_not_executed and a closed ticket checks the acceptance head is a commit; null samples on an open or fixed-soft ticket can exit 0; a field that says the stage already applied is ticket_claims_applied and does not change the status; a missing question, red exit, reproduced acceptance, registered test, or placeholder registration is exit 1; a registration symlink is not followed; a non-string status is exit 5; soft cannot be closed; executed_red_green stays NOT_TESTED; exit 0 is not a stage change",
+      "tests": [
+        "test_closed_without_a_question_names_the_gap",
+        "test_soft_fix_cannot_be_marked_closed",
+        "test_closed_red_sample_that_exited_zero_is_rejected",
+        "test_closed_without_reproduced_acceptance_is_rejected",
+        "test_closed_without_the_registered_test_is_rejected",
+        "test_open_ticket_is_not_a_stage_change",
+        "test_an_open_ticket_that_says_applied_is_not_closed",
+        "test_fixed_soft_stays_fixed_soft",
+        "test_an_unclosed_ticket_with_samples_did_not_run_them",
+        "test_complete_closed_record_does_not_execute_or_promote",
+        "test_a_closed_head_must_be_a_commit_in_the_root",
+        "test_a_placeholder_registration_is_not_a_test",
+        "test_a_registration_symlink_is_not_followed",
+        "test_a_non_string_status_is_an_input_error",
+        "test_duplicate_key_is_input_error",
+        "test_cli_exit_codes_match_the_finding"
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest capabilities.loop_closure.tests.test_ticket -q; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
+    },
+    {
       "id": "ticket-tree",
       "command": "python3 -m unittest capabilities.loop_closure.tests.test_ticket_tree -q",
       "expected": "a closed ticket whose registered function is in the named file exits 0; a missing or placeholder function, including constant-expression asserts, or a soft fix marked closed, exits 1; unreadable tickets, non-string status or fix_kind, ancestor symlinks, and paths exit 5; the file is not executed; s2_04 stays NOT_TESTED",

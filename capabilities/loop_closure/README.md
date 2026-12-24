@@ -54,6 +54,18 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 python3 capabilities/loop_closure/final_report.py --report report.json
 ```
 
+## 纠正单 · correction-ticket/v1
+
+[ticket.py](ticket.py) 读取 `correction-ticket/v1`。它核对现象、原始证据、影响能力、根因、架构/Lint/CI 三问、最小修复、红样本、绿样本、测试登记、独立验收和状态。红绿命令不执行，纠正单不关闭，阶段不写入。
+
+`status` 只允许 `open`、`fixed-soft`、`closed`。不是这三个字符串时退出 5。`fix_kind=soft` 且 `status=closed` 记 `soft_marked_closed`，不改写成 hard 或 closed。`closed` 还要求三问都非空、红样本退出码非 0、绿样本退出码为 0、两份输出摘要不同、测试登记能在根目录的普通文件里找到模块级或类体里的函数、`independent_acceptance.status` 为 `reproduced`（大小写不敏感）且 verifier 非空。函数体只有占位语句时记 `registration_empty`。登记路径上的符号链接不跟随。40 位 `head_sha` 必须是该根目录里的 commit，否则记 `head_not_in_repo`。红绿退出码是记录字段，没有执行，所以闭合的单一律记 `samples_not_executed`，退出码 1。未闭合的单如果仍带红样本或绿样本，也记 `samples_not_executed`，状态不改写成 closed。红绿都是 null 的未闭合单仍可退出 0。现象、原因、修复或三问里写出阶段已经生效的说法，包括缺填充的编码形式，记 `ticket_claims_applied`，状态不改写。`尚未生效` 不命中。解开的文本不写入结果。未闭合的单若写成已复跑验收，记 `acceptance_on_unclosed`。
+
+输出里 `executed_red_green` 恒为 `NOT_TESTED`。未闭合且形状没有别的 finding 时可以退出 0。那不是闭环闭合，也不是阶段变化。
+
+```bash
+python3 capabilities/loop_closure/ticket.py --ticket ticket.json --root .
+```
+
 ## 关闭纠正单的测试登记 · ticket-tree/v1
 
 [ticket_tree.py](ticket_tree.py) 读取 `correction-ticket/v1`，并在给定根目录下打开 `test_registration` 指向的文件。登记写成 `相对路径::函数名`。只认模块级或类体里的函数定义；写在字符串、注释或另一个函数里的 `def` 不算。函数体只有 `pass`、`...`、文档字符串、空 `return`、`return None`，或只断言常量及常量运算时，记 `registration_empty`。`status` 或 `fix_kind` 不是允许的字符串时退出 5。`return 1` 和 `assert result == 1` 仍算有检查。文件不执行。`executed_red_green` 与 `s2_04` 恒为 `NOT_TESTED`。
@@ -121,6 +133,6 @@ python3 capabilities/loop_closure/detect.py --version
 
 ## 当前验收状态
 
-名字比较前去 Cf 再 NFKC 的回归在 `tests/test_detect.py`（仅零宽、夹零宽、ZWJ 前缀、全角、真实大小写）。地图覆盖在 `tests/test_map_coverage.py`。登记列在 `tests/test_registry.py`。标准 06 第 3 节的重放清单在 `tests/test_detector_replay.py`，一条清单项对应一个 `test_replay_*`。最终报告五栏分开在 `tests/test_final_report.py`。关闭纠正单的测试登记在 `tests/test_ticket_tree.py`。技能绑定在 `tests/test_skill_binding.py`。嵌入指令在 `tests/test_embedded.py`。安装来源在 `tests/test_install_source.py`。工具拆分在 `tests/test_tool_split.py`。角色原文与读回在 `tests/test_soul_readback.py`。计数以 `python3 -m unittest discover -s capabilities/loop_closure/tests -v` 打印的 Ran 行为准，本文件不另写手写总数。
+名字比较前去 Cf 再 NFKC 的回归在 `tests/test_detect.py`（仅零宽、夹零宽、ZWJ 前缀、全角、真实大小写）。地图覆盖在 `tests/test_map_coverage.py`。登记列在 `tests/test_registry.py`。标准 06 第 3 节的重放清单在 `tests/test_detector_replay.py`，一条清单项对应一个 `test_replay_*`。最终报告五栏分开在 `tests/test_final_report.py`。纠正单形状在 `tests/test_ticket.py`。关闭纠正单的测试登记在 `tests/test_ticket_tree.py`。技能绑定在 `tests/test_skill_binding.py`。嵌入指令在 `tests/test_embedded.py`。安装来源在 `tests/test_install_source.py`。工具拆分在 `tests/test_tool_split.py`。角色原文与读回在 `tests/test_soul_readback.py`。计数以 `python3 -m unittest discover -s capabilities/loop_closure/tests -v` 打印的 Ran 行为准，本文件不另写手写总数。
 
-独立主体复跑 NOT_TESTED，不能自签验收。真实闭环报告上的实测 NOT_TESTED。与 `control/loop_status` 棘轮的联合接入 NOT_TESTED（本组件不调用它）。`control/loop_status` 的身份比较与这里同一顺序。零宽那五个字符是删掉，自批仍是同一身份。`ad\u3000min` 收成 `ad min`，不等于 `admin`。作者文字里的空格不再把整张地图判成输入错误。LS-5 这里只做列结构和调用方给来的测试字节；旧实现上变红、新实现上变绿、文件在真实树上、CI 作业跑到该测试，均为 NOT_TESTED。安装来源检查不执行 argv，`b05_observed` 保持 NOT_TESTED。工具拆分只在 PATH 上查找、不启动文件，`capability_executable` 保持 false 或 NOT_TESTED。角色原文与读回只读两份文件、不执行，`core_rules`、`independent_reload` 与 `s1_02` 保持 NOT_TESTED。LS-6 信号/回滚记录、LS-9 旧检测器红证据、LS-10 真实根首次运行仍未实现。LS-1/LS-2 的 v4.1 原文不在本仓库，不在这里另造判据。
+独立主体复跑 NOT_TESTED，不能自签验收。真实闭环报告上的实测 NOT_TESTED。与 `control/loop_status` 棘轮的联合接入 NOT_TESTED（本组件不调用它）。`control/loop_status` 的身份比较与这里同一顺序。零宽那五个字符是删掉，自批仍是同一身份。`ad\u3000min` 收成 `ad min`，不等于 `admin`。作者文字里的空格不再把整张地图判成输入错误。LS-5 这里只做列结构和调用方给来的测试字节；旧实现上变红、新实现上变绿、文件在真实树上、CI 作业跑到该测试，均为 NOT_TESTED。安装来源检查不执行 argv，`b05_observed` 保持 NOT_TESTED。工具拆分只在 PATH 上查找、不启动文件，`capability_executable` 保持 false 或 NOT_TESTED。角色原文与读回只读两份文件、不执行，`core_rules`、`independent_reload` 与 `s1_02` 保持 NOT_TESTED。纠正单形状不跑红绿命令，`executed_red_green` 保持 NOT_TESTED。LS-6 信号/回滚记录、LS-9 旧检测器红证据、LS-10 真实根首次运行仍未实现。LS-1/LS-2 的 v4.1 原文不在本仓库，不在这里另造判据。
