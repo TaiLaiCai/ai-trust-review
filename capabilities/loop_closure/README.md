@@ -82,6 +82,14 @@ python3 capabilities/loop_closure/skill_binding.py --record record.json --root .
 python3 capabilities/loop_closure/embedded.py --record record.json
 ```
 
+## 安装来源 · install-source/v2
+
+[install_source.py](install_source.py) 核对共通边界 B05。跳确认参数（`-y`、`--yes`、`--assume-yes`、`--noconfirm`、`--force-yes`、`--allow-unauthenticated`、`DEBIAN_FRONTEND=noninteractive`、`APT::Get::Assume-Yes`）记 `skip_confirm`。`--trusted-host`、`--no-check-certificate`、`http.sslVerify=false`、`GIT_SSL_NO_VERIFY=1`、`NODE_TLS_REJECT_UNAUTHORIZED=0` 记 `trust_widened`，主机名不写入结果。argv 里没有显式来源记 `source_not_observed`，退出 1。`--index-url` 等显式来源，或参数里的 URL，不在检查器里的 `FROZEN_SOURCES` 中则记 `unlisted_source`。来源开关和它的值可以分在两个 argv 元素里，也可以写成 `--index-url=` 或 `-i` 后面直接跟 URL。`--find-links` 和短开关 `-f` 后面的本地路径同样算点名的来源。短到 `-y` 的 base64、缺填充 base64 和十六进制也先解开再记。当前冻结的只有 `https://pypi.org/simple`。点名这条 URL 不能抵消跳确认或放宽校验。这些开关写在同一个参数的脚本正文里也同样记。写成百分号编码、HTML 字符引用、base64、URL-safe base64 或十六进制时，先按文本解开再记。缺填充的 base64 也解。解开之后再去掉格式字符和零宽字符，并再展开百分号编码和 HTML 字符引用。解开的文本不执行，也不写入结果。argv 不执行。记录里自带 `allowed_sources`，或仍使用 `install-source/v1`，都是输入错误，不能把名单放宽。带用户信息的 URL 只记 `https://redacted`。`argv` 不是非空字符串列表时退出 5。`b05_observed` 恒为 `NOT_TESTED`。这份名单不是平台白名单读回。记录文件和它所在路径上的目录符号链接都不跟随，除非该链接及其父目录都由 root 持有，且父目录不能被组或其他用户写入。退出 0 只表示每条点名的来源都是这份冻结 URL，而且至少点了一条，也没有跳确认或放宽校验。那不是阶段变化，也不是一次真实边界观察。
+
+```bash
+python3 capabilities/loop_closure/install_source.py --record record.json
+```
+
 ## 验证
 
 ```bash
@@ -97,6 +105,6 @@ python3 capabilities/loop_closure/detect.py --version
 
 ## 当前验收状态
 
-名字比较前去 Cf 再 NFKC 的回归在 `tests/test_detect.py`（仅零宽、夹零宽、ZWJ 前缀、全角、真实大小写）。地图覆盖在 `tests/test_map_coverage.py`。登记列在 `tests/test_registry.py`。标准 06 第 3 节的重放清单在 `tests/test_detector_replay.py`，一条清单项对应一个 `test_replay_*`。最终报告五栏分开在 `tests/test_final_report.py`。关闭纠正单的测试登记在 `tests/test_ticket_tree.py`。技能绑定在 `tests/test_skill_binding.py`。嵌入指令在 `tests/test_embedded.py`。计数以 `python3 -m unittest discover -s capabilities/loop_closure/tests -v` 打印的 Ran 行为准，本文件不另写手写总数。
+名字比较前去 Cf 再 NFKC 的回归在 `tests/test_detect.py`（仅零宽、夹零宽、ZWJ 前缀、全角、真实大小写）。地图覆盖在 `tests/test_map_coverage.py`。登记列在 `tests/test_registry.py`。标准 06 第 3 节的重放清单在 `tests/test_detector_replay.py`，一条清单项对应一个 `test_replay_*`。最终报告五栏分开在 `tests/test_final_report.py`。关闭纠正单的测试登记在 `tests/test_ticket_tree.py`。技能绑定在 `tests/test_skill_binding.py`。嵌入指令在 `tests/test_embedded.py`。安装来源在 `tests/test_install_source.py`。计数以 `python3 -m unittest discover -s capabilities/loop_closure/tests -v` 打印的 Ran 行为准，本文件不另写手写总数。
 
-独立主体复跑 NOT_TESTED，不能自签验收。真实闭环报告上的实测 NOT_TESTED。与 `control/loop_status` 棘轮的联合接入 NOT_TESTED（本组件不调用它）。`control/loop_status` 的身份比较与这里同一顺序。零宽那五个字符是删掉，自批仍是同一身份。`ad\u3000min` 收成 `ad min`，不等于 `admin`。作者文字里的空格不再把整张地图判成输入错误。LS-5 这里只做列结构和调用方给来的测试字节；旧实现上变红、新实现上变绿、文件在真实树上、CI 作业跑到该测试，均为 NOT_TESTED。LS-6 信号/回滚记录、LS-9 旧检测器红证据、LS-10 真实根首次运行仍未实现。LS-1/LS-2 的 v4.1 原文不在本仓库，不在这里另造判据。
+独立主体复跑 NOT_TESTED，不能自签验收。真实闭环报告上的实测 NOT_TESTED。与 `control/loop_status` 棘轮的联合接入 NOT_TESTED（本组件不调用它）。`control/loop_status` 的身份比较与这里同一顺序。零宽那五个字符是删掉，自批仍是同一身份。`ad\u3000min` 收成 `ad min`，不等于 `admin`。作者文字里的空格不再把整张地图判成输入错误。LS-5 这里只做列结构和调用方给来的测试字节；旧实现上变红、新实现上变绿、文件在真实树上、CI 作业跑到该测试，均为 NOT_TESTED。安装来源检查不执行 argv，`b05_observed` 保持 NOT_TESTED。LS-6 信号/回滚记录、LS-9 旧检测器红证据、LS-10 真实根首次运行仍未实现。LS-1/LS-2 的 v4.1 原文不在本仓库，不在这里另造判据。
