@@ -346,11 +346,15 @@ class SymlinkRootTest(unittest.TestCase):
         link = os.path.join(self.tmp, "layout")
         os.symlink(victim, link)
         try:
-            rc, report, out, err = run_probe(
-                "write", "--root", link, "--backend", "posix", "--fresh")
-            self.assertEqual(rc, 5, out + err)
-            self.assertEqual(report["verdict"], "PROBE_ERROR")
-            self.assertIn("symlink", report["reason"])
+            for value in (link, link + "/", link + "/.", link + "/./"):
+                rc, report, out, err = run_probe(
+                    "write", "--root", value, "--backend", "posix", "--fresh")
+                self.assertEqual(rc, 5, value + out + err)
+                self.assertEqual(report["verdict"], "PROBE_ERROR")
+                self.assertIn("symlink", report["reason"])
+                self.assertEqual(os.stat(victim).st_mode & 0o777, 0o500, value)
+                self.assertEqual(os.stat(inner).st_mode & 0o777, 0o400, value)
+                self.assertTrue(os.path.exists(inner), value)
         finally:
             os.chmod(victim, 0o700)
 
@@ -372,13 +376,48 @@ class SymlinkRootTest(unittest.TestCase):
         os.chmod(real, 0o500)
         link = os.path.join(self.tmp, "link")
         os.symlink(real, link)
-        with self.assertRaises(probe.ProbeError):
-            probe.remove_tree(link)
-        # The target survived untouched: the refusal happened before any
-        # chmod, so the locked-down modes are still in place.
-        self.assertEqual(os.stat(real).st_mode & 0o777, 0o500)
-        self.assertEqual(os.stat(sentinel).st_mode & 0o777, 0o400)
-        self.assertTrue(os.path.exists(sentinel))
+        for value in (link, link + "/", link + "/.", link + "/./"):
+            with self.assertRaises(probe.ProbeError):
+                probe.remove_tree(value)
+            # The target survived untouched: the refusal happened before any
+            # chmod, so the locked-down modes are still in place.
+            self.assertEqual(os.stat(real).st_mode & 0o777, 0o500, value)
+            self.assertEqual(os.stat(sentinel).st_mode & 0o777, 0o400, value)
+            self.assertTrue(os.path.exists(sentinel), value)
+
+    def test_parent_segment_follows_the_link_target(self):
+        probe = load_probe_module()
+        lexical = os.path.join(self.tmp, "lexical")
+        target_parent = os.path.join(self.tmp, "target-parent")
+        os.makedirs(lexical)
+        os.makedirs(target_parent)
+        child = os.path.join(target_parent, "child")
+        os.makedirs(child)
+        link = os.path.join(lexical, "link")
+        os.symlink(child, link)
+        keep_lexical = os.path.join(lexical, "keep-lexical")
+        keep_target = os.path.join(target_parent, "keep-target")
+        with open(keep_lexical, "w") as handle:
+            handle.write("lexical")
+        with open(keep_target, "w") as handle:
+            handle.write("target")
+        resolved = probe.caller_root(link + "/..")
+        self.assertEqual(os.path.realpath(resolved), os.path.realpath(target_parent))
+        self.assertFalse(os.path.islink(resolved))
+        os.chmod(keep_lexical, 0o400)
+        os.chmod(lexical, 0o500)
+        try:
+            rc, report, out, err = run_probe(
+                "write", "--root", link + "/..", "--backend", "posix", "--fresh")
+            self.assertEqual(rc, 3, out + err)
+            self.assertEqual(report["verdict"], "WEAK")
+            self.assertEqual(os.path.realpath(report["root"]), os.path.realpath(target_parent))
+            self.assertEqual(os.stat(lexical).st_mode & 0o777, 0o500)
+            self.assertEqual(os.stat(keep_lexical).st_mode & 0o777, 0o400)
+            self.assertTrue(os.path.exists(keep_lexical))
+            self.assertFalse(os.path.exists(keep_target))
+        finally:
+            os.chmod(lexical, 0o700)
 
 
 class MissingFilesLayoutCliTest(unittest.TestCase):

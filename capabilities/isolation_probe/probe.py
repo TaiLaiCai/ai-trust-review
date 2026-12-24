@@ -64,6 +64,49 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
+def strip_trailing_dot(text):
+    """Drop trailing slashes and trailing '.' segments. Leave '..' in place."""
+    absolute = text.startswith("/")
+    while len(text) > 1 and text.endswith("/"):
+        text = text[:-1]
+    while text.endswith("/."):
+        text = text[:-2]
+        while len(text) > 1 and text.endswith("/"):
+            text = text[:-1]
+        if not text:
+            text = "/" if absolute else "."
+    return text
+
+
+def caller_root(path):
+    """Drop trailing slashes and trailing '.' segments before a symlink check.
+
+    os.path.islink("link/") and os.open("link/", O_NOFOLLOW) follow the link.
+    Ancestors stay readable. The path is not resolved through the link.
+    ".." is left in place: "link/.." is the parent of the link target.
+    """
+    text = os.fspath(path)
+    return strip_trailing_dot(text)
+
+
+def directory_root(path):
+    """Return a directory path that is not itself a symlink.
+
+    Trailing slashes and trailing '.' segments are stripped first, so
+    "link/" and "link/." are still refused. ".." stays in place until that
+    check: "link/.." is the parent of the link target. After the refusal,
+    a path that still contains ".." is resolved so later deletes do not
+    depend on a child that the probe itself may remove.
+    """
+    path = caller_root(path)
+    if os.path.islink(path):
+        raise ProbeError(f"root must not be a symlink: {path}")
+    parts = path.split(os.sep)
+    if ".." in parts:
+        return os.path.realpath(path)
+    return path
+
+
 def remove_tree(path):
     """Remove a tree the probe itself locked down.
 
@@ -79,10 +122,10 @@ def remove_tree(path):
     loosen the permissions of whatever tree it points at, before any check
     could run.
     """
+    path = caller_root(path)
     if not os.path.lexists(path):
         return
-    if os.path.islink(path):
-        raise ProbeError(f"root must not be a symlink: {path}")
+    path = directory_root(path)
     os.chmod(path, 0o700)
     for root, dirs, files in os.walk(path):
         for name in dirs:
@@ -280,11 +323,15 @@ def probe_write(args):
     if backend == "seatbelt" and not seatbelt_available():
         raise ProbeError("sandbox-exec is not available on this host")
 
-    root = args.root
+    root = caller_root(args.root)
     # A symlink root must be refused before anything is chmod-ed or walked:
     # os.chmod follows links, so --fresh would first loosen the permissions
-    # of whatever the link points at.
-    if os.path.islink(root):
+    # of whatever the link points at. link/ and link/. follow the same way
+    # unless the trailing slash and dot segment are removed first.
+    # link/.. is the parent of the link target, not the directory beside the link.
+    if os.path.lexists(root):
+        root = directory_root(root)
+    elif os.path.islink(root):
         raise ProbeError(f"root must not be a symlink: {root}")
     layout = Layout(root)
     tighten = args.control_permissions == "tighten"
