@@ -6,9 +6,11 @@
     {
       "id": "contract",
       "command": "python3 -m unittest discover -s capabilities/rerun_receipt/tests -v",
-      "expected": "strict schemas reject unknown/duplicate keys, bad hex digests, bad ids, bool expect_exit, empty receipts; exit 2",
+      "expected": "strict schemas reject unknown/duplicate keys, bad hex digests, bad ids, bool expect_exit, empty receipts, missing manifest or receipts, and JSON nested too deeply; exit 2",
       "tests": [
-        "test_contract_violations_exit_2"
+        "test_contract_violations_exit_2",
+        "test_missing_manifest_or_receipts_exit_2",
+        "test_deeply_nested_json_exits_2"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/rerun_receipt/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
@@ -45,8 +47,7 @@
         "test_verify_argv_extra_and_missing_receipts_fail",
         "test_verify_missing_evidence_file_fails",
         "test_verify_refuses_symlink_receipts_path",
-        "test_verify_refuses_symlink_manifest_path",
-        "test_emit_refuses_symlink_manifest_path"
+        "test_verify_refuses_symlink_manifest_path"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/rerun_receipt/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },

@@ -266,6 +266,50 @@ class ReRunReceiptTests(unittest.TestCase):
         self.assertFalse(marker.exists())
         self.assertEqual(outside.read_bytes(), original)
 
+    def test_missing_manifest_or_receipts_exit_2(self):
+        self.write_manifest([{"id": "a-ok", "argv": EXIT0, "expect_exit": 0}])
+        self.assertEqual(self.emit().returncode, 0)
+        missing_receipts = self.dir / "missing-receipts.json"
+        result = self.cli("verify", str(self.manifest), str(missing_receipts))
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertIn("not found", result.stdout)
+        missing_manifest = self.dir / "missing-manifest.json"
+        result = self.cli("verify", str(missing_manifest), str(self.receipts))
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertIn("not found", result.stdout)
+
+    def test_deeply_nested_json_exits_2(self):
+        self.write_manifest([{"id": "a-ok", "argv": EXIT0, "expect_exit": 0}])
+        self.assertEqual(self.emit().returncode, 0)
+        deep = "[" * 100000 + "]" * 100000
+        nested_manifest = self.dir / "deep-manifest.json"
+        nested_manifest.write_text(deep)
+        result = self.cli("verify", str(nested_manifest), str(self.receipts))
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertIn("nested too deeply", result.stdout)
+        nested_receipts = self.dir / "deep-receipts.json"
+        nested_receipts.write_text(deep)
+        result = self.cli("verify", str(self.manifest), str(nested_receipts))
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertIn("nested too deeply", result.stdout)
+        marker = Path(self.temp.name) / "deep-ran.txt"
+        emit_manifest = self.dir / "deep-emit-manifest.json"
+        emit_manifest.write_text(deep)
+        result = self.cli(
+            "emit", str(emit_manifest), "--repo", str(self.repo),
+            "--evidence", str(self.dir / "deep-evidence"),
+            "--out", str(self.dir / "deep-out.json"),
+        )
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertIn("nested too deeply", result.stdout)
+        self.assertFalse((self.dir / "deep-out.json").exists())
+        self.assertFalse(marker.exists())
+
     def test_version_fingerprint_locks_own_bytes(self):
         result = self.cli("--version")
         self.assertEqual(result.returncode, 0)

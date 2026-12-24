@@ -12,7 +12,7 @@ receipts.json 顶层只有 `schema_version="rerun-receipt/v1"`、`head_sha`、`g
 
 `verify` 只读,绝不执行任何命令:逐条核对回执与清单的 id、argv、`expect_exit`、head 绑定,拒绝清单之外的回执。清单和回执路径的最后一段必须是普通文件;最后一段是符号链接时退出 2,不跟随链接目标。带 `--evidence` 时按目录描述符、O_NOFOLLOW 打开普通文件重算 SHA256(单文件 64MiB、总计 256MiB),scope 为 `receipts-plus-evidence-bytes`;不带时 scope 为 `receipts-schema-only`,只核对结构与清单一致性。
 
-exit 0=全部一致;1=期望不符、摘要不符、证据缺失/不安全、回执与清单不匹配;2=用法与契约错误(schema、编码、重复 JSON 键、head 不符)。`--version` 打印 `v1` 与本文件完整 sha256,不读任何输入。
+exit 0=全部一致;1=期望不符、摘要不符、证据缺失/不安全、回执与清单不匹配;2=用法与契约错误(schema、编码、重复 JSON 键、head 不符、清单或回执缺失、最后一段为符号链接或非普通文件、JSON 嵌套过深)。`--version` 打印 `v1` 与本文件完整 sha256,不读任何输入。
 
 ```bash
 python3 capabilities/rerun_receipt/check.py --version
@@ -33,4 +33,4 @@ emit 由可信操作员发起,命令在操作员选定的仓库与工作区执�
 
 ## 当前验收状态
 
-本地测试 18 项通过(契约、绑定、记录、篡改、指纹、证据预算、符号链接写入拒绝、符号链接清单与回执读取拒绝)。证据预算三条以稀疏文件实测 64MiB 单文件与 256MiB 总量路径:超限退出 1(总量触发有去尾对照)、恰好 64MiB 放行,verify 走真实哈希,套件仅增约 3 秒。TaiLaiCai 账号已在 head `1526ea1b` 上对 README「如何验证」全部命令完成一次技术复核复跑(证据在立项说明与回执文件中);独立主体复跑 NOT_TESTED,不能自签验收。
+本地测试 20 项通过(契约、绑定、记录、篡改、指纹、证据预算、符号链接写入拒绝、符号链接清单与回执读取拒绝、深嵌套 JSON 与缺失清单/回执退出 2)。证据预算三条以稀疏文件实测 64MiB 单文件与 256MiB 总量路径:超限退出 1(总量触发有去尾对照)、恰好 64MiB 放行,verify 走真实哈希,套件仅增约 3 秒。TaiLaiCai 账号已在 head `1526ea1b` 上对 README「如何验证」全部命令完成一次技术复核复跑(证据在立项说明与回执文件中);独立主体复跑 NOT_TESTED,不能自签验收。

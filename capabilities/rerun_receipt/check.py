@@ -49,12 +49,12 @@ def read_regular_bytes(path, max_bytes, what):
     """Read a regular file. Refuse a symlink last component.
 
     lstat does not follow the final component. Parent directories stay
-    operator-selected. Missing paths keep the previous FileNotFoundError.
+    operator-selected. A missing path is a contract error, exit 2.
     """
     try:
         mode = os.lstat(path).st_mode
-    except FileNotFoundError:
-        raise
+    except FileNotFoundError as error:
+        raise InvalidContract("%s not found: %s" % (what, path)) from error
     except OSError as error:
         raise InvalidContract("cannot inspect %s path: %s" % (what, path)) from error
     if stat.S_ISLNK(mode):
@@ -95,6 +95,8 @@ def load_json(path, max_bytes, what):
         raise InvalidContract(f"{what} is not UTF-8") from error
     except json.JSONDecodeError as error:
         raise InvalidContract(f"{what} is not valid JSON") from error
+    except RecursionError as error:
+        raise InvalidContract(f"{what} is nested too deeply") from error
 
 
 def check_str(value, max_bytes, label):
