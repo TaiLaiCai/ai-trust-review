@@ -160,6 +160,7 @@ Cursor Automation「信任审查 PR 预审」的约定写在 [docs/pr-prereview.
 | [capabilities/review_independence](capabilities/review_independence/README.md) | 回执作者不是 PR 作者或生产者，且 head 与当前 PR head 一致；不写 ruleset。 |
 | [capabilities/receipt_chain](capabilities/receipt_chain/README.md) | 分阶段核对重复、冲突与缺测的回执；只读，不授予阶段。 |
 | [capabilities/s2_admission](capabilities/s2_admission/README.md) | S2-01～08 公开记录盘点，失败关闭；退出 0 不是准入，不写阶段。 |
+| [capabilities/s1_supervised_binding](capabilities/s1_supervised_binding/README.md) | S1-05 七个编号逐项绑定监督记录、产物字节、独立复算与最终 SHA；齐全也只写 NOT_TESTED。 |
 | [control/gate](control/gate/README.md) | 把带哈希链的事件日志折叠成确定性状态，候选阶段最高到 2，`effective_stage` 恒为 null，并能与账本逐字节对照。 |
 | [control/loop_status](control/loop_status/README.md) | C6 的历史棘轮纯函数：曾经 closed 的键若退回或消失就持续报回归；退出 0 表示未发现历史回归。 |
 

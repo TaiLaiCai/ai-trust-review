@@ -160,6 +160,7 @@ The directories below are the paths that exist in the repository. [capabilities/
 | [capabilities/review_independence](capabilities/review_independence/README.md) | The receipt author is not the PR author or a producer, and the head matches the current PR head. It does not write the ruleset. |
 | [capabilities/receipt_chain](capabilities/receipt_chain/README.md) | Reconciles duplicate, conflicting, and missing receipts per attempt. Read-only; it grants no stage. |
 | [capabilities/s2_admission](capabilities/s2_admission/README.md) | Fail-closed inventory of the public S2-01 to S2-08 records. Exit 0 is not admission, and it writes no stage. |
+| [capabilities/s1_supervised_binding](capabilities/s1_supervised_binding/README.md) | Binds each S1-05 item to its supervision record, artifact bytes, independent recount and final SHA; a complete binding still reports NOT_TESTED. |
 | [control/gate](control/gate/README.md) | Folds a hash-chained event log into a deterministic state. Candidate stage tops out at 2, `effective_stage` is always null, and the result can be compared to a ledger byte for byte. |
 | [control/loop_status](control/loop_status/README.md) | C6 history-ratchet pure function: a key that was closed and then regresses or disappears keeps reporting regression. Exit 0 means no history regression was found. |
 
