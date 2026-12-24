@@ -92,7 +92,7 @@ python3 capabilities/loop_closure/install_source.py --record record.json
 
 ## 工具与 CLI 分开 · tool-split/v2
 
-[tool_split.py](tool_split.py) 核对阶段 1 的 T0-C。`cli_name` 只能是一个 PATH 段。程序在 PATH 上能 stat 到非空普通可执行文件时，`observed_on_path` 为 true。找不到则记 `cli_missing`。只有空文件，或字节去掉空白后为空，且带执行位时记 `cli_empty`。带执行位但只是 `:`、`true` 或 `return 1` 的脚本记 `cli_noop`。技能说明写成已安装（`skill_claims_installed`）记 `skill_claim_is_not_path`。技能说明写成可执行（`claimed_executable`）记 `skill_text_is_not_executable`。这两条在 PATH 上已经有非空文件时也同样记。调用方自填的 `cli_probe: present` 属于 `tool-split/v1`，现在是输入错误，不能代替这次查找。文件不会被执行。`side_effect_probe` 恒为 `NOT_TESTED`。找到非空文件时 `capability_executable` 仍是 `NOT_TESTED`。退出 0 不是阶段变化，也不是 S1-04 通过。
+[tool_split.py](tool_split.py) 核对阶段 1 的 T0-C。`cli_name` 只能是一个 PATH 段。程序在 PATH 上第一个带执行位的普通文件若是非空可执行文件，`observed_on_path` 为 true。后面目录里的同名文件不能补上前面的空文件或空操作脚本。找不到则记 `cli_missing`。第一个可执行文件是空文件，或字节去掉空白后为空，记 `cli_empty`。带执行位但只是 `:`、`true` 或 `return 1` 的脚本记 `cli_noop`，分号隔开的同样算，例如 `true;` 或 `true; true`。技能说明写成已安装（`skill_claims_installed`）记 `skill_claim_is_not_path`。技能说明写成可执行（`claimed_executable`）记 `skill_text_is_not_executable`。这两条在 PATH 上已经有非空文件时也同样记。调用方自填的 `cli_probe: present` 属于 `tool-split/v1`，现在是输入错误，不能代替这次查找。文件不会被执行。`side_effect_probe` 恒为 `NOT_TESTED`。找到非空文件时 `capability_executable` 仍是 `NOT_TESTED`。退出 0 不是阶段变化，也不是 S1-04 通过。
 
 ```bash
 python3 capabilities/loop_closure/tool_split.py --capability code-graph --cli-name codegraph --skill-claims-installed

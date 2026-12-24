@@ -134,12 +134,16 @@ def shell_noop(raw):
         text_body = raw.decode("utf-8")
     except UnicodeError:
         return True
-    lines = []
+    statements = []
     for line in text_body.splitlines():
         stripped = line.split("#", 1)[0].strip()
-        if stripped:
-            lines.append(stripped)
-    return not lines or all(line in SHELL_NOOP for line in lines)
+        if not stripped:
+            continue
+        for piece in stripped.split(";"):
+            piece = piece.strip()
+            if piece:
+                statements.append(piece)
+    return not statements or all(item in SHELL_NOOP for item in statements)
 
 
 def script_noop(name, raw):
@@ -168,14 +172,13 @@ def script_noop(name, raw):
 def on_path(name):
     """Return found, empty, noop, or missing for one PATH segment.
 
-    A symlink is followed only to see the target. An empty executable, or one
+    A symlink is followed only to see the target. The first executable regular
+    file is the one a command lookup would run. An empty executable, or one
     whose bytes are only whitespace, is not a mounted tool. The file is not
     executed.
     """
     if not isinstance(name, str) or NAME.fullmatch(name) is None:
         raise InputError("cli_name must be one PATH segment")
-    saw_empty = False
-    saw_noop = False
     for directory in os.environ.get("PATH", "").split(os.pathsep):
         if not directory:
             continue
@@ -184,23 +187,19 @@ def on_path(name):
             info = os.stat(candidate, follow_symlinks=True)
         except OSError:
             continue
-        if stat.S_ISREG(info.st_mode) and info.st_mode & 0o111:
-            if info.st_size == 0:
-                saw_empty = True
-                continue
-            raw = content_bytes(candidate)
-            if raw is None:
-                continue
-            if not raw.strip():
-                saw_empty = True
-                continue
-            if script_noop(name, raw):
-                saw_noop = True
-                continue
-            return "found"
-    if saw_noop:
-        return "noop"
-    return "empty" if saw_empty else "missing"
+        if not (stat.S_ISREG(info.st_mode) and info.st_mode & 0o111):
+            continue
+        if info.st_size == 0:
+            return "empty"
+        raw = content_bytes(candidate)
+        if raw is None:
+            return "missing"
+        if not raw.strip():
+            return "empty"
+        if script_noop(name, raw):
+            return "noop"
+        return "found"
+    return "missing"
 
 
 def assess_tool_split(record_raw):

@@ -160,6 +160,59 @@ class ToolSplitTest(unittest.TestCase):
         self.assertEqual(loaded["side_effect_probe"], "NOT_TESTED")
         self.assertNotIn("evidence_stage", loaded)
 
+    def test_the_first_executable_on_path_is_the_one_that_counts(self):
+        with tempfile.TemporaryDirectory() as first, tempfile.TemporaryDirectory() as second:
+            stub = Path(first) / "codegraph"
+            stub.write_bytes(b"#!/bin/sh\n:\n")
+            stub.chmod(0o755)
+            real = Path(second) / "codegraph"
+            real.write_bytes(b"#!/bin/sh\nprintf pack\n")
+            real.chmod(0o755)
+            saved = os.environ.get("PATH")
+            os.environ["PATH"] = first + os.pathsep + second
+            try:
+                code, loaded = parsed(record(skill_claims_installed=False))
+            finally:
+                if saved is None:
+                    os.environ.pop("PATH", None)
+                else:
+                    os.environ["PATH"] = saved
+            self.assertEqual(code, 1)
+            self.assertEqual(loaded["findings"], [{"finding": "cli_noop", "detail": "codegraph"}])
+            self.assertEqual(loaded["observed_on_path"], False)
+            stub.write_bytes(b"")
+            stub.chmod(0o755)
+            os.environ["PATH"] = first + os.pathsep + second
+            try:
+                code, loaded = parsed(record(skill_claims_installed=False))
+            finally:
+                if saved is None:
+                    os.environ.pop("PATH", None)
+                else:
+                    os.environ["PATH"] = saved
+        self.assertEqual(code, 1)
+        self.assertEqual(loaded["findings"], [{"finding": "cli_empty", "detail": "codegraph"}])
+        self.assertEqual(loaded["observed_on_path"], False)
+
+    def test_a_semicolon_noop_script_is_not_a_mounted_tool(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / "codegraph"
+            saved = os.environ.get("PATH")
+            os.environ["PATH"] = directory
+            try:
+                for body in (b"#!/bin/sh\ntrue;\n", b"#!/bin/sh\n:;\n", b"#!/bin/sh\ntrue; true\n"):
+                    program.write_bytes(body)
+                    program.chmod(0o755)
+                    code, loaded = parsed(record(skill_claims_installed=False))
+                    self.assertEqual(code, 1, body)
+                    self.assertEqual(loaded["findings"], [{"finding": "cli_noop", "detail": "codegraph"}])
+                    self.assertEqual(loaded["observed_on_path"], False)
+            finally:
+                if saved is None:
+                    os.environ.pop("PATH", None)
+                else:
+                    os.environ["PATH"] = saved
+
     def test_a_return_one_script_is_not_a_mounted_tool(self):
         with tempfile.TemporaryDirectory() as directory:
             program = Path(directory) / "codegraph"
