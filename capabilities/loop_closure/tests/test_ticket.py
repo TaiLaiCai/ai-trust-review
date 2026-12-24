@@ -221,6 +221,20 @@ class CorrectionTicketTest(unittest.TestCase):
             self.assertEqual(loaded["executed_red_green"], "NOT_TESTED")
             code, loaded = parsed(run(open_body(), root=real + "/."))
             self.assertEqual(code, 0)
+            code, loaded = parsed(run(open_body(), root=real + "/"))
+            self.assertEqual(code, 0)
+            ticket_path = os.path.join(directory, "ticket.json")
+            with open(ticket_path, "wb") as handle:
+                handle.write(encode(open_body()))
+            for value, expected in ((real + "/", 0), (link + "/", 5), (link + "/.", 5)):
+                cli = subprocess.run(
+                    [sys.executable, str(SCRIPT), "--ticket", ticket_path, "--root", value],
+                    capture_output=True, timeout=20)
+                self.assertEqual(cli.returncode, expected, value)
+                report = json.loads(cli.stdout)
+                self.assertEqual(report["executed_red_green"], "NOT_TESTED")
+                if expected == 5:
+                    self.assertEqual(report["reason"], "ticket root is not a directory")
             for value in (link, link + "/", link + "/.", link + "/./"):
                 code, loaded = parsed(run(open_body(), root=value))
                 self.assertEqual(code, 5, value)

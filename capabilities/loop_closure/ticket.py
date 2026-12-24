@@ -13,7 +13,8 @@ The ticket path is not followed through a caller-placed symlink. A directory
 symlink is followed only when the link and its parent are owned by root and
 the parent is not writable by group or others. A registration symlink is not
 followed. The root itself is not followed, including a trailing slash or a
-dot segment. Exit codes: 0 no finding; 1 a finding; 5 the ticket cannot be read.
+dot segment. A parent segment after a symlink is the parent of the link
+target. Exit codes: 0 no finding; 1 a finding; 5 the ticket cannot be read.
 """
 import argparse
 import importlib.util
