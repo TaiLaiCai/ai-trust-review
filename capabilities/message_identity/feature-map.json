@@ -176,9 +176,11 @@
     {
       "id": "fetch-fingerprint",
       "command": "python3 capabilities/message_identity/fetch_paperclip.py --version",
-      "expected": "exit 0 printing v1 plus the full sha256 of fetch_paperclip.py, with no other argument required",
+      "expected": "exit 0 printing v1 plus the full sha256 of fetch_paperclip.py, with no other argument required; symlink --result or --out exits 5 and does not follow the link",
       "tests": [
-        "Cli.test_version_answers_on_its_own"
+        "Cli.test_version_answers_on_its_own",
+        "Cli.test_symlink_result_or_out_is_input_error",
+        "Cli.test_deeply_nested_result_is_input_error"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 capabilities/message_identity/fetch_paperclip.py --version; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     }

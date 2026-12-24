@@ -268,6 +268,87 @@ class Cli(unittest.TestCase):
         self.assertEqual(proc.returncode, 2)
         self.assertIn("--comment-id", proc.stderr.decode())
 
+    def test_symlink_result_or_out_is_input_error(self):
+        platform = FakePlatform()
+        result_doc = {
+            "capability_scope": "message-identity/v1",
+            "artifact_manifest_sha256": "a" * 64,
+            "versions": {"adapter": "v1"},
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            result_path = folder / "result.json"
+            result_path.write_text(json.dumps(result_doc), encoding="utf-8")
+            result_link = folder / "result-link.json"
+            result_link.symlink_to(result_path)
+            proc, payload, _ = self.run_fetch(
+                platform, extra=("--result", str(result_link)))
+            self.assertEqual(proc.returncode, 5, proc.stdout + proc.stderr)
+            self.assertIsNone(payload)
+            self.assertEqual(json.loads(proc.stdout)["result"], "INPUT_ERROR")
+            self.assertIn("symlink", json.loads(proc.stdout)["reason"])
+            self.assertEqual(json.loads(result_path.read_text(encoding="utf-8")), result_doc)
+
+            outside = folder / "outside-export.json"
+            outside.write_text("UNCHANGED\n", encoding="utf-8")
+            out_link = folder / "export-link.json"
+            out_link.symlink_to(outside)
+            # run_fetch always writes to export.json inside its own temp dir.
+            # Drive the CLI with the symlink --out directly.
+            import http.server
+            import threading
+
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def do_GET(self):
+                    response = platform(self)
+                    self.send_response(response.status)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(response.payload)))
+                    self.end_headers()
+                    self.wfile.write(response.payload)
+
+                def log_message(self, format, *args):
+                    pass
+
+            server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                environment = dict(os.environ)
+                environment["PAPERCLIP_API_KEY"] = "secret-key"
+                proc = subprocess.run(
+                    [sys.executable, str(SCRIPT), "--base-url",
+                     f"http://127.0.0.1:{server.server_port}/api",
+                     "--issue-id", "issue-example-1", "--comment-id", "comment-example-1",
+                     "--adapter", "paperclip", "--instance-id", "example-instance",
+                     "--out", str(out_link)],
+                    capture_output=True, timeout=30, env=environment)
+            finally:
+                server.shutdown()
+                server.server_close()
+            self.assertEqual(proc.returncode, 5, proc.stdout + proc.stderr)
+            self.assertEqual(json.loads(proc.stdout)["result"], "INPUT_ERROR")
+            self.assertIn("symlink", json.loads(proc.stdout)["reason"])
+            self.assertEqual(outside.read_text(encoding="utf-8"), "UNCHANGED\n")
+
+            proc, payload, _ = self.run_fetch(
+                FakePlatform(), extra=("--result", str(result_path)))
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIsNotNone(payload)
+            assert payload is not None
+            self.assertEqual(payload["result"], result_doc)
+
+    def test_deeply_nested_result_is_input_error(self):
+        with tempfile.TemporaryDirectory() as folder:
+            deep = Path(folder) / "deep-result.json"
+            deep.write_text("[" * 65 + "]" * 65, encoding="utf-8")
+            proc, payload, _ = self.run_fetch(
+                FakePlatform(), extra=("--result", str(deep)))
+            self.assertEqual(proc.returncode, 5, proc.stdout + proc.stderr)
+            self.assertIsNone(payload)
+            self.assertEqual(json.loads(proc.stdout)["result"], "INPUT_ERROR")
+            self.assertIn("nested too deeply", json.loads(proc.stdout)["reason"])
+
 
 if __name__ == "__main__":
     unittest.main()
