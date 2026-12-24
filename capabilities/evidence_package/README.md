@@ -17,6 +17,14 @@ python3 -m unittest discover -s capabilities/evidence_package/tests -v
 
 只读，不执行文件、清单或日志中的命令，不联网，不修改证据/信用账本。包根是显式授权输入，不允许把不受信提交中的路径直接当作授权；本工具没有提供OS沙箱、H1/H2、持久快照或并发写隔离。检查期间应保持包静止；PASS只证明本次读到的字节。依然需要可信来源、独立验收、头提交绑定和实际平台读回。
 
+## 必需检查绑定
+
+[required_checks.py](required_checks.py) 读取 `required-checks/v1`。必需名单与 `.github/workflows/ci.yml` 的作业 id 一致，调用方不能改短。测试会核对该名单没有偏离当前工作流。某个作业要算出现在这个 head 上，必须有一次完成且结论为 `success` 的记录，并且同一次 head 上没有失败、取消、超时、`action_required` 或 `stale`。跳过、`neutral`、空结论和未完成都不算成功。记在别的 head 上的成功记 `stale_other_head`。同一 head 上先失败再成功，失败留在 `red_kept`。记录里的 `success` 不是 GitHub 作业。`checks_observed` 恒为 `NOT_TESTED`，`bound` 恒为 false，可读日志的退出码是 1。`head_sha` 不是该目录里的 commit 时另记 `head_not_in_repo`。`m2_granted` 与 `stage_granted` 恒为 false，`s2_judgment` 恒为 `NOT_TESTED`。检查名字不执行。读不出的日志退出 5。
+
+```bash
+python3 capabilities/evidence_package/required_checks.py log.json
+```
+
 ## 地图与回滚
 
 功能地图见 [feature-map.json](feature-map.json)，覆盖契约解析、描述符边界、真实摘要核验、资源预算、只读与CLI。
