@@ -46,6 +46,25 @@
         "test_nested_file_and_inert_content"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/evidence_package/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
+    },
+    {
+      "id": "same-artifact",
+      "command": "python3 -m unittest capabilities/evidence_package/tests/test_bind.py -q",
+      "expected": "commit blobs are read from git, not the worktree; a digest mismatch, another head, or a symlink blob exits 1; a matching check-run or message export stays NOT_TESTED and exits 1; s2_06 stays NOT_TESTED",
+      "tests": [
+        "test_commit_blob_matches_after_worktree_changes",
+        "test_manifest_bytes_are_not_executed",
+        "test_wrong_manifest_digest_is_a_mismatch",
+        "test_ci_head_must_be_the_commit",
+        "test_check_run_for_another_head_does_not_bind",
+        "test_a_matching_success_conclusion_is_not_a_check_run",
+        "test_message_result_digest_must_be_the_manifest_file",
+        "test_symlink_blob_is_not_the_target",
+        "test_missing_commit_is_not_a_pass",
+        "test_short_sha_is_an_input_error",
+        "test_cli_exit_codes"
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest capabilities/evidence_package/tests/test_bind.py -q; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     }
   ],
   "independent_verification": {

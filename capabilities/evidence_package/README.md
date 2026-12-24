@@ -17,9 +17,17 @@ python3 -m unittest discover -s capabilities/evidence_package/tests -v
 
 只读，不执行文件、清单或日志中的命令，不联网，不修改证据/信用账本。包根是显式授权输入，不允许把不受信提交中的路径直接当作授权；本工具没有提供OS沙箱、H1/H2、持久快照或并发写隔离。检查期间应保持包静止；PASS只证明本次读到的字节。依然需要可信来源、独立验收、头提交绑定和实际平台读回。
 
+## 同一产物
+
+[bind.py](bind.py) 用 `git ls-tree` 和 `git cat-file` 读取提交里的 blob，不读工作区副本，不执行清单字节。读取 blob 之前先看 `git cat-file -s`，超过单文件上限就退出 5。`--commit` 与 `--ci-head` 都必须是 40 位小写十六进制，并且相等；清单里每个路径的 SHA256 必须等于该提交中的普通文件 blob。符号链接 blob 记 `not_a_regular_blob`。没有附上检查记录或消息导出时，字节一致可以退出 0，但 `ci_run_binding`、`message_binding` 和 `s2_06` 仍是 `NOT_TESTED`。可选的 `ci-head-binding/v1` 文件不是 GitHub 作业。`head_sha` 对不上记 `ci_run_mismatch`。对上时 `ci_run_binding` 仍是 `NOT_TESTED`，并记 `ci_run_not_observed`，退出码 1。`conclusion: success` 不写阶段。可选的 `message-export/v1` 只比较 `result.artifact_manifest_sha256` 与清单文件本身的 SHA256；正文不参与绑定。摘要对不上记 `message_manifest_mismatch`，`message_binding` 为 `MISMATCH`。对上时 `message_binding` 仍是 `NOT_TESTED`，并记 `message_not_observed`，退出码 1。这份 JSON 不是平台消息。`s2_06` 恒为 `NOT_TESTED`：字节对齐不是独立验收，也不是阶段变化。
+
+```bash
+python3 capabilities/evidence_package/bind.py --repo . --commit <40hex> --ci-head <40hex> --manifest manifest.json
+```
+
 ## 地图与回滚
 
-功能地图见 [feature-map.json](feature-map.json)，覆盖契约解析、描述符边界、真实摘要核验、资源预算、只读与CLI。
+功能地图见 [feature-map.json](feature-map.json)，覆盖契约解析、描述符边界、真实摘要核验、资源预算、只读、CLI 与同一产物绑定。
 
 本次无生产写入；回滚为撤回本PR新增能力及CI job，保留原始失败和回执。不得回滚其他Agent工作区。版本1的契约先冻结在本PR，改变格式/门槛应另开版本和独立PR。
 
