@@ -54,8 +54,10 @@ def _load(name, filename):
 _MAP = _load("loop_closure_map_for_decisions", "map_coverage.py")
 _SOUL = _load("loop_closure_soul_for_decisions", "soul_readback.py")
 _ROUNDS = _load("loop_closure_rounds_for_decisions", "rounds.py")
+_SKILL = _load("loop_closure_skill_for_decisions", "skill_binding.py")
 InputError = _MAP.InputError
 canonical = _MAP.canonical
+CLAIM_TRAIL = "。．.！!？?，,;；"
 
 
 def rows(raw, label):
@@ -104,6 +106,12 @@ def _folded_text(raw):
     return _SOUL.normalize(text).strip()
 
 
+def _claim_token(text):
+    """Drop wrapping marks and a trailing sentence mark. The phrase itself stays."""
+    token = text.strip().strip("`*\"'")
+    return token.rstrip(CLAIM_TRAIL).strip().strip("`*\"'")
+
+
 def _effective_stage_claimed(surface):
     token = "effective_stage"
     start = 0
@@ -111,11 +119,14 @@ def _effective_stage_claimed(surface):
         index = surface.find(token, start)
         if index < 0:
             return False
-        rest = surface[index + len(token):].lstrip(" \t")
+        rest = surface[index + len(token):]
+        if rest[:1] in {'"', "'"}:
+            rest = rest[1:]
+        rest = rest.lstrip(" \t")
         if rest[:1] in {":", "：", "="}:
             rest = rest[1:].lstrip(" \t")
             value = rest.split("\n", 1)[0]
-            for mark in ("、", "，", ",", "。", ";", "；", "*"):
+            for mark in ("、", "，", ",", "。", ";", "；", "*", "}", "]"):
                 value = value.split(mark, 1)[0]
             folded = value.strip(" `\"'").casefold()
             if folded and folded not in NULL_STAGE and not folded.startswith("未"):
@@ -127,7 +138,9 @@ def claims_in_record(text):
     """True when a cited record's own line says a stage change already happened.
 
     A sentence that only names the phrase is not that claim.
-    ``effective_stage=null`` is not that claim. Decoded text is not returned.
+    ``effective_stage=null`` is not that claim. A JSON quote around the key
+    is still that claim. Trailing punctuation does not hide the phrase.
+    Decoded text is not returned.
     """
     if not isinstance(text, str):
         return False
@@ -135,16 +148,24 @@ def claims_in_record(text):
     for surface in _SOUL._surfaces(text):
         for line in surface.splitlines():
             stripped = line.strip().strip("`*")
-            if stripped in phrases:
+            if _claim_token(stripped) in phrases:
                 return True
             if "：" in stripped or ":" in stripped:
                 label, _, value = stripped.partition("：" if "：" in stripped else ":")
-                value = value.strip().strip("`*")
-                if value in phrases and not label.endswith(("未", "没有", "不")):
+                if _claim_token(value) in phrases and not label.endswith(("未", "没有", "不")):
                     return True
         if _effective_stage_claimed(surface):
             return True
     return False
+
+
+def _require_root(root):
+    """Reject a caller-placed symlink on the root path. System links stay."""
+    try:
+        fd = _SKILL._open_directory(root)
+    except _SKILL.InputError as error:
+        raise InputError(str(error)) from None
+    os.close(fd)
 
 
 def _system_directory_link(parent, name):
@@ -248,6 +269,7 @@ def assess_decisions(previous_raw, current_raw, root=None):
             })
         parsed = rows(current_raw, "current")
         base = Path.cwd() if root is None else Path(root)
+        _require_root(base)
         findings = []
         observed = []
         seen_pass = {}
@@ -314,7 +336,7 @@ def main(argv=None):
     try:
         previous = b"" if args.previous == "-" else _SOUL.read_record(args.previous)
         code, body = assess_decisions(previous, _SOUL.read_record(args.current), args.root)
-    except (InputError, _SOUL.InputError) as error:
+    except (InputError, _SOUL.InputError, _SKILL.InputError) as error:
         code, body = _input_error(str(error))
     sys.stdout.buffer.write(body)
     return code

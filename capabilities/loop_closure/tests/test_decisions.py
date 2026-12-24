@@ -132,8 +132,12 @@ class DecisionLogTest(unittest.TestCase):
         blob = base64.b64encode("已生效".encode()).decode("ascii")
         samples = {
             "claim.txt": ("结果：已生效\n", True),
+            "period.txt": ("结果：已生效。\n", True),
+            "line.txt": ("已生效。\n", True),
+            "json.txt": ('{"effective_stage": 2}\n', True),
             "encoded.txt": (blob + "\n", True),
             "null.txt": ("evidence_stage=null、effective_stage=null。\n", False),
+            "json-null.txt": ('{"effective_stage": null}\n', False),
             "pending.txt": ("建议先核对。配置尚未生效。\n", False),
         }
         for name, (body, applied) in samples.items():
@@ -293,6 +297,46 @@ class DecisionLogTest(unittest.TestCase):
         self.assertEqual(code, 0, loaded)
         self.assertEqual(loaded["findings"], [])
         self.assertEqual(loaded["observed"], [{"row": 1, "sha256": digest}])
+        self.assertFalse(loaded["credit_ledger"])
+
+    def test_a_caller_symlink_root_is_input_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            link = Path(directory) / "root-link"
+            link.symlink_to(REPO)
+            code, loaded = parsed(b"", row("pass").encode(), root=link)
+        self.assertEqual(code, 5)
+        self.assertEqual(loaded["result"], "INPUT_ERROR")
+        self.assertFalse(loaded["credit_ledger"])
+
+    def test_previous_dash_hold_rewrite_and_encoded_status_are_locked(self):
+        import base64
+        blob = base64.b64encode(b"PASS").decode("ascii")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            current = root / "current.log"
+            current.write_bytes(row("fail").encode() + row("pass", unit="bot.worker::other").encode())
+            first = subprocess.run(
+                [sys.executable, str(SCRIPT), "--previous", "-", "--current", str(current), "--root", str(REPO)],
+                capture_output=True, timeout=20,
+            )
+            self.assertEqual(first.returncode, 0, first.stderr)
+            held = root / "hold.log"
+            held.write_bytes(row("hold").encode())
+            rewritten = root / "rewritten.log"
+            rewritten.write_bytes(row("pass").encode())
+            changed = subprocess.run(
+                [sys.executable, str(SCRIPT), "--previous", str(held), "--current", str(rewritten), "--root", str(REPO)],
+                capture_output=True, timeout=20,
+            )
+            self.assertEqual(changed.returncode, 1)
+            self.assertEqual(json.loads(changed.stdout)["findings"][0]["finding"], "history_overwritten")
+            path = root / "status.txt"
+            path.write_text(blob + "\n", encoding="utf-8")
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            code, loaded = parsed(b"", row("pass", evidence=f"status.txt {digest}").encode(), root=root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "evidence_status", "detail": "1"}, loaded["findings"])
+        self.assertNotIn(blob, json.dumps(loaded))
         self.assertFalse(loaded["credit_ledger"])
 
     def test_an_encoded_status_inside_a_sentence_is_still_evidence(self):
