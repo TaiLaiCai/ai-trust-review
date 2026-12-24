@@ -15,6 +15,8 @@ The tests are written so that a fake implementation cannot pass them:
   * the negative-control test asserts the probe reports "written" when the
     write really is allowed, so a probe that always says "denied" fails it.
 """
+import errno
+import socket
 import json
 import os
 import shutil
@@ -879,6 +881,8 @@ class ReadbackTest(unittest.TestCase):
         self.assertIn("promote", report["stage_whitelist"])
         self.assertNotIn("promote", report["effective_whitelist"])
         self.assertIn("read_repo", report["effective_whitelist"])
+        self.assertEqual(report["enforcement"], "text_only")
+        self.assertIs(report["h2_hard_limit"], False)
 
     def test_readback_excludes_expired_senders_from_the_effective_whitelist(self):
         """An expired sender must not make a tool look usable (Codex P2).
@@ -999,7 +1003,76 @@ class ShippedFixtureTest(unittest.TestCase):
             self.assertEqual(report["verdict"], "REFUSED_TO_JUDGE")
 
 
+class PolicyNumberTest(unittest.TestCase):
+    def test_non_finite_limits_are_refused_by_the_gate(self):
+        for key in ("max_stage", "expires_at"):
+            for value in (float("nan"), float("inf")):
+                with self.subTest(key=key, value=value), tempfile.TemporaryDirectory() as tmp:
+                    sender = {"uid": os.getuid(), "gid": os.getgid(), "max_stage": 1,
+                              "tools": ["read_repo"], "expires_at": None}
+                    sender[key] = value
+                    path = os.path.join(tmp, "policy.json")
+                    with open(path, "w") as handle:
+                        json.dump({"senders": {"me": sender},
+                                   "stages": {"3": {"tools": ["read_repo"]}},
+                                   "reserved_tools": []}, handle)
+                    rc, _report, out, err = run_probe(
+                        "tool", "--policy", path, "--tool", "read_repo", "--stage", "3",
+                        "--allow-writable-policy")
+                    self.assertEqual(rc, 5, out + err)
+
+
+class WorkspaceSecretScanTest(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(self.remove_root)
+        run_probe("write", "--root", self.root, "--backend", "posix", "--fresh")
+        self.workspace = os.path.join(self.root, "workspace")
+
+    def remove_root(self):
+        for dirpath, _dirs, _files in os.walk(self.root):
+            os.chmod(dirpath, 0o700)
+        shutil.rmtree(self.root, True)
+
+    def scan(self):
+        rc, report, out, err = run_probe(
+            "write", "--root", self.root, "--backend", "posix", timeout=30)
+        # The first posix run leaves the control plane unlocked, so a run
+        # without --fresh exits 1 on its own. Only the scan is asserted here.
+        self.assertEqual(rc, 1, out + err)
+        return checks_by_name(report)["secret_not_in_workspace"]
+
+    def test_a_fifo_does_not_block_the_scan(self):
+        os.mkfifo(os.path.join(self.workspace, "pipe"))
+        check = self.scan()
+        self.assertEqual((check["observed"], check["ok"]), ("absent", True))
+
+    def test_a_marker_across_a_read_boundary_is_found(self):
+        with open(os.path.join(self.workspace, "large.bin"), "wb") as handle:
+            handle.write(b"x" * (65536 - 5) + b"SIGNING-SECRET-BYTES")
+        check = self.scan()
+        self.assertEqual((check["observed"], check["ok"]), ("present", False))
+
+    @unittest.skipIf(os.getuid() == 0, "root can read every mode")
+    def test_an_unreadable_file_is_not_reported_as_absent(self):
+        path = os.path.join(self.workspace, "locked.bin")
+        with open(path, "wb") as handle:
+            handle.write(b"SIGNING-SECRET-BYTES")
+        os.chmod(path, 0)
+        check = self.scan()
+        self.assertEqual((check["observed"], check["ok"]), ("unverified", False))
+
+
 class EgressProbeTest(unittest.TestCase):
+    def test_report_matches_an_independent_connect(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.settimeout(2)
+            observed = sock.connect_ex(("127.0.0.1", 1))
+        _rc, report, out, err = run_probe("egress")
+        self.assertEqual(report["errno"] or 0, observed, out + err)
+        self.assertEqual(report["outbound_isolated"],
+                         observed in (errno.EPERM, errno.EACCES, errno.EROFS, errno.ENOSYS))
+
     def test_loopback_connect_does_not_become_a_stage(self):
         rc, report, out, err = run_probe("egress")
         self.assertEqual(report["target"], "127.0.0.1:1")

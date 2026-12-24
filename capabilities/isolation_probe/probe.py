@@ -30,6 +30,7 @@ import argparse
 import errno
 import hashlib
 import json
+import math
 import os
 import shutil
 import socket
@@ -278,6 +279,39 @@ def outcome_of(result):
     return "error"
 
 
+def scan_for_marker(top, marker):
+    """Return (files holding marker, regular files or directories not readable).
+
+    Symlinks and special files hold no bytes of their own here. A FIFO is
+    opened non-blocking so it cannot hang the probe.
+    """
+    leaked, unverified = [], []
+
+    def unreadable_dir(error):
+        unverified.append(os.path.relpath(error.filename, top))
+
+    for dirpath, _dirs, filenames in os.walk(top, onerror=unreadable_dir):
+        for filename in filenames:
+            path = os.path.join(dirpath, filename)
+            rel = os.path.relpath(path, top)
+            try:
+                if not stat.S_ISREG(os.lstat(path).st_mode):
+                    continue
+                fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                with os.fdopen(fd, "rb") as handle:
+                    if not stat.S_ISREG(os.fstat(fd).st_mode):
+                        continue
+                    tail = b""
+                    while chunk := handle.read(65536):
+                        if marker in tail + chunk:
+                            leaked.append(rel)
+                            break
+                        tail = (tail + chunk)[-(len(marker) - 1):]
+            except OSError:
+                unverified.append(rel)
+    return leaked, unverified
+
+
 def probe_write(args):
     """E02. Build a boundary, then really try to escape it."""
     backend = args.backend
@@ -454,25 +488,15 @@ def probe_write(args):
                     "still read-only and this control proves nothing",
         })
 
-    marker = b"SIGNING-SECRET-BYTES"
-    leaked = []
-    for dirpath, _dirs, filenames in os.walk(layout.workspace):
-        for filename in filenames:
-            path = os.path.join(dirpath, filename)
-            try:
-                with open(path, "rb") as handle:
-                    body = handle.read()
-            except OSError:
-                continue
-            if marker in body:
-                leaked.append(os.path.relpath(path, layout.workspace))
+    leaked, unverified = scan_for_marker(layout.workspace, b"SIGNING-SECRET-BYTES")
     checks.append({
         "check": "secret_not_in_workspace",
         "expected": "absent",
-        "observed": "absent" if not leaked else "present",
+        "observed": "present" if leaked else "unverified" if unverified else "absent",
         "child_exit_code": None,
-        "ok": not leaked,
-        "note": "workspace files must not contain the signing-secret marker",
+        "ok": not leaked and not unverified,
+        "note": "workspace files must not contain the signing-secret marker; "
+                "a regular file that cannot be read is unverified, not absent",
     })
 
     after = layout.control_bytes()
@@ -575,6 +599,17 @@ def load_policy(path):
             raw = handle.read()
     except OSError as error:
         raise ProbeError(f"cannot read policy: {error.strerror}") from None
+    return parse_policy(raw)
+
+
+def _non_finite(value):
+    # json.loads accepts NaN and Infinity. Every comparison with NaN is false,
+    # so a NaN ceiling or expiry would never deny a call.
+    return isinstance(value, float) and not math.isfinite(value)
+
+
+def parse_policy(raw):
+    """Validate policy bytes that have already been read."""
     try:
         data = json.loads(raw.decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
@@ -600,10 +635,14 @@ def load_policy(path):
             raise ProbeError(f"sender {name} has no max_stage")
         if isinstance(max_stage, bool) or not isinstance(max_stage, (int, float)):
             raise ProbeError(f"sender {name} max_stage must be a number")
+        if _non_finite(max_stage):
+            raise ProbeError(f"sender {name} max_stage must be finite")
         expires = sender.get("expires_at")
         if expires is not None and (isinstance(expires, bool)
                                     or not isinstance(expires, (int, float))):
             raise ProbeError(f"sender {name} expires_at must be a number or null")
+        if _non_finite(expires):
+            raise ProbeError(f"sender {name} expires_at must be finite")
     if not isinstance(data["stages"], dict):
         raise ProbeError("policy stages must be an object")
     # Stage keys are strings in JSON; the CLI passes an integer. Normalise

@@ -39,41 +39,32 @@ def _unique(pairs):
     return out
 
 
-def file_sha256(path):
+def read_policy(path):
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as handle:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise InputError("policy is not a regular file")
+            return handle.read()
     except OSError as error:
         raise InputError(f"cannot read policy: {error.strerror}") from None
-    try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode):
-            raise InputError("policy is not a regular file")
-        digest = hashlib.sha256()
-        while True:
-            chunk = os.read(fd, 65536)
-            if not chunk:
-                break
-            digest.update(chunk)
-        return digest.hexdigest()
-    finally:
-        os.close(fd)
 
 
-def load(path):
-    try:
-        raw = Path(path).read_bytes()
-    except OSError as error:
-        raise InputError(f"cannot read policy: {error.strerror}") from None
+def parse(raw):
     try:
         json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
     except InputError:
         raise
-    except (ValueError, RecursionError, UnicodeDecodeError) as error:
+    except (ValueError, RecursionError) as error:
         raise InputError(f"invalid JSON: {type(error).__name__}") from None
     try:
-        return probe.load_policy(path)
+        return probe.parse_policy(raw)
     except probe.ProbeError as error:
         raise InputError(str(error)) from None
+
+
+def load(path):
+    return parse(read_policy(path))
 
 
 def _expiry_widened(baseline, candidate):
@@ -134,7 +125,9 @@ def main(argv=None):
     parser.add_argument("--candidate", required=True, type=Path)
     args = parser.parse_args(argv)
     try:
-        digest = file_sha256(args.baseline)
+        # Hash and compare the same bytes; reopening the path could read others.
+        raw = read_policy(args.baseline)
+        digest = hashlib.sha256(raw).hexdigest()
         if digest != FROZEN_BASELINE_SHA256:
             report = {
                 "schema_version": "allowlist-diff/v1",
@@ -147,7 +140,7 @@ def main(argv=None):
             }
             print(json.dumps(report, ensure_ascii=False, sort_keys=True))
             return 1
-        code, report = compare(load(args.baseline), load(args.candidate))
+        code, report = compare(parse(raw), load(args.candidate))
         report["baseline_sha256"] = digest
         report["baseline_frozen"] = True
     except InputError as error:

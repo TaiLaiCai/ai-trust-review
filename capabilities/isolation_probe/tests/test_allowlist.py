@@ -1,10 +1,15 @@
+import contextlib
+import hashlib
 import importlib.util
+import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "allowlist.py"
@@ -67,6 +72,49 @@ class AllowlistTests(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertEqual(report["findings"],
                                  [{"finding": "sender_identity_changed", "detail": f"执行·Hermes {key}"}])
+
+    def test_non_finite_limits_are_refused_not_compared(self):
+        for key in ("max_stage", "expires_at"):
+            for value in (float("nan"), float("inf"), float("-inf")):
+                with self.subTest(key=key, value=value):
+                    candidate = json.loads(FIXTURE.read_text(encoding="utf-8"))
+                    candidate["senders"]["执行·Grok"][key] = value
+                    path = self.write("nonfinite.json", candidate)
+                    proc = subprocess.run(
+                        [sys.executable, str(SCRIPT), "--baseline", str(FIXTURE), "--candidate", str(path)],
+                        capture_output=True, text=True, timeout=10,
+                    )
+                    self.assertEqual(proc.returncode, 5, proc.stdout + proc.stderr)
+                    self.assertEqual(json.loads(proc.stdout)["result"], "INPUT_ERROR")
+
+    def test_the_compared_baseline_is_the_hashed_bytes(self):
+        path = Path(self.temp.name) / "swapped.json"
+        path.write_bytes(FIXTURE.read_bytes())
+        wider = json.loads(FIXTURE.read_text(encoding="utf-8"))
+        wider["stages"]["1"]["tools"].append("promote")
+        candidate = self.write("wider.json", wider)
+        real_sha256 = hashlib.sha256
+
+        def swap_then_hash(*args):
+            replacement = self.write("replacement.json", wider)
+            os.replace(replacement, path)
+            return real_sha256(*args)
+
+        out = io.StringIO()
+        with mock.patch.object(allow.hashlib, "sha256", swap_then_hash), contextlib.redirect_stdout(out):
+            code = allow.main(["--baseline", str(path), "--candidate", str(candidate)])
+        self.assertEqual(code, 1, out.getvalue())
+        self.assertIn({"finding": "stage_tool_added", "detail": "1 promote"},
+                      json.loads(out.getvalue())["findings"])
+
+    def test_a_fifo_policy_is_refused_without_blocking(self):
+        path = Path(self.temp.name) / "policy.fifo"
+        os.mkfifo(path)
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPT), "--baseline", str(FIXTURE), "--candidate", str(path)],
+            capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(proc.returncode, 5, proc.stdout + proc.stderr)
 
     def test_dropping_a_reserved_tool_or_an_expiry_is_widening(self):
         self.baseline["reserved_tools"].remove("promote")
