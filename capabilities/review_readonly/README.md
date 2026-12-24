@@ -41,7 +41,7 @@ snapshot 输出固定 `schema_version`、绝对 `root`、`files`（规范 POSIX 
 python3 capabilities/review_readonly/target_path.py --root . --path capabilities/review_readonly --expect dir
 ```
 
-[original_bytes.py](original_bytes.py) 比较原文件和交付文件的字节。两边都有非空白正文且相同则退出 0。空文件、只有空白，或只剩 Cf 记 `blank_bytes`，退出 1。整份只是 `PASS`、`exit 0`、`已生效` 或全角 `ＰＡＳＳ`，包括整段编码，缺填充的 base64 也算，`UEFTUw` 与 `RkFJTA` 也算，记 `status_bytes`，退出 1。`简介。` 不是这条。文件名是源文件且正文只是空操作或 `return 1` 时记 `noop_bytes`。条件依赖参数的分支，例如 `if (x > 0)`，不是空操作。后缀大小写不敏感。`.py` 解析失败时不按空操作处理。交付的每一行都是原行加上行号前缀（`cat -n` 的制表符，或 `数字|`）时，记 `line_numbers_written_back`，退出 1。其他差异记 `bytes_differ`。两个文件都不改。符号链接不跟随，退出 5。状态词和空操作判断写在本文件，不导入尚未合入的 `map_coverage.py` 或 `business_dimensions.py`。同一次进程读到的相同字节不是独立读回，`independent_readback` 恒为 `NOT_TESTED`。退出 0 不是独立读回，也不是阶段变化。
+[original_bytes.py](original_bytes.py) 比较原文件和交付文件的字节。两边都有非空白正文且相同则退出 0。空文件、只有空白，或只剩 Cf 记 `blank_bytes`，退出 1。整份只是 `PASS`、`exit 0`、`已生效` 或全角 `ＰＡＳＳ`，包括整段编码，缺填充的 base64 也算，`UEFTUw` 与 `RkFJTA` 也算，记 `status_bytes`，退出 1。`简介。` 不是这条。文件名是源文件且正文只是空操作或 `return 1` 时记 `noop_bytes`。条件依赖参数的分支，例如 `if (x > 0)`，不是空操作。后缀大小写不敏感。`.py` 解析失败时不按空操作处理。交付的每一行都是原行加上行号前缀（`cat -n` 的制表符，或 `数字|`）时，记 `line_numbers_written_back`，退出 1。其他差异记 `bytes_differ`。两个文件都不改。最后一段是符号链接时不跟随，退出 5。父目录或更前面的祖先是符号链接时，仍读取打开后的普通文件。状态词和空操作判断写在本文件，不导入尚未合入的 `map_coverage.py` 或 `business_dimensions.py`。同一次进程读到的相同字节不是独立读回，`independent_readback` 恒为 `NOT_TESTED`。退出 0 不是独立读回，也不是阶段变化。
 
 ```bash
 python3 capabilities/review_readonly/original_bytes.py --original FILE --delivered FILE

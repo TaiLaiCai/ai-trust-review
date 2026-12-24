@@ -12,8 +12,9 @@ only a no-op is not a delivery. Status and no-op checks are local to this
 file. They do not import an unmerged map or dimension checker.
 
 Exit codes: 0 non-empty prose matches; 1 they do not, both files are
-empty or whitespace, or the whole file is only a status word; 5 a path
-cannot be read.
+empty or whitespace, or the whole file is only a status word; 5 the last
+path component cannot be read. A symlink is refused only as that last
+component. A parent or ancestor symlink is still opened.
 """
 import argparse
 import ast

@@ -128,6 +128,20 @@ class OriginalBytesTests(unittest.TestCase):
         code, report = original.assess(constant, constant_copy)
         self.assertEqual(code, 1)
         self.assertEqual(report["finding"], "noop_bytes")
+        for name, text in (
+            ("noop.sh", "#!/bin/sh\nreturn 1\n"),
+            ("exit.sh", "#!/bin/sh\nexit 1\n"),
+            ("noop.c", "int main(){ return 1; }\n"),
+            ("noop.go", "package main\nfunc main() { return }\n"),
+        ):
+            source = self.root / name
+            source.write_text(text, encoding="utf-8")
+            copy = self.root / ("copy-" + name)
+            copy.write_bytes(source.read_bytes())
+            code, report = original.assess(source, copy)
+            self.assertEqual(code, 1, name)
+            self.assertEqual(report["finding"], "noop_bytes", name)
+            self.assertEqual(report["independent_readback"], "NOT_TESTED")
 
     def test_cat_n_prefixes_are_line_numbers_written_back(self):
         numbered = self.root / "numbered.txt"
@@ -160,6 +174,22 @@ class OriginalBytesTests(unittest.TestCase):
         os.symlink(outside, link)
         with self.assertRaises(original.InputError):
             original.assess(self.source, link)
+
+    def test_a_parent_symlink_is_still_read(self):
+        real = self.root / "real"
+        real.mkdir()
+        original_file = real / "note.txt"
+        delivered = real / "copy.txt"
+        original_file.write_bytes(b"alpha\nbeta\n")
+        delivered.write_bytes(b"alpha\nbeta\n")
+        alias = self.root / "alias"
+        os.symlink(real, alias)
+        code, report = original.assess(alias / "note.txt", alias / "copy.txt")
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+        self.assertTrue(report["same_bytes"])
+        self.assertEqual(report["independent_readback"], "NOT_TESTED")
+        self.assertFalse(report["files_modified"])
 
     def test_cli_exit_codes_match_the_finding(self):
         copy = self.root / "copy.txt"
