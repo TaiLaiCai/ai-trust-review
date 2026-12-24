@@ -17,6 +17,14 @@ python3 -m unittest discover -s capabilities/evidence_package/tests -v
 
 只读，不执行文件、清单或日志中的命令，不联网，不修改证据/信用账本。包根是显式授权输入，不允许把不受信提交中的路径直接当作授权；本工具没有提供OS沙箱、H1/H2、持久快照或并发写隔离。检查期间应保持包静止；PASS只证明本次读到的字节。依然需要可信来源、独立验收、头提交绑定和实际平台读回。
 
+## 编码传输
+
+[encoded_transfer.py](encoded_transfer.py) 读取 `encoded-transfer/v1`：base64 载荷、声明的字节数和声明的 SHA256。训练者对解码后的字节重算长度和 SHA256，不采用载荷里印出的摘要。解码字节与原文件相同、声明与重算一致、且两边都不是空、纯空白、只剩 Cf，或整份只是状态词，才退出 0。空、纯空白或只剩 Cf 记 `blank_transfer`。整份只是 `PASS`、`exit 0`、`已生效` 或全角 `ＰＡＳＳ`，包括整段编码，记 `status_transfer`。`简介。` 不是这条。原文件名是源文件且正文只是空操作或 `return 1` 时记 `noop_transfer`。没有花括号的 `.js` 或 `.c` 若只有 `return 1`，也是这条。花括号源文件看外层语句，嵌套块里的 `return 1` 不能把外层的 `puts` 收成空操作。`if (puts("run"))` 这种块头里的调用也不是空操作。函数默认参数、装饰器和类基类里的调用同样不是空操作。shell 源文件若只有 `exit 1` 或 `return 1`，记 `noop_transfer`。`.py` 解析失败时不按空操作处理。传输 JSON 嵌套过深退出 5。声明与重算不一致记 `declared_digest_mismatch`。非空白片段相同但字节不同记 `chat_reflow`，不能按聊天排版拼回原日志。截断或非法 base64 记 `truncated_or_invalid_encoding`。载荷是数据，不执行。路径含空字节，或文件是符号链接，退出 5。状态词和空操作判断写在本文件，不导入尚未合入的 `map_coverage.py` 或 `business_dimensions.py`。`independent_readback` 与 `s2_06` 恒为 `NOT_TESTED`。退出 0 不是独立读回，也不是阶段变化。
+
+```bash
+python3 capabilities/evidence_package/encoded_transfer.py --original FILE --transfer transfer.json
+```
+
 ## 地图与回滚
 
 功能地图见 [feature-map.json](feature-map.json)，覆盖契约解析、描述符边界、真实摘要核验、资源预算、只读与CLI。
