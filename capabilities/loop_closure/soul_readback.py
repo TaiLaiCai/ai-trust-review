@@ -143,19 +143,25 @@ def claims_applied(text):
 def field_present(text, label):
     """True when the label is a field, not a bare or negated substring."""
     start = 0
+    width = len(label)
     while True:
         index = text.find(label, start)
         if index < 0:
             return False
-        after = text[index + len(label):index + len(label) + 1]
-        before = text[:index]
-        negated = before.endswith(("未", "没有", "不"))
-        if after in {":", "："} and not negated:
-            rest = text[index + len(label) + 1:]
-            value = rest.split("\n", 1)[0].strip()
-            if value:
+        after = index + width
+        colon = after < len(text) and text[after] in ":："
+        negated = (
+            text.endswith("未", 0, index)
+            or text.endswith("没有", 0, index)
+            or text.endswith("不", 0, index)
+        )
+        if colon and not negated:
+            line_end = text.find("\n", after + 1)
+            if line_end < 0:
+                line_end = len(text)
+            if any(not ch.isspace() for ch in text[after + 1:line_end]):
                 return True
-        start = index + len(label)
+        start = index + width
 
 
 def _py_constant_expr(node):
@@ -229,18 +235,81 @@ def _shell_noop(raw):
     return not statements or all(item in SHELL_NOOP for item in statements)
 
 
+def _strip_block_comments(text):
+    """Remove /* */ comments in one scan. An unterminated opener drops the rest."""
+    parts = []
+    start = 0
+    while True:
+        opened = text.find("/*", start)
+        if opened < 0:
+            parts.append(text[start:])
+            return "".join(parts)
+        parts.append(text[start:opened])
+        closed = text.find("*/", opened + 2)
+        if closed < 0:
+            return "".join(parts)
+        start = closed + 2
+
+
+def _without_line_comments(text):
+    lines = []
+    for line in text.splitlines():
+        lines.append(line.split("//", 1)[0])
+    return "\n".join(lines)
+
+
+def _constant_piece(piece):
+    compact = " ".join(piece.split())
+    return not compact or CONSTANT_RETURN.fullmatch(compact) is not None
+
+
+def _brace_statements_noop(text):
+    """True when every brace body is empty or a constant return. Headers are not run."""
+    buf = []
+    depth = 0
+    saw_brace = False
+
+    def flush(header):
+        pieces = "".join(buf).split(";")
+        if header:
+            body = pieces[:-1]
+            head = pieces[-1].strip()
+            if any(not _constant_piece(piece) for piece in body):
+                return False
+            return True if head or not body else True
+        return all(_constant_piece(piece) for piece in pieces)
+
+    for char in text:
+        if char == "{":
+            if not flush(True):
+                return False
+            buf = []
+            depth += 1
+            saw_brace = True
+        elif char == "}":
+            if depth == 0 or not flush(False):
+                return False
+            buf = []
+            depth -= 1
+        else:
+            buf.append(char)
+    if depth != 0:
+        return False
+    if not saw_brace:
+        return None
+    return flush(False)
+
+
 def _js_noop(raw):
     try:
         text = raw.decode("utf-8")
     except UnicodeError:
         return True
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    lines = []
-    for line in text.splitlines():
-        stripped = line.split("//", 1)[0].strip()
-        if stripped:
-            lines.append(stripped)
-    body = " ".join(lines).strip()
+    text = _without_line_comments(_strip_block_comments(text))
+    braced = _brace_statements_noop(text)
+    if braced is not None:
+        return braced
+    body = " ".join(text.split()).strip()
     return body in ("", ";", "true;", "false;", "null;", "undefined;", "void 0;")
 
 
@@ -249,30 +318,13 @@ def _go_noop(raw):
         text = raw.decode("utf-8")
     except UnicodeError:
         return True
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    text = re.sub(r"//.*?$", "", text, flags=re.M)
-    text = re.sub(
-        r"func\s+(?:\([^)]*\)\s*)?[A-Za-z0-9_]+\s*\([^)]*\)(?:\s*[A-Za-z0-9_.*\[\]]+)?\s*\{\s*\}",
-        "",
-        text,
-    )
+    text = _without_line_comments(_strip_block_comments(text))
     text = re.sub(r"package\s+[A-Za-z0-9_]+", "", text)
     text = re.sub(r"import\s+(?:\([^)]*\)|\"[^\"]*\")", "", text)
+    braced = _brace_statements_noop(text)
+    if braced is not None:
+        return braced
     return not text.strip()
-
-
-def _innermost_bodies(text):
-    bodies = []
-    stack = []
-    for index, char in enumerate(text):
-        if char == "{":
-            stack.append(index + 1)
-        elif char == "}" and stack:
-            start = stack.pop()
-            body = text[start:index]
-            if "{" not in body:
-                bodies.append(body)
-    return bodies
 
 
 def _brace_noop(raw):
@@ -280,17 +332,12 @@ def _brace_noop(raw):
         text = raw.decode("utf-8")
     except UnicodeError:
         return True
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    text = re.sub(r"//.*?$", "", text, flags=re.M)
+    text = _without_line_comments(_strip_block_comments(text))
     text = re.sub(r'"(?:\\.|[^"\\])*"', '""', text)
-    bodies = _innermost_bodies(text)
-    if not bodies:
+    braced = _brace_statements_noop(text)
+    if braced is None:
         return True
-    for body in bodies:
-        compact = " ".join(body.split())
-        if compact and CONSTANT_RETURN.fullmatch(compact) is None:
-            return False
-    return True
+    return braced
 
 
 def file_is_noop(relative, raw):

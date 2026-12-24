@@ -12,6 +12,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -236,6 +237,41 @@ class SoulReadbackTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn({"finding": "readback_not_file", "detail": "readback.md"}, loaded["findings"])
         self.assertFalse(loaded["executed"])
+
+    def test_a_constant_return_stub_is_not_a_readback(self):
+        cases = {
+            "js": "/*\n" + TEXT + "*/\nfunction probe() { return 1; }\n",
+            "go": "/*\n" + TEXT + "*/\npackage probe\nfunc probe() int { return 1 }\n",
+        }
+        for suffix, text in cases.items():
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                code, loaded = parsed(
+                    write(root, f"source.{suffix}", text),
+                    write(root, f"readback.{suffix}", text),
+                    root,
+                )
+            self.assertEqual(code, 1, suffix)
+            self.assertIn({"finding": "source_noop", "detail": f"source.{suffix}"}, loaded["findings"])
+            self.assertIn({"finding": "readback_noop", "detail": f"readback.{suffix}"}, loaded["findings"])
+            self.assertEqual(loaded["s1_02"], "NOT_TESTED")
+
+    def test_a_statement_outside_an_inner_block_is_not_a_noop(self):
+        text = "/*\n" + TEXT + "*/\nint main() { if (1) {} puts(\"real operation\"); return 0; }\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code, loaded = parsed(write(root, "source.c", text), write(root, "readback.c", text), root)
+        self.assertEqual(code, 0)
+        self.assertEqual(loaded["findings"], [])
+        self.assertEqual(loaded["s1_02"], "NOT_TESTED")
+
+    def test_repeated_labels_and_unterminated_comments_stay_bounded(self):
+        labels = "团队" * 200000
+        comments = ("/*\n" + TEXT + "*/\n") + ("/*x" * 80000)
+        started = time.perf_counter()
+        self.assertFalse(soul.field_present(labels, "团队"))
+        self.assertTrue(soul.file_is_noop("source.js", comments.encode("utf-8")))
+        self.assertLess(time.perf_counter() - started, 5)
 
     def test_cli_exit_codes_match_the_finding(self):
         with tempfile.TemporaryDirectory() as directory:
