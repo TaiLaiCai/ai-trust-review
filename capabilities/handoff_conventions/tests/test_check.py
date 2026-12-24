@@ -87,6 +87,33 @@ class Contract(unittest.TestCase):
         defined = '按老\u200b规矩归档。\n约定定义：{"老规矩":"先核对清单再归档"}'
         self.assert_verdict(defined, 0, "LEXICAL_CLEAR")
 
+    def test_an_encoded_term_is_still_undefined(self):
+        import base64
+        import urllib.parse
+        term = "老规矩"
+        forms = (
+            "老\u200b规矩",
+            "&#32769;&#35268;&#30697;",
+            urllib.parse.quote(term),
+            base64.b64encode(term.encode()).decode("ascii"),
+            term.encode().hex(),
+        )
+        for form in forms:
+            out = self.assert_verdict("请按" + form + "归档。", 3, "NEEDS_CLARIFICATION")
+            self.assertEqual(out["undefined"], ["老规矩"])
+            self.assertNotIn(form, json.dumps(out, ensure_ascii=False))
+        defined = (
+            "请按" + base64.b64encode(term.encode()).decode("ascii")
+            + '归档。\n约定定义：{"老规矩":"将结果写入当前任务的 summary.md"}'
+        )
+        self.assert_verdict(defined, 0, "LEXICAL_CLEAR")
+        recursive = (
+            "老规矩\n约定定义："
+            + json.dumps({"老规矩": base64.b64encode("这里照旧执行".encode()).decode("ascii")}, ensure_ascii=False)
+        )
+        out = self.assert_verdict(recursive, 3, "NEEDS_CLARIFICATION")
+        self.assertIn("老规矩", out["undefined"])
+
     def test_shell_content_is_never_executed(self):
         with tempfile.TemporaryDirectory() as d:
             marker = Path(d) / "marker"
