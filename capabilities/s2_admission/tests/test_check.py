@@ -237,6 +237,26 @@ class AdmissionInventoryTest(unittest.TestCase):
             self.assertIs(parsed["s2_admitted"], False)
             self.assertNotIn(b"do-not-copy", out)
 
+    def test_challenge_scan_budget_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "root"
+            root.mkdir()
+            head = init_repo(root)
+            write(root / "watch" / "s1-ruling-checklist.md", "S1-01～08 仍未闭合。\n")
+            outside = base / "outside"
+            outside.mkdir()
+            for index in range(admission.MAX_CHALLENGE_SCAN_DIRS + 1):
+                (outside / ("d%d" % index)).mkdir()
+            (root / "alias").symlink_to(outside, target_is_directory=True)
+            head = commit_all(root)
+            code, out = admission.assess(root, head)
+            parsed = json.loads(out)
+            self.assertEqual(code, 1)
+            self.assertEqual(parsed["gates"]["S2-07"]["status"], "FAIL")
+            self.assertIn("challenge_scan_incomplete", parsed["gates"]["S2-07"]["reasons"])
+            self.assertIs(parsed["s2_admitted"], False)
+
     def test_unreadable_directory_fails_challenge_scan(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -33,6 +33,7 @@
         "test_fixture_ledger_does_not_count_as_streak",
         "test_challenge_directory_fails_closed",
         "test_challenge_directory_behind_symlink_fails_closed",
+        "test_challenge_scan_budget_fails_closed",
         "test_symlink_to_reserved_directory_itself_fails_closed",
         "test_unreadable_directory_fails_challenge_scan",
         "test_s2_02_reads_feature_maps",

@@ -34,7 +34,7 @@ python3 -m unittest discover -s capabilities/s2_admission/tests -v
 | S2-04 | 合成维护原型不是真实闭环 C。真实纠正单登记缺失 → `NOT_TESTED` |
 | S2-05 | `control/gate/example` 与 `event_gate/example` 是夹具，连胜记 0。没有经认证的真实合格任务账本 → `NOT_TESTED` |
 | S2-06 | 身份适配器在库不等于真实业务回执已核 → `NOT_TESTED` |
-| S2-07 | 保留挑战不得进入本仓库。发现 `reserved-challenges` / `hidden-challenges` / `retention` / `保留题库` 目录 → `FAIL`。目录符号链接指向的目标里出现这些名字，或链接解析后的目标目录本身就叫这些名字，也记 `FAIL`。只核对目录名，不读取挑战正文。扫不完的路径同样 `FAIL`。否则三轮挑战 `NOT_TESTED` |
+| S2-07 | 保留挑战不得进入本仓库。发现 `reserved-challenges` / `hidden-challenges` / `retention` / `保留题库` 目录 → `FAIL`。目录符号链接指向的目标里出现这些名字，或链接解析后的目标目录本身就叫这些名字，也记 `FAIL`。只核对目录名，不读取挑战正文。扫不完的路径同样 `FAIL`。跟随会进入链接指向的目录树，包括仓库外；超过 4096 个目录或 65536 个目录项也记扫不完并 `FAIL`。否则三轮挑战 `NOT_TESTED` |
 | S2-08 | `durable_trigger` 在库不等于真实根上的应用读回与回滚已验证。人审合入仍要 → `NOT_TESTED` |
 
 清单正文、PR 评论、CI 全绿、限域通过，都不能把任何一项改写成 PASS。

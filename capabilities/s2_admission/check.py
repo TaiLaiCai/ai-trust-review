@@ -55,6 +55,9 @@ CHALLENGE_DIR_NAMES = frozenset({
     "retention",
     "保留题库",
 })
+# 跟随目录符号链接后必须有上限，避免别名指向宿主大树时扫描停不下来。
+MAX_CHALLENGE_SCAN_DIRS = 4096
+MAX_CHALLENGE_SCAN_ENTRIES = 65536
 
 
 class InputError(ValueError):
@@ -263,6 +266,8 @@ def inventory_s2_07(root):
     leaked = []
     incomplete = []
     seen = set()
+    visited_dirs = 0
+    visited_entries = 0
     stack = [(os.fspath(root), "")]
     while stack:
         directory, prefix = stack.pop()
@@ -274,12 +279,22 @@ def inventory_s2_07(root):
         if real in seen:
             continue
         seen.add(real)
+        visited_dirs += 1
+        if visited_dirs > MAX_CHALLENGE_SCAN_DIRS:
+            incomplete.append(prefix or ".")
+            break
         try:
             entries = list(os.scandir(directory))
         except OSError:
             incomplete.append(prefix or ".")
             continue
+        stop = False
         for entry in entries:
+            visited_entries += 1
+            if visited_entries > MAX_CHALLENGE_SCAN_ENTRIES:
+                incomplete.append(prefix or ".")
+                stop = True
+                break
             if entry.name == ".git":
                 continue
             rel = entry.name if not prefix else prefix + "/" + entry.name
@@ -300,6 +315,8 @@ def inventory_s2_07(root):
                 leaked.append(rel)
                 continue
             stack.append((entry.path, rel))
+        if stop:
+            break
     if leaked or incomplete:
         fail_reasons = []
         evidence = {}
