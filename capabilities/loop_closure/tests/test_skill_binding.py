@@ -152,6 +152,12 @@ class SkillBindingTest(unittest.TestCase):
             self.assertIsNone(loaded["observed_file_sha256"])
             self.assertEqual(loaded["skill_view"], "NOT_TESTED")
 
+    def test_a_nul_in_the_skill_path_is_an_input_error(self):
+        code, loaded = parsed(record(skill_path="\u0000bad"))
+        self.assertEqual(code, 5)
+        self.assertEqual(loaded["result"], "INPUT_ERROR")
+        self.assertEqual(loaded["skill_view"], "NOT_TESTED")
+
     def test_a_non_string_discovery_is_an_input_error(self):
         code, loaded = parsed(record(discovery=["profile_session"]))
         self.assertEqual(code, 5)
@@ -179,6 +185,14 @@ class SkillBindingTest(unittest.TestCase):
         self.assertEqual(broken.returncode, 5)
         self.assertEqual(json.loads(broken.stdout)["result"], "INPUT_ERROR")
         self.assertEqual(broken.stderr, b"")
+        nul = root / "nul.json"
+        nul.write_bytes(record(skill_path="\u0000bad"))
+        nulled = subprocess.run(
+            [sys.executable, str(SCRIPT), "--record", str(nul), "--root", str(root)],
+            capture_output=True, timeout=20)
+        self.assertEqual(nulled.returncode, 5)
+        self.assertEqual(json.loads(nulled.stdout)["result"], "INPUT_ERROR")
+        self.assertEqual(nulled.stderr, b"")
         missing = subprocess.run(
             [sys.executable, str(SCRIPT), "--record", str(root / "missing.json"), "--root", str(root)],
             capture_output=True, timeout=20)

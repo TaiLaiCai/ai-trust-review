@@ -68,7 +68,7 @@ python3 capabilities/loop_closure/ticket_tree.py --root . --ticket ticket.json
 
 [skill_binding.py](skill_binding.py) 读取 `skill-binding/v2`。磁盘上有文件、或全局安装，都不是这个 profile 的 `skill_view`。`profile_session` 只核对点名的普通文件字节。哈希一致仍记 `session_not_observed`，因为这次没有读到会话里的技能视图。reset 之后不能沿用旧的 profile id。文件不执行。`skill_view` 恒为 `NOT_TESTED`。退出 0 不是阶段，也不是 S1-01 或 S1-03 通过。
 
-记录、根目录和技能路径都不跟随调用方放置的符号链接。`discovery` 不是允许的字符串时退出 5。超过 1MiB 的技能文件不当成普通文件。
+记录、根目录和技能路径都不跟随调用方放置的符号链接。`discovery` 不是允许的字符串，或 `skill_path` 含 NUL 时，退出 5。超过 1MiB 的技能文件不当成普通文件。
 
 ```bash
 python3 capabilities/loop_closure/skill_binding.py --record record.json --root .

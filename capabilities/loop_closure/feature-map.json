@@ -154,7 +154,7 @@
     {
       "id": "skill-binding",
       "command": "python3 -m unittest capabilities.loop_closure.tests.test_skill_binding -q",
-      "expected": "a global install or a file on disk is not this profile; a matching skill hash still exits 1 with session_not_observed; a reused profile id exits 1; a non-string discovery, a symlink, or an unreadable record exits 5; skill_view stays NOT_TESTED",
+      "expected": "a global install or a file on disk is not this profile; a matching skill hash still exits 1 with session_not_observed; a reused profile id exits 1; a non-string discovery, a NUL in skill_path, a symlink, or an unreadable record exits 5; skill_view stays NOT_TESTED",
       "tests": [
         "test_global_install_is_not_this_profile",
         "test_file_exists_is_not_this_profile",
@@ -165,6 +165,7 @@
         "test_a_different_file_is_a_mismatch",
         "test_a_shell_fragment_in_the_path_is_not_executed",
         "test_a_symlink_is_not_followed",
+        "test_a_nul_in_the_skill_path_is_an_input_error",
         "test_a_non_string_discovery_is_an_input_error",
         "test_cli_exit_codes_match_the_finding"
       ],
