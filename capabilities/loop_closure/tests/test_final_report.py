@@ -132,6 +132,19 @@ class FinalReportTests(unittest.TestCase):
         os.symlink(outside, link)
         with self.assertRaises(final_report.InputError):
             final_report.assess(final_report.read_regular(link))
+        real = root / "real"
+        real.mkdir()
+        (real / "report.json").write_text(json.dumps(document()), encoding="utf-8")
+        linked = root / "linked"
+        os.symlink(real, linked)
+        with self.assertRaises(final_report.InputError):
+            final_report.read_regular(linked / "report.json")
+        nested_dir = real / "sub"
+        nested_dir.mkdir()
+        (nested_dir / "report.json").write_text(json.dumps(document()), encoding="utf-8")
+        with self.assertRaises(final_report.InputError):
+            final_report.read_regular(linked / "sub" / "report.json")
+        self.assertEqual(final_report.assess(final_report.read_regular(real / "report.json"))[0], 0)
 
     def test_cli_exit_codes_match_the_finding(self):
         temp = tempfile.TemporaryDirectory()
@@ -167,6 +180,32 @@ class FinalReportTests(unittest.TestCase):
             capture_output=True, timeout=20)
         self.assertEqual(broken.returncode, 5)
         self.assertEqual(json.loads(broken.stdout)["result"], "INPUT_ERROR")
+        nested = root / "nested.json"
+        nested.write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
+        deep = subprocess.run(
+            [sys.executable, str(SCRIPT), "--report", str(nested)],
+            capture_output=True, timeout=20)
+        self.assertEqual(deep.returncode, 5)
+        self.assertEqual(json.loads(deep.stdout)["result"], "INPUT_ERROR")
+        self.assertEqual(deep.stderr, b"")
+        real = root / "real"
+        real.mkdir()
+        (real / "report.json").write_text(json.dumps(document()), encoding="utf-8")
+        nested_dir = real / "sub"
+        nested_dir.mkdir()
+        (nested_dir / "report.json").write_text(json.dumps(document()), encoding="utf-8")
+        linked = root / "linked"
+        os.symlink(real, linked)
+        redirected = subprocess.run(
+            [sys.executable, str(SCRIPT), "--report", str(linked / "report.json")],
+            capture_output=True, timeout=20)
+        self.assertEqual(redirected.returncode, 5)
+        self.assertEqual(json.loads(redirected.stdout)["result"], "INPUT_ERROR")
+        deeper = subprocess.run(
+            [sys.executable, str(SCRIPT), "--report", str(linked / "sub" / "report.json")],
+            capture_output=True, timeout=20)
+        self.assertEqual(deeper.returncode, 5)
+        self.assertEqual(json.loads(deeper.stdout)["result"], "INPUT_ERROR")
 
 
 if __name__ == "__main__":
