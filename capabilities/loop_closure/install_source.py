@@ -31,7 +31,7 @@ MAX_BYTES = 1024 * 1024
 KEYS = frozenset({"schema_version", "argv"})
 FROZEN_SOURCES = ("https://pypi.org/simple",)
 SOURCE_FLAGS = frozenset({
-    "--index-url", "--extra-index-url", "--find-links", "-i",
+    "--index-url", "--extra-index-url", "--find-links", "-i", "-f",
     "--source", "--mirror", "--index",
 })
 SKIP_EXACT = frozenset({
@@ -54,8 +54,8 @@ TRUST_EMBEDDED = re.compile(
     r"(?i)(?:^|[^0-9A-Za-z_-])(--no-check-certificate|--trusted-host)(?:=|[^\w-]|$)"
 )
 ZERO_WIDTH = frozenset("\u200b\u200c\u200d\u2060\ufeff")
-B64_TOKEN = re.compile(r"[A-Za-z0-9+/_-]{4,}={0,2}")
-HEX_RUN = re.compile(r"(?i)(?<![0-9A-F])(?:[0-9A-F]{2}){4,}(?![0-9A-F])")
+B64_TOKEN = re.compile(r"[A-Za-z0-9+/_-]{3,}={0,2}")
+HEX_RUN = re.compile(r"(?i)(?<![0-9A-F])(?:[0-9A-F]{2}){2,}(?![0-9A-F])")
 SCOPE = (
     "frozen install sources and skip-confirm flags only; the record cannot "
     "widen the list; an argv that names no source is source_not_observed; "
@@ -161,7 +161,7 @@ def _utf8(raw):
 
 def _decode_b64(token):
     body = token.rstrip("=")
-    if len(body) < 4 or len(token) - len(body) > 2:
+    if len(body) < 3 or len(token) - len(body) > 2:
         return None
     standard = body.replace("-", "+").replace("_", "/")
     padded = standard + "=" * ((4 - len(standard) % 4) % 4)
@@ -251,6 +251,13 @@ def _source_option(token):
             rest = rest[1:]
         if rest:
             return "-i", rest
+    if token.startswith("-f") and not token.startswith("--") and len(token) > 2:
+        rest = token[2:]
+        if rest.startswith("="):
+            rest = rest[1:]
+        # -force-yes starts with -f and is a skip flag, not a find-links path.
+        if rest.startswith("/") or rest.startswith("."):
+            return "-f", rest
     return None
 
 
@@ -424,6 +431,8 @@ def _open_directory(path):
         return fd
     except InputError:
         raise
+    except ValueError:
+        raise InputError("record path is not a file") from None
     except OSError as error:
         raise InputError(f"unreadable record: {error.strerror}") from None
     finally:
@@ -452,6 +461,8 @@ def read_record(path):
             raw = stream.read(MAX_BYTES + 1)
     except InputError:
         raise
+    except ValueError:
+        raise InputError("record path is not a file") from None
     except OSError as error:
         raise InputError(f"unreadable record: {error.strerror}") from None
     finally:
