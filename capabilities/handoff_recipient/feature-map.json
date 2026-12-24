@@ -36,9 +36,11 @@
     {
       "id": "cli-contract",
       "command": "python3 -m unittest discover -s capabilities/handoff_recipient/tests -v",
-      "expected": "exit codes 0/3/4/5/2, JSON output, oversize and non-UTF-8 rejected, content inert",
+      "expected": "exit codes 0/3/4/5/2, JSON output, oversize and non-UTF-8 rejected, content inert, symlink card or aliases exit 5, aliases nested past 64 exit 5",
       "tests": [
-        "Cli"
+        "Cli",
+        "test_symlink_card_or_aliases_are_input_errors",
+        "test_deeply_nested_aliases_are_input_errors"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/handoff_recipient/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },

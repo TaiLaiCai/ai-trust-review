@@ -9,7 +9,9 @@ object. Exit codes: 0 ACCEPT, 3 INCOMPLETE/AMBIGUOUS, 4 MISADDRESSED,
 import argparse
 import hashlib
 import json
+import os
 import re
+import stat
 import sys
 import unicodedata
 
@@ -18,6 +20,7 @@ VERSION = "v1.3"
 REQUIRED = ("目标", "输入", "约束", "验收标准", "交付")
 LABELS = ("From", "To") + REQUIRED + ("待确认", "附注")
 MAX_BYTES = 256 * 1024
+MAX_JSON_DEPTH = 64
 _LABEL = "|".join(re.escape(x) for x in sorted(LABELS, key=len, reverse=True))
 _BOUNDARY = "".join(f"(?<={re.escape(c)})|" for c in "】。；;，,）)：:")
 FIELD = re.compile(rf"(?:^|(?<=\s)|{_BOUNDARY[:-1]})({_LABEL})\s*[：:]", re.MULTILINE | re.IGNORECASE)
@@ -94,13 +97,30 @@ def unique_keys(pairs):
     return out
 
 
+def reject_deep_json(value):
+    stack = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > MAX_JSON_DEPTH:
+            raise InputError("aliases nested too deeply")
+        if isinstance(current, dict):
+            for child in current.values():
+                stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            for child in current:
+                stack.append((child, depth + 1))
+
+
 def load_aliases(raw):
     try:
         data = json.loads(raw, object_pairs_hook=unique_keys)
     except InputError:
         raise
+    except RecursionError:
+        raise InputError("aliases nested too deeply") from None
     except ValueError:
         raise InputError("aliases file is not valid JSON") from None
+    reject_deep_json(data)
     if not isinstance(data, dict) or not data:
         raise InputError("aliases must be a non-empty object {stable_id: [alias, ...]}")
     table = {}
@@ -186,6 +206,38 @@ def tool_fingerprint():
     return f"{VERSION} {digest}"
 
 
+def read_regular(path, limit):
+    """Read one caller-named file. The last component must be a regular file.
+
+    Parent directories stay caller-selected: on some hosts /tmp and /var are
+    symlinks, so refusing every ancestor would reject ordinary paths.
+    """
+    try:
+        mode = os.lstat(path).st_mode
+    except OSError:
+        raise
+    if stat.S_ISLNK(mode):
+        raise InputError("refusing symlink input path")
+    if not stat.S_ISREG(mode):
+        raise InputError("input path must be a regular file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise InputError("input path must be a regular file")
+        chunks = []
+        remaining = limit
+        while remaining > 0:
+            chunk = os.read(fd, min(65536, remaining))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
 class _PrintVersion(argparse.Action):
     def __init__(self, option_strings, dest=argparse.SUPPRESS, default=argparse.SUPPRESS, help=None):
         super().__init__(option_strings=option_strings, dest=dest, default=default, nargs=0,
@@ -206,13 +258,11 @@ def main(argv=None):
     p.add_argument("handoff", nargs="?", default="-", help="handoff text file, or - for stdin")
     args = p.parse_args(argv)
     try:
-        with open(args.aliases, "rb") as f:
-            aliases = load_aliases(f.read(MAX_BYTES + 1).decode("utf-8"))
+        aliases = load_aliases(read_regular(args.aliases, MAX_BYTES + 1).decode("utf-8"))
         if args.handoff == "-":
             raw = sys.stdin.buffer.read(MAX_BYTES + 1)
         else:
-            with open(args.handoff, "rb") as f:
-                raw = f.read(MAX_BYTES + 1)
+            raw = read_regular(args.handoff, MAX_BYTES + 1)
         if len(raw) > MAX_BYTES:
             raise InputError("handoff exceeds 256 KiB")
         code, result = check(raw.decode("utf-8"), args.me, aliases)
