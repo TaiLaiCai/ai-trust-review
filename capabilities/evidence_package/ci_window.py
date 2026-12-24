@@ -103,7 +103,9 @@ def _runs(items):
             raise InputError("run ids must be unique non-empty strings")
         seen.add(item["id"])
         conclusion = item["conclusion"]
-        if conclusion is not None and conclusion not in BAD | {"success", "neutral", "skipped"}:
+        if conclusion is not None and (
+                not isinstance(conclusion, str)
+                or conclusion not in BAD | {"success", "neutral", "skipped"}):
             raise InputError("conclusion is not a known CI result")
         event = branch = pull = None
         if named:
@@ -268,9 +270,8 @@ def main(argv=None):
     parser.add_argument("log")
     args = parser.parse_args(argv)
     try:
-        raw = Path(args.log).read_bytes()
-        if len(raw) > MAX_BYTES + 1:
-            raw = raw[:MAX_BYTES + 1]
+        with Path(args.log).open("rb") as handle:
+            raw = handle.read(MAX_BYTES + 1)
         code, report = assess(raw)
     except (InputError, OSError, UnicodeError) as error:
         report, code = {

@@ -168,6 +168,29 @@ class WindowCli(unittest.TestCase):
         self.assertFalse(report["m2_granted"])
         self.assertEqual(report["s2_judgment"], "NOT_TESTED")
 
+    def test_a_non_string_conclusion_is_an_input_error(self):
+        path = Path(tempfile.mkdtemp()) / "log.json"
+        payload = json.loads(document([run(1, 1, "success", "only")]))
+        payload["runs"][0]["conclusion"] = []
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        done = subprocess.run([sys.executable, str(ROOT / "ci_window.py"), str(path)],
+                              capture_output=True, timeout=20)
+        self.assertEqual(done.returncode, 5)
+        self.assertEqual(done.stderr, b"")
+        report = json.loads(done.stdout)
+        self.assertEqual(report["result"], "INPUT_ERROR")
+        self.assertFalse(report["m2_granted"])
+
+    def test_a_log_over_the_limit_is_an_input_error(self):
+        path = Path(tempfile.mkdtemp()) / "log.json"
+        path.write_bytes(b"x" * (window.MAX_BYTES + 1))
+        done = subprocess.run([sys.executable, str(ROOT / "ci_window.py"), str(path)],
+                              capture_output=True, timeout=20)
+        self.assertEqual(done.returncode, 5)
+        report = json.loads(done.stdout)
+        self.assertEqual(report["reason"], "log exceeds size limit")
+        self.assertFalse(report["m2_granted"])
+
 
 if __name__ == "__main__":
     unittest.main()
