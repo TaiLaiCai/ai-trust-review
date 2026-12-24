@@ -312,6 +312,45 @@ class DetectTests(unittest.TestCase):
         run(report([step()]))
         self.assertEqual(sorted(p.name for p in ROOT.rglob("*")), before)
 
+    def test_repeated_citations_read_each_path_once(self):
+        calls = []
+        original = d.read_cited
+
+        def counted(root, relative):
+            calls.append(relative)
+            return original(root, relative)
+
+        citations = tuple(("a.txt", 1, "hello") for _ in range(40))
+        d.read_cited = counted
+        try:
+            code, raw = run(report([step(citations=citations)]))
+        finally:
+            d.read_cited = original
+        self.assertEqual(code, 1)
+        self.assertIn("output_not_observed", findings((code, raw)))
+        self.assertEqual(calls, ["a.txt"])
+
+    def test_too_many_steps_are_an_input_error(self):
+        steps = [step(f"s{index}") for index in range(65)]
+        outputs = {f"s{index}": b"ok\n" for index in range(65)}
+        code, raw = run(report(steps), outputs=outputs)
+        self.assertEqual(code, 5)
+        self.assertIn("too many steps", json.loads(raw)["reason"])
+
+    def test_too_many_citations_are_an_input_error(self):
+        citations = tuple(("a.txt", 1, "hello") for _ in range(257))
+        code, raw = run(report([step(citations=citations)]))
+        self.assertEqual(code, 5)
+        self.assertIn("too many citations", json.loads(raw)["reason"])
+
+    def test_cited_files_over_the_scan_limit_are_an_input_error(self):
+        blob = b"hello\n" + (b"x" * (1024 * 1024 - 6))
+        files = {f"f{index}.txt": blob for index in range(65)}
+        citations = tuple((f"f{index}.txt", 1, "hello") for index in range(65))
+        code, raw = run(report([step(citations=citations)]), files=files)
+        self.assertEqual(code, 5)
+        self.assertIn("cited files exceed scan limit", json.loads(raw)["reason"])
+
     def test_caller_file_bytes_are_not_the_cited_file(self):
         code, raw = d.assess(
             encode(report([step()])), {"a.txt": b"hello\n"}, {"s1": b"ok\n"}, HEAD, [],

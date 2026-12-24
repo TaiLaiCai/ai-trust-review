@@ -6,7 +6,7 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 
 `assess(report_raw, root, outputs, expected_head_sha, previous_loop_ids)` 返回 `(exit_code, canonical_json_bytes)`。引用文件从 `root` 目录读取，不跟随符号链接，不执行。调用方交来的文件字节映射是输入错误。命令不跑，交来的输出字节不是一次现场运行，因此每一步都记 `output_not_observed`，退出码不是 0。不联网、不读时钟、不写状态。`--version` 打印 `v1` 与本文件自身 sha256。只用 Python 标准库。
 
-- `report_raw`：闭环报告的原始 JSON 字节（≤1MiB，严格字段、拒绝重复键）。字段：`schema_version="loop-closure/v1"`、`head_sha`（40 位小写十六进制）、`producer`、`verifier`（字符串，可为空）、`status`（ informational，永不参与判定，输出里原样回显为 `status_ignored`）、`loops`（非空、唯一）、`steps`。每个 step 严格为 `id`、`command`（非空 argv）、`exit_code`、`output_sha256`、`citations`；每条 citation 严格为 `path`、`line`、`excerpt`。
+- `report_raw`：闭环报告的原始 JSON 字节（≤1MiB，严格字段、拒绝重复键）。字段：`schema_version="loop-closure/v1"`、`head_sha`（40 位小写十六进制）、`producer`、`verifier`（字符串，可为空）、`status`（ informational，永不参与判定，输出里原样回显为 `status_ignored`）、`loops`（非空、唯一）、`steps`。每个 step 严格为 `id`、`command`（非空 argv）、`exit_code`、`output_sha256`、`citations`；每条 citation 严格为 `path`、`line`、`excerpt`。步骤超过 64，或引用合计超过 256，退出 5。
 - `root`：引用文件所在目录。`outputs`：`{step_id: 原始输出字节}`，只核对摘要，不证明命令跑过。
 - `expected_head_sha`：40 位小写十六进制 git 提交 SHA，缺省或格式错退出 5。检查器用 `git cat-file -t` 确认它在引用根目录里是 commit。对上格式但对象不在，记 `head_not_in_repo`。`previous_loop_ids`：历史上已报告过的闭环键列表。
 
@@ -19,7 +19,7 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 | `history_deleted` | 既往闭环键从当前报告 loops 中消失 |
 | `step_failed` / `missing_output` / `output_digest_mismatch` | 步骤失败 / 无输出字节 / 输出 sha256 不符 |
 | `output_not_observed` | 输出字节不是跑命令得到的。本检查不跑命令 |
-| `missing_cited_file` / `line_out_of_range` / `misquoted_line` | 从目录读取引用文件。缺失 / 行号越界 / 行内容与 excerpt 不一致（逐字节精确比较，UTF-8，1 起始行号） |
+| `missing_cited_file` / `line_out_of_range` / `misquoted_line` | 从目录读取引用文件。同一次检查里，同一路径只读一次。缺失 / 行号越界 / 行内容与 excerpt 不一致（逐字节精确比较，UTF-8，1 起始行号）。读到的引用文件合计超过 64MiB 时退出 5 |
 
 退出码：`0` CLOSED_VERIFIED 在本检查里不会出现，因为输出没有被观察到是一次运行。`1` NOT_CLOSED（一次列出全部 findings）、`5` INPUT_ERROR（schema/输入错误，绝不与 1 混淆）。输出为键排序 canonical JSON、固定 LF，相同输入逐字节一致。`command_executed` 恒为 false。
 

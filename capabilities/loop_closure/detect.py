@@ -22,6 +22,9 @@ from pathlib import Path
 VERSION = "v1"
 SCHEMA = "loop-closure/v1"
 MAX_BYTES = 1024 * 1024
+MAX_STEPS = 64
+MAX_CITATIONS = 256
+MAX_SCAN_BYTES = 64 * 1024 * 1024
 SHA = re.compile(r"[0-9a-f]{64}")
 ID = re.compile(r"[^\s]{1,128}")
 
@@ -179,6 +182,9 @@ def parse_report(raw):
     steps = report["steps"]
     if not isinstance(steps, list):
         raise InputError("steps must be a list")
+    if len(steps) > MAX_STEPS:
+        raise InputError("too many steps")
+    citations = 0
     for step in steps:
         if not isinstance(step, dict) or set(step) != {
                 "id", "command", "exit_code", "output_sha256", "citations"}:
@@ -195,6 +201,9 @@ def parse_report(raw):
             raise InputError("invalid step output digest")
         if not isinstance(step["citations"], list):
             raise InputError("citations must be a list")
+        citations += len(step["citations"])
+        if citations > MAX_CITATIONS:
+            raise InputError("too many citations")
         for cite in step["citations"]:
             if not isinstance(cite, dict) or set(cite) != {"path", "line", "excerpt"}:
                 raise InputError("citation fields mismatch")
@@ -304,6 +313,24 @@ def assess(report_raw, root, outputs, expected_head_sha, previous_loop_ids):
         for loop_id in sorted(set(previous_loop_ids) - set(report["loops"])):
             findings.append({"finding": "history_deleted",
                              "detail": f"previously reported loop absent from current report: {loop_id}"})
+        cited = {}
+        scanned = 0
+
+        def cited_lines(path):
+            nonlocal scanned
+            if path in cited:
+                return cited[path]
+            blob = read_cited(root, path)
+            if blob is None:
+                cited[path] = None
+                return None
+            scanned += len(blob)
+            if scanned > MAX_SCAN_BYTES:
+                raise InputError("cited files exceed scan limit")
+            lines = file_lines(blob, path)
+            cited[path] = lines
+            return lines
+
         for step in report["steps"]:
             sid = step["id"]
             if step["exit_code"] != 0:
@@ -319,11 +346,10 @@ def assess(report_raw, root, outputs, expected_head_sha, previous_loop_ids):
             })
             for cite in step["citations"]:
                 path, line, excerpt = cite["path"], cite["line"], cite["excerpt"]
-                blob = read_cited(root, path)
-                if blob is None:
+                lines = cited_lines(path)
+                if lines is None:
                     findings.append({"finding": "missing_cited_file", "detail": f"{sid} cites absent file {path}"})
                     continue
-                lines = file_lines(blob, path)
                 if not 1 <= line <= len(lines):
                     findings.append({"finding": "line_out_of_range",
                                      "detail": f"{sid} cites {path}:{line}, file has {len(lines)} lines"})
