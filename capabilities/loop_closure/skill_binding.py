@@ -4,18 +4,20 @@
 A file on disk or a global install is not this profile's skill_view.
 A profile_session claim is checked by reading the named regular file.
 A matching hash is still not a session. After a reset, the same profile
-id cannot be reused. This function does not open a session and does not
+id cannot be reused. Profile ids are compared after the same normalization
+as agent names. This function does not open a session and does not
 execute the file. skill_view stays NOT_TESTED. Exit 0 is not a stage.
 
 A matching file still records session_not_observed, so a profile_session
 record does not exit 0. The record, the root, and the skill file are not
-followed through a caller-placed symlink. Exit codes: 0 no finding; 1 a
-finding; 5 the record or the path cannot be read.
+followed through a caller-placed symlink. A directory symlink is followed
+only when the link and its parent are owned by root and the parent is not
+writable by group or others. Exit codes: 0 no finding; 1 a finding; 5 the
+record or the path cannot be read.
 """
 import argparse
 import hashlib
 import importlib.util
-import json
 import os
 from pathlib import Path
 import re
@@ -47,6 +49,7 @@ _MAP = _load_map()
 InputError = _MAP.InputError
 load_json = _MAP.load_json
 canonical = _MAP.canonical
+normalize_name = _MAP.normalize_name
 
 
 def text(value):
@@ -83,7 +86,6 @@ def _open_directory(path):
             return fd
         while pending:
             part = pending.pop(0)
-            last = not pending
             if part == "..":
                 child = os.open("..", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
                 os.close(fd)
@@ -92,7 +94,7 @@ def _open_directory(path):
                 continue
             info = os.stat(part, dir_fd=fd, follow_symlinks=False)
             if stat.S_ISLNK(info.st_mode):
-                if last or not _system_directory_link(fd, part):
+                if not _system_directory_link(fd, part):
                     raise InputError("root is not a directory: symbolic link")
                 follows += 1
                 if follows > 40:
@@ -206,17 +208,21 @@ def assess_skill_binding(record_raw, root=None):
         previous = document["previous_profile_id"]
         if previous is not None and not text(previous):
             raise InputError("previous_profile_id must be null or a non-empty string")
+        profile_key = normalize_name(document["profile_id"]) if isinstance(document["profile_id"], str) else ""
+        previous_key = normalize_name(previous) if isinstance(previous, str) else ""
+        if previous is not None and not previous_key:
+            raise InputError("previous_profile_id must be null or a non-empty string")
         findings = []
         if discovery != "profile_session":
             findings.append({"finding": "not_this_profile", "detail": discovery})
         if not text(document["bot_id"]):
             findings.append({"finding": "missing_bot_id", "detail": "bot_id"})
-        if not text(document["profile_id"]):
+        if not text(document["profile_id"]) or not profile_key:
             findings.append({"finding": "missing_profile_id", "detail": "profile_id"})
         if document["reset"]:
             if previous is None:
                 findings.append({"finding": "missing_previous_profile", "detail": "previous_profile_id"})
-            elif previous == document["profile_id"]:
+            elif profile_key and previous_key == profile_key:
                 findings.append({"finding": "reused_profile", "detail": document["profile_id"]})
         elif previous is not None:
             findings.append({"finding": "reset_not_recorded", "detail": "previous_profile_id"})

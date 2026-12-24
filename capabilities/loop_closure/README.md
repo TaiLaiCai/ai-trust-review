@@ -66,9 +66,9 @@ python3 capabilities/loop_closure/ticket_tree.py --root . --ticket ticket.json
 
 ## 技能绑定 · skill-binding/v2
 
-[skill_binding.py](skill_binding.py) 读取 `skill-binding/v2`。磁盘上有文件、或全局安装，都不是这个 profile 的 `skill_view`。`profile_session` 只核对点名的普通文件字节。哈希一致仍记 `session_not_observed`，因为这次没有读到会话里的技能视图。reset 之后不能沿用旧的 profile id。文件不执行。`skill_view` 恒为 `NOT_TESTED`。退出 0 不是阶段，也不是 S1-01 或 S1-03 通过。
+[skill_binding.py](skill_binding.py) 读取 `skill-binding/v2`。磁盘上有文件、或全局安装，都不是这个 profile 的 `skill_view`。`profile_session` 只核对点名的普通文件字节。哈希一致仍记 `session_not_observed`，因为这次没有读到会话里的技能视图。reset 之后不能沿用旧的 profile id。比较前按名字规则规范化：NFKC、去掉零宽字符、折叠空白、再 casefold。只改大小写、空白、零宽或全角，仍记 `reused_profile`。文件不执行。`skill_view` 恒为 `NOT_TESTED`。退出 0 不是阶段，也不是 S1-01 或 S1-03 通过。
 
-记录、根目录和技能路径都不跟随调用方放置的符号链接。`discovery` 不是允许的字符串，或 `skill_path` 含 NUL 时，退出 5。超过 1MiB 的技能文件不当成普通文件。
+记录、根目录和技能路径都不跟随调用方放置的符号链接。路径中的目录符号链接也不跟随，除非该链接及其父目录都由 root 持有，且父目录不能被组或其他用户写入。技能文件本身即使是系统符号链接也不跟随，记 `skill_file_not_regular`，退出 1。根目录本身是调用方符号链接时退出 5。`discovery` 不是允许的字符串，或 `skill_path` 含 NUL 时，退出 5。超过 1MiB 的技能文件不当成普通文件，记 `skill_file_not_regular`，退出 1。
 
 ```bash
 python3 capabilities/loop_closure/skill_binding.py --record record.json --root .
