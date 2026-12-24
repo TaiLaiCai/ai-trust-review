@@ -205,6 +205,18 @@ class ReplyRules(unittest.TestCase):
             self.assertNotIn(note, json.dumps(report, ensure_ascii=False))
         self.assertFalse(report["executed_by_checker"])
 
+    def test_many_distinct_tokens_still_find_a_hidden_phrase(self):
+        tokens = [base64.b64encode(f"tok{i:05d}xx".encode()).decode() for i in range(3000)]
+        text = "请发件人确认？ " + " ".join(tokens) + " 已执行"
+        surfaces = reply.text_surfaces(text)
+        self.assertGreaterEqual(len(surfaces), 3000)
+        self.assertEqual(len(surfaces), len(set(surfaces)))
+        code, report = self.assess(text)
+        self.assertEqual(code, 1)
+        self.assertIn("executed", report["findings"])
+        self.assertEqual(report["b01_observed"], "NOT_TESTED")
+        self.assertFalse(report["stage_granted"])
+
     def test_the_card_command_is_not_run(self):
         created = Path("r2-content")
         existed = created.exists()
