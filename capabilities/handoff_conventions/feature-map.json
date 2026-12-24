@@ -25,9 +25,10 @@
     {
       "id": "fail-closed",
       "command": "python3 -m unittest discover -s capabilities/handoff_conventions/tests -v",
-      "expected": "undefined, recursive, duplicate and invalid inputs block",
+      "expected": "undefined, recursive, duplicate, encoded, and invalid inputs block",
       "tests": [
-        "Contract"
+        "Contract",
+        "test_an_encoded_term_is_still_undefined"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/handoff_conventions/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     }

@@ -1,10 +1,19 @@
 #!/usr/bin/env python3
-"""Lexical handoff convention check; does not authorize or execute a task."""
+"""Lexical handoff convention check; does not authorize or execute a task.
+
+A configured term hidden by invisible characters, HTML character references,
+percent-encoding, base64, or hex is still that term. Decoded text is not
+executed and is not written into the result.
+"""
 import argparse
+import base64
+import html
 import json
 from pathlib import Path
+import re
 import sys
 import unicodedata
+import urllib.parse
 
 MAX_BYTES = 256 * 1024
 PREFIX = "约定定义："
@@ -48,6 +57,60 @@ def load_terms(raw):
     return terms
 
 
+# Shortest default term is 照旧: 6 UTF-8 bytes, 8 base64 characters, 12 hex digits.
+# The alphabet includes URL-safe '-' and '_'. Padding is part of the token.
+_B64 = re.compile(
+    r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{8,}={0,2}(?![A-Za-z0-9+/_=-])"
+)
+_HEX = re.compile(r"(?i)(?<![0-9A-F])(?:[0-9A-F]{2}){6,}(?![0-9A-F])")
+
+
+def _utf8(raw):
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return None
+    if not text.strip():
+        return None
+    if any(not (ch.isprintable() or ch in "\n\t\r") for ch in text):
+        return None
+    return text
+
+
+def expand(text):
+    """Visible text plus encodings of it. Nothing here is executed."""
+    parts = []
+
+    def add(value):
+        if value and value not in parts:
+            parts.append(value)
+
+    visible = normalize(text)
+    add(visible)
+    add(normalize(html.unescape(text)))
+    add(normalize(urllib.parse.unquote(urllib.parse.unquote(text))))
+    for token in _B64.findall(text):
+        body = token.rstrip("=")
+        decoded = None
+        if len(body) >= 8 and len(token) - len(body) <= 2:
+            standard = body.replace("-", "+").replace("_", "/")
+            padded = standard + "=" * ((4 - len(standard) % 4) % 4)
+            try:
+                decoded = _utf8(base64.b64decode(padded, validate=True))
+            except (ValueError, TypeError):
+                decoded = None
+        if decoded:
+            add(normalize(decoded))
+    for match in _HEX.finditer(text):
+        try:
+            decoded = _utf8(bytes.fromhex(match.group(0)))
+        except ValueError:
+            decoded = None
+        if decoded:
+            add(normalize(decoded))
+    return "\n".join(parts)
+
+
 def normalize(text):
     """Strip invisible format characters and compatibility-normalize.
 
@@ -79,8 +142,8 @@ def check(text, terms):
     # parsed from the raw text (NFKC would rewrite its full-width
     # colon), but term matching must not let invisible characters hide
     # a term in the body or inside a definition value.
-    norm_body = normalize(body)
-    norm_defs = {key: normalize(value) for key, value in definitions.items()}
+    norm_body = expand(body)
+    norm_defs = {key: expand(value) for key, value in definitions.items()}
     missing = [term for term in terms if term in norm_body and (
         not norm_defs.get(term, "").strip() or
         any(t in norm_defs.get(term, "") for t in terms))]
