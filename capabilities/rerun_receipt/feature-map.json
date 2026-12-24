@@ -24,11 +24,13 @@
     {
       "id": "emit-record",
       "command": "python3 -m unittest discover -s capabilities/rerun_receipt/tests -v",
-      "expected": "argv executed without shell, digests recorded, verify is read-only; expect mismatch still writes receipts (emit exit 1); timeout recorded as -9 with explanation",
+      "expected": "argv executed without shell, digests recorded, verify is read-only; expect mismatch still writes receipts (emit exit 1); timeout recorded as -9 with explanation; symlink evidence files and symlink --out paths exit 2 and leave the link target unchanged",
       "tests": [
         "test_emit_verify_roundtrip_and_verify_is_read_only",
         "test_emit_expect_mismatch_still_writes_receipts",
-        "test_timeout_is_recorded_not_hidden"
+        "test_timeout_is_recorded_not_hidden",
+        "test_emit_refuses_symlink_evidence_file",
+        "test_emit_refuses_symlink_receipts_path"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/rerun_receipt/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },

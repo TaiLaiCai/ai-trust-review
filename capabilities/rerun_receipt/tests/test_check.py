@@ -182,6 +182,37 @@ class ReRunReceiptTests(unittest.TestCase):
         self.receipts.write_text(json.dumps(document))
         self.assertEqual(self.verify().returncode, 2)
 
+    def test_emit_refuses_symlink_evidence_file(self):
+        self.write_manifest([{"id": "a-ok", "argv": EXIT0, "expect_exit": 0}])
+        outside = Path(self.temp.name) / "outside.txt"
+        outside.write_text("keep-me\n")
+        self.evidence.mkdir()
+        (self.evidence / "a-ok.stdout").symlink_to(outside)
+        result = self.emit()
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertEqual(outside.read_text(), "keep-me\n")
+        self.assertTrue((self.evidence / "a-ok.stdout").is_symlink())
+        self.assertFalse(self.receipts.exists())
+
+        dangling = Path(self.temp.name) / "created-by-emit.txt"
+        (self.evidence / "a-ok.stdout").unlink()
+        (self.evidence / "a-ok.stdout").symlink_to(dangling)
+        result = self.emit()
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertFalse(dangling.exists())
+        self.assertFalse(self.receipts.exists())
+
+    def test_emit_refuses_symlink_receipts_path(self):
+        self.write_manifest([{"id": "a-ok", "argv": EXIT0, "expect_exit": 0}])
+        outside = Path(self.temp.name) / "outside-receipts.json"
+        outside.write_text("keep-receipt\n")
+        self.receipts.symlink_to(outside)
+        result = self.emit()
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertEqual(outside.read_text(), "keep-receipt\n")
+        self.assertTrue(self.receipts.is_symlink())
+        self.assertFalse(self.evidence.exists())
+
     def test_version_fingerprint_locks_own_bytes(self):
         result = self.cli("--version")
         self.assertEqual(result.returncode, 0)

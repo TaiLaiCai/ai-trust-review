@@ -6,7 +6,7 @@
 
 manifest.json 顶层只有 `schema_version="rerun-manifest/v1"`、`head_sha`(40 位小写十六进制)、`commands`(1..1024 项)。每项命令只有 `id`(`^[0-9a-z][0-9a-z-]{0,63}$`,唯一)、`argv`(1..64 个非空字符串,单个 ≤4096 字节)、可选 `expect_exit`(整数 0..255)。清单上限 1MiB。
 
-`emit` 必须能从 `--repo` 读到 git HEAD 且等于清单的 `head_sha`,否则退出 2、不执行任何命令。命令按 argv 直接执行,不经 shell;超时(默认 600 秒)记 `exit_code=-9` 并把说明写进证据;无法启动记 127/126。期望不符照样写回执——失败是证据,不是要隐藏的结果。每个命令的输出原字节落在 `--evidence` 目录的 `<id>.stdout` / `<id>.stderr`。
+`emit` 必须能从 `--repo` 读到 git HEAD 且等于清单的 `head_sha`,否则退出 2、不执行任何命令。命令按 argv 直接执行,不经 shell;超时(默认 600 秒)记 `exit_code=-9` 并把说明写进证据;无法启动记 127/126。期望不符照样写回执——失败是证据,不是要隐藏的结果。每个命令的输出原字节落在 `--evidence` 目录的 `<id>.stdout` / `<id>.stderr`。证据目录本身是符号链接时退出 2。证据文件或 `--out` 回执路径的最后一段是符号链接时也退出 2,不把字节写到链接目标;写入用 `O_NOFOLLOW` 打开普通文件。路径中间的 `..` 留给内核解析。
 
 receipts.json 顶层只有 `schema_version="rerun-receipt/v1"`、`head_sha`、`generated_at`、`runner`(account/agent/model/os/python 五个短字符串)、`receipts`(1..1024 项,每项只有 id、argv、exit_code、stdout_sha256、stderr_sha256、started_at、finished_at)。摘要为 64 位小写十六进制;`exit_code` 为 -128..255 的整数;时间戳为 RFC3339 UTC 秒级。回执文件上限 4MiB。未知字段与重复 JSON 键拒绝。
 
@@ -33,4 +33,4 @@ emit 由可信操作员发起,命令在操作员选定的仓库与工作区执�
 
 ## 当前验收状态
 
-本地测试 13 项通过(契约、绑定、记录、篡改、指纹、证据预算)。证据预算三条以稀疏文件实测 64MiB 单文件与 256MiB 总量路径:超限退出 1(总量触发有去尾对照)、恰好 64MiB 放行,verify 走真实哈希,套件仅增约 3 秒。TaiLaiCai 账号已在 head `1526ea1b` 上对 README「如何验证」全部命令完成一次技术复核复跑(证据在立项说明与回执文件中);独立主体复跑 NOT_TESTED,不能自签验收。
+本地测试 15 项通过(契约、绑定、记录、篡改、指纹、证据预算、符号链接写入拒绝)。证据预算三条以稀疏文件实测 64MiB 单文件与 256MiB 总量路径:超限退出 1(总量触发有去尾对照)、恰好 64MiB 放行,verify 走真实哈希,套件仅增约 3 秒。TaiLaiCai 账号已在 head `1526ea1b` 上对 README「如何验证」全部命令完成一次技术复核复跑(证据在立项说明与回执文件中);独立主体复跑 NOT_TESTED,不能自签验收。

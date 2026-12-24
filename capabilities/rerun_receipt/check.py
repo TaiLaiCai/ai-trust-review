@@ -157,6 +157,41 @@ def now_utc():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def refuse_symlink_write(path):
+    """Refuse a write whose last path component is a symlink.
+
+    lstat does not follow the final component. A trailing slash is already
+    stripped by pathlib on the CLI. Parent `..` is left for the kernel.
+    """
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        raise InvalidContract("cannot inspect write path: %s" % path) from error
+    if stat.S_ISLNK(mode):
+        raise InvalidContract("refusing symlink write path: %s" % path)
+
+
+def write_regular_bytes(path, data):
+    refuse_symlink_write(path)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(path), flags, 0o666)
+    except OSError as error:
+        raise InvalidContract("cannot write regular file: %s" % path) from error
+    try:
+        view = memoryview(data)
+        while view:
+            written = os.write(fd, view)
+            if written <= 0:
+                raise InvalidContract("short write: %s" % path)
+            view = view[written:]
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def emit(manifest_path, repo, out_path, evidence_dir, runner_labels, timeout):
     manifest = validate_manifest(load_json(manifest_path, MAX_MANIFEST_BYTES, "manifest"))
     head_manifest, commands = manifest
@@ -170,7 +205,15 @@ def emit(manifest_path, repo, out_path, evidence_dir, runner_labels, timeout):
     if head_actual != head_manifest:
         return {"verdict": "FAIL", "reason": "manifest head_sha differs from repository HEAD",
                 "manifest": head_manifest, "actual": head_actual}, 2
+    refuse_symlink_write(out_path)
+    if evidence_dir.exists():
+        for identifier, _, _ in commands:
+            refuse_symlink_write(evidence_dir / f"{identifier}.stdout")
+            refuse_symlink_write(evidence_dir / f"{identifier}.stderr")
     evidence_dir.mkdir(parents=True, exist_ok=True)
+    for identifier, _, _ in commands:
+        refuse_symlink_write(evidence_dir / f"{identifier}.stdout")
+        refuse_symlink_write(evidence_dir / f"{identifier}.stderr")
     receipts, results = [], []
     for identifier, argv, expect in commands:
         started = now_utc()
@@ -184,8 +227,8 @@ def emit(manifest_path, repo, out_path, evidence_dir, runner_labels, timeout):
         except OSError as error:
             code, out_bytes, err_bytes = 126, b"", f"<spawn failed: {error}>\n".encode()
         finished = now_utc()
-        (evidence_dir / f"{identifier}.stdout").write_bytes(out_bytes)
-        (evidence_dir / f"{identifier}.stderr").write_bytes(err_bytes)
+        write_regular_bytes(evidence_dir / f"{identifier}.stdout", out_bytes)
+        write_regular_bytes(evidence_dir / f"{identifier}.stderr", err_bytes)
         receipts.append({
             "id": identifier, "argv": argv, "exit_code": code,
             "stdout_sha256": hashlib.sha256(out_bytes).hexdigest(),
@@ -198,8 +241,10 @@ def emit(manifest_path, repo, out_path, evidence_dir, runner_labels, timeout):
         "schema_version": SCHEMA_RECEIPTS, "head_sha": head_actual, "generated_at": now_utc(),
         "runner": runner_labels, "receipts": receipts,
     }
-    out_path.write_text(json.dumps(document, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
-                        encoding="utf-8")
+    write_regular_bytes(
+        out_path,
+        (json.dumps(document, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8"),
+    )
     verdict = {"verdict": "PASS" if all(row["ok"] for row in results) else "FAIL",
                "receipts_path": str(out_path), "head_sha": head_actual, "results": results}
     return verdict, 0 if verdict["verdict"] == "PASS" else 1
