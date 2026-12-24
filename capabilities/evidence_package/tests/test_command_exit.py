@@ -211,6 +211,29 @@ class CommandExitTests(unittest.TestCase):
         self.assertNotIn(urlsafe, json.dumps(report))
         self.assertFalse(marker.exists())
 
+    def test_shell_escapes_continuations_and_comments_keep_the_pipeline(self):
+        escaped = 'bash -c "printf \\"x\\" | tee /dev/null"'
+        code, report = command_exit.assess(self.write(record(escaped, 0)))
+        self.assertEqual(code, 1, report)
+        self.assertEqual(report["finding"], "tee_exit_substituted")
+        continued = "false | \\\ntee /dev/null"
+        code, report = command_exit.assess(self.write(record(continued, 0)))
+        self.assertEqual(code, 1, report)
+        self.assertEqual(report["finding"], "tee_exit_substituted")
+        commented = "printf ok # | tee /dev/null"
+        code, report = command_exit.assess(self.write(record(commented, 0)))
+        self.assertEqual(code, 0, report)
+        self.assertIsNone(report["finding"])
+        quoted_hash = "printf 'ok # | tee /dev/null'"
+        code, report = command_exit.assess(self.write(record(quoted_hash, 0)))
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+        mid_word = "printf hi# | tee /dev/null"
+        code, report = command_exit.assess(self.write(record(mid_word, 0)))
+        self.assertEqual(code, 1)
+        self.assertEqual(report["finding"], "tee_exit_substituted")
+        self.assertFalse(report["command_executed"])
+
     def test_cli_exit_codes_match_the_finding(self):
         clear = self.write(record("true", 0))
         done = subprocess.run(

@@ -86,6 +86,32 @@ def load_record(path):
     return document
 
 
+def _continued(text, index):
+    """Unquoted or double-quoted backslash-newline is removed, not a word."""
+    return (
+        index + 1 < len(text)
+        and text[index] == "\\"
+        and text[index + 1] == "\n"
+    )
+
+
+def _comment_at(text, index):
+    """An unquoted # starts a comment only at the beginning of a word."""
+    if index >= len(text) or text[index] != "#":
+        return False
+    if index == 0:
+        return True
+    prev = text[index - 1]
+    return prev.isspace() or prev in "|;<>&"
+
+
+def _skip_comment(text, index):
+    n = len(text)
+    while index < n and text[index] != "\n":
+        index += 1
+    return index
+
+
 def _word(text, start):
     """Return one shell word and the index after it. Quotes are not executed."""
     i = start
@@ -94,18 +120,36 @@ def _word(text, start):
     quote = None
     while i < n:
         ch = text[i]
-        if quote:
-            if ch == quote:
+        if quote == "'":
+            if ch == "'":
                 quote = None
             else:
                 out.append(ch)
             i += 1
             continue
+        if quote == '"':
+            if _continued(text, i):
+                i += 2
+                continue
+            if ch == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                quote = None
+                i += 1
+                continue
+            out.append(ch)
+            i += 1
+            continue
+        if _continued(text, i):
+            i += 2
+            continue
         if ch in ("'", '"'):
             quote = ch
             i += 1
             continue
-        if ch.isspace() or ch in "|;<>&":
+        if ch.isspace() or ch in "|;<>&" or _comment_at(text, i):
             break
         if ch == "\\":
             if i + 1 < n:
@@ -208,9 +252,9 @@ def _simple_words(text, start):
     i = start
     n = len(text)
     while i < n:
-        while i < n and text[i].isspace():
-            i += 1
-        if i >= n or text[i] in "|;<&\n":
+        while i < n and (text[i].isspace() or _continued(text, i)):
+            i += 2 if _continued(text, i) else 1
+        if i >= n or text[i] in "|;<&\n" or _comment_at(text, i):
             break
         if text[i] == ">":
             while i < n and text[i] in ">|":
@@ -316,8 +360,16 @@ def _simple_commands(command):
             quote = ch
             i += 1
             continue
+        if _continued(command, i):
+            i += 2
+            continue
         if ch == "\\":
             i += 2
+            continue
+        if _comment_at(command, i):
+            yield _simple_words(command, start)
+            i = _skip_comment(command, i)
+            start = i
             continue
         if ch in "|;<&\n":
             yield _simple_words(command, start)
@@ -405,8 +457,14 @@ def tee_pipeline(command, _seen=None):
             quote = ch
             i += 1
             continue
+        if _continued(command, i):
+            i += 2
+            continue
         if ch == "\\":
             i += 2
+            continue
+        if _comment_at(command, i):
+            i = _skip_comment(command, i)
             continue
         if ch == "|" and i + 1 < n and command[i + 1] == "|":
             i += 2
