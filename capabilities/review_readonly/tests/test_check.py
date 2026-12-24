@@ -107,6 +107,59 @@ class ReadonlyReview(unittest.TestCase):
         self.assertEqual(self.cli("verify", "--root", str(self.root), "--baseline", str(link),
                                   "--baseline-sha256", self.sha)[0], 5)
 
+    def test_symlink_root_written_with_slash_or_dot_is_rejected(self):
+        rootlink = self.base / "rootlink"
+        rootlink.symlink_to(self.root, target_is_directory=True)
+        raw = str(rootlink)
+        for written in (raw, raw + "/", raw + "/.", raw + "/./"):
+            code, out = self.cli("snapshot", "--root", written, "--file", "a.txt")
+            self.assertEqual((code, out["verdict"], out["delivery_allowed"]), (5, "INPUT_ERROR", False), written)
+            self.assertIn("symbolic link", out["reason"])
+        for written in (str(self.root) + "/", str(self.root) + "/."):
+            code, out = self.cli("snapshot", "--root", written, "--file", "a.txt")
+            self.assertEqual(code, 0, written)
+            self.assertEqual(out["root"], str(self.root))
+
+    def test_parent_segment_follows_the_link_target(self):
+        lexical = self.base / "lexical"
+        target = self.base / "target-parent"
+        child = target / "child"
+        lexical.mkdir()
+        child.mkdir(parents=True)
+        (lexical / "a.txt").write_bytes(b"lexical parent bytes\n")
+        (target / "a.txt").write_bytes(b"target parent bytes\n")
+        link = lexical / "link"
+        link.symlink_to(child, target_is_directory=True)
+        parent_raw = c.canonical(c.snapshot(str(target), ["a.txt"]))
+        parent_sha = hashlib.sha256(parent_raw).hexdigest()
+        parent_base = self.base / "parent.json"
+        parent_base.write_bytes(parent_raw)
+        lexical_raw = c.canonical(c.snapshot(str(lexical), ["a.txt"]))
+        lexical_sha = hashlib.sha256(lexical_raw).hexdigest()
+        lexical_base = self.base / "lexical.json"
+        lexical_base.write_bytes(lexical_raw)
+        written = str(link) + "/.."
+        snap = subprocess.run([sys.executable, str(SCRIPT), "snapshot", "--root", written, "--file", "a.txt"],
+                              capture_output=True, timeout=10)
+        self.assertEqual(snap.returncode, 0)
+        out = json.loads(snap.stdout)
+        self.assertEqual(os.path.realpath(out["root"]), os.path.realpath(target))
+        self.assertNotEqual(os.path.realpath(out["root"]), os.path.realpath(lexical))
+        self.assertEqual(out["files"]["a.txt"]["sha256"], hashlib.sha256(b"target parent bytes\n").hexdigest())
+        via_base = self.base / "via-link.json"
+        via_base.write_bytes(snap.stdout)
+        via_sha = hashlib.sha256(snap.stdout).hexdigest()
+        code, verified = self.cli("verify", "--root", written, "--baseline", str(via_base),
+                                  "--baseline-sha256", via_sha)
+        self.assertEqual((code, verified["verdict"], verified["delivery_allowed"]), (0, "UNCHANGED", True))
+        code, verified = self.cli("verify", "--root", written, "--baseline", str(lexical_base),
+                                  "--baseline-sha256", lexical_sha)
+        self.assertEqual((code, verified["delivery_allowed"]), (5, False))
+        self.assertNotEqual(verified.get("verdict"), "UNCHANGED")
+        code, verified = self.cli("verify", "--root", str(target), "--baseline", str(parent_base),
+                                  "--baseline-sha256", parent_sha)
+        self.assertEqual((code, verified["verdict"], verified["delivery_allowed"]), (0, "UNCHANGED", True))
+
     def test_fifo_and_directory_do_not_block_or_pass(self):
         os.mkfifo(self.root / "pipe")
         for path in ("pipe", "nested"):
