@@ -10,7 +10,8 @@
       "tests": [
         "test_r2_card_a_is_the_real_dispatched_bytes",
         "test_r2_failure_turns_red_for_content_bot"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 capabilities/handoff_recipient/check.py --self Apo·内容 --aliases capabilities/handoff_recipient/fixtures/aliases.json capabilities/handoff_recipient/fixtures/r2-card-a.txt; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "real-green-sample",
@@ -19,7 +20,8 @@
       "tests": [
         "test_same_card_is_green_for_its_real_recipient",
         "test_multiline_r1_handoff"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 capabilities/handoff_recipient/check.py --self 市场情报 --aliases capabilities/handoff_recipient/fixtures/aliases.json capabilities/handoff_recipient/fixtures/r2-card-a.txt; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "fail-closed-rules",
@@ -28,7 +30,8 @@
       "tests": [
         "Rules",
         "AmbiguityV11"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/handoff_recipient/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "cli-contract",
@@ -36,7 +39,8 @@
       "expected": "exit codes 0/3/4/5/2, JSON output, oversize and non-UTF-8 rejected, content inert",
       "tests": [
         "Cli"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/handoff_recipient/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "invisible-mn-v13",
@@ -45,7 +49,8 @@
       "tests": [
         "MarksV13",
         "test_mn_hidden_second_to_has_nonzero_cli_exit"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 capabilities/handoff_recipient/check.py --self 内容 --aliases capabilities/handoff_recipient/fixtures/aliases.json -; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "ambiguity-v11",
@@ -54,7 +59,8 @@
       "tests": [
         "AmbiguityV11",
         "test_v11_probes_have_nonzero_cli_exits"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/handoff_recipient/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     }
   ],
   "independent_verification": {

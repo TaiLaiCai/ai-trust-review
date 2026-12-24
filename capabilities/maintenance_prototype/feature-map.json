@@ -15,14 +15,69 @@
       "absolute retention.repo inside this repository -> exit 1",
       "no directory named retention anywhere in the working repo tree (excluding .git) -> else exit 1"
     ],
-    "read_only": ["check never executes argv recorded in the document", "no identity, no approval, no stage write"],
-    "cli": ["check PROTOTYPE prints one JSON verdict", "exit 0=PASS, 1=boundary violation, 2=contract/usage error"]
+    "read_only": [
+      "check never executes argv recorded in the document",
+      "no identity, no approval, no stage write"
+    ],
+    "cli": [
+      "check PROTOTYPE prints one JSON verdict",
+      "exit 0=PASS, 1=boundary violation, 2=contract/usage error"
+    ]
   },
   "rollback": "delete capabilities/maintenance_prototype/ directory; CI capability-tests auto-shrinks",
-  "tests": ["tests/test_check.py (contract, boundary, real red/green re-execution of example receipts)"],
+  "tests": [
+    "tests/test_check.py (contract, boundary, real red/green re-execution of example receipts)"
+  ],
   "independent_verification": {
     "status": "NOT_TESTED",
     "verifier": null,
     "head_sha": null
-  }
+  },
+  "author": "Cursor Cloud Agent map-structure fill on shared TaiLaiCai account; not an independent verifier",
+  "steps": [
+    {
+      "id": "contract",
+      "command": "python3 -m unittest discover -s capabilities/maintenance_prototype/tests -v",
+      "expected": "schema, frozen four ids, red/green receipts, incidents, digests fail closed on contract errors",
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/maintenance_prototype/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned",
+      "tests": [
+        "test_bad_digest_rejected",
+        "test_duplicate_json_key_rejected",
+        "test_green_with_nonzero_exit_rejected",
+        "test_incident_unknown_counterexample_rejected",
+        "test_missing_red_or_green_rejected",
+        "test_not_exactly_four_counterexamples",
+        "test_red_with_zero_exit_rejected",
+        "test_unknown_field_rejected",
+        "test_wrong_schema_version",
+        "test_missing_one_frozen_id_rejected",
+        "test_replaced_counterexample_ids_rejected"
+      ]
+    },
+    {
+      "id": "boundary",
+      "command": "python3 -m unittest discover -s capabilities/maintenance_prototype/tests -v",
+      "expected": "relative retention repo exit 2; retention inside this repo exit 1; outside or sibling repo passes",
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/maintenance_prototype/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned",
+      "tests": [
+        "test_no_retention_directory_in_repo",
+        "test_retention_dir_inside_repo_rejected_by_check",
+        "test_retention_repo_inside_working_repo_rejected",
+        "test_retention_repo_outside_repo_passes",
+        "test_retention_repo_sibling_of_repo_root_passes",
+        "test_relative_retention_repo_rejected"
+      ]
+    },
+    {
+      "id": "example-red-green",
+      "command": "python3 capabilities/maintenance_prototype/check.py capabilities/maintenance_prototype/example/prototype.json",
+      "expected": "example exit 0; red really fails and green really passes; document bytes stable",
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 capabilities/maintenance_prototype/check.py capabilities/maintenance_prototype/example/prototype.json; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned; observed exit 0 stdout sha256 2a8067ef020b7bc04eafc1aefc1ef25245f52765d51c078067f30eecc514946b",
+      "tests": [
+        "test_example_passes",
+        "test_document_bytes_stable",
+        "test_red_really_fails_and_green_really_passes"
+      ]
+    }
+  ]
 }

@@ -9,7 +9,8 @@
       "expected": "strict schemas reject unknown/duplicate keys, bad hex digests, bad ids, bool expect_exit, empty receipts; exit 2",
       "tests": [
         "test_contract_violations_exit_2"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/rerun_receipt/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "head-binding",
@@ -17,7 +18,8 @@
       "expected": "emit refuses when manifest head differs from repo HEAD or HEAD is unreadable (exit 2, no receipts written); verify rejects receipts bound to another head",
       "tests": [
         "test_head_binding_exit_2"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/rerun_receipt/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "emit-record",
@@ -27,7 +29,8 @@
         "test_emit_verify_roundtrip_and_verify_is_read_only",
         "test_emit_expect_mismatch_still_writes_receipts",
         "test_timeout_is_recorded_not_hidden"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/rerun_receipt/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "verify-tamper",
@@ -38,7 +41,8 @@
         "test_verify_tampered_receipt_digest_fails",
         "test_verify_argv_extra_and_missing_receipts_fail",
         "test_verify_missing_evidence_file_fails"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/rerun_receipt/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "fingerprint",
@@ -46,7 +50,8 @@
       "expected": "exit 0 printing v1 plus full sha256 of check.py itself, locked by test",
       "tests": [
         "test_version_fingerprint_locks_own_bytes"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 capabilities/rerun_receipt/check.py --version; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "evidence-budgets",
@@ -56,7 +61,8 @@
         "test_single_file_over_limit_fails",
         "test_total_budget_over_fails_and_single_files_pass_alone",
         "test_single_file_exact_limit_passes"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/rerun_receipt/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     }
   ],
   "independent_verification": {

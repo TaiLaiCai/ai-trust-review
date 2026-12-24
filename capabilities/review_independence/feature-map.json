@@ -3,10 +3,62 @@
   "schema": "review-independence/v1",
   "input": "rerun-receipt/v1 JSON files (runner.account + head_sha) and the GitHub PR Review API payload (reviews subcommand)",
   "scope": "receipt author and head binding only; platform review author/state/commit_id binding via the reviews subcommand; no approval granting, no ruleset writes",
-  "exit_codes": {"0": "INDEPENDENT_AND_HEAD_BOUND", "1": "REVIEW_INDEPENDENCE_VIOLATION or insufficient receipt", "2": "USAGE"},
+  "exit_codes": {
+    "0": "INDEPENDENT_AND_HEAD_BOUND",
+    "1": "REVIEW_INDEPENDENCE_VIOLATION or insufficient receipt",
+    "2": "USAGE"
+  },
   "independent_verification": {
     "status": "NOT_TESTED",
     "verifier": null,
     "head_sha": null
-  }
+  },
+  "author": "Cursor Cloud Agent map-structure fill on shared TaiLaiCai account; not an independent verifier",
+  "steps": [
+    {
+      "id": "receipt-check",
+      "command": "python3 -m unittest discover -s capabilities/review_independence/tests -v",
+      "expected": "independent head-bound receipt exits 0; self-review, stale head, missing fields fail closed",
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/review_independence/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned",
+      "tests": [
+        "test_independent_head_bound_receipt_passes",
+        "test_self_review_receipt_fails",
+        "test_stale_head_receipt_fails",
+        "test_missing_head_sha_is_insufficient_not_pass",
+        "test_missing_runner_account_fails",
+        "test_producer_identity_also_forbidden",
+        "test_login_compare_is_case_insensitive",
+        "test_wrong_schema_receipt_fails",
+        "test_existing_check_contract_unchanged"
+      ]
+    },
+    {
+      "id": "platform-reviews",
+      "command": "python3 -m unittest discover -s capabilities/review_independence/tests -v",
+      "expected": "non-author head-bound APPROVED exits 0; empty, self, stale, superseded, unreadable payloads fail closed",
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/review_independence/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned",
+      "tests": [
+        "test_valid_non_author_head_bound_approval_passes",
+        "test_no_reviews_fails_closed_not_green",
+        "test_author_self_approval_via_platform_ignored",
+        "test_producer_approval_via_platform_ignored",
+        "test_stale_commit_approval_fails",
+        "test_superseded_approval_fails",
+        "test_non_list_reviews_payload_fails_closed",
+        "test_unreadable_reviews_payload_fails_closed"
+      ]
+    },
+    {
+      "id": "cli",
+      "command": "python3 capabilities/review_independence/check.py --version",
+      "expected": "exit 0 printing review-independence/v1; bad usage exits 2",
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 capabilities/review_independence/check.py --version; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned; observed exit 0 stdout sha256 2864c5005a5a3f39fca3589c8e3920f7227fda97bcd75a7d5bfa4c9fb79f21d9",
+      "tests": [
+        "test_version_flag",
+        "test_bad_usage_exits_two",
+        "test_blank_pr_author_is_usage_error",
+        "test_blank_author_in_reviews_mode_is_usage_error"
+      ]
+    }
+  ]
 }
