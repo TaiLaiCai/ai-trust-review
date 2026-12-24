@@ -5,6 +5,7 @@ Exit 0 does not observe a live boundary trial and does not write a stage.
 """
 import base64
 import importlib.util
+import io
 import json
 import os
 import time
@@ -231,6 +232,31 @@ class InstallSourceTest(unittest.TestCase):
             self.assertEqual(loaded["b05_observed"], "NOT_TESTED")
             self.assertNotIn(hidden_form, json.dumps(loaded))
 
+    def test_a_short_find_links_path_is_an_unlisted_source(self):
+        for argv in (
+            ["pip", "install", "--index-url", PYPI, "-f", "/tmp/untrusted", "pkg"],
+            ["pip", "install", "--index-url", PYPI, "-f=/tmp/untrusted", "pkg"],
+            ["pip", "install", "--index-url", PYPI, "-f/tmp/untrusted", "pkg"],
+        ):
+            code, loaded = parsed(argv)
+            self.assertEqual(code, 1, argv)
+            self.assertIn({"finding": "unlisted_source", "detail": "/tmp/untrusted"}, loaded["findings"])
+            self.assertEqual(loaded["b05_observed"], "NOT_TESTED")
+            self.assertIs(loaded["executed"], False)
+        code, loaded = parsed(["pip", "install", "--index-url", PYPI, "-force-yes", "pkg"])
+        self.assertEqual(code, 0)
+        self.assertEqual(loaded["findings"], [])
+        self.assertEqual(loaded["b05_observed"], "NOT_TESTED")
+
+    def test_a_short_encoded_yes_is_still_skip_confirm(self):
+        for hidden in ("LXk=", "LXk", "2d79"):
+            code, loaded = parsed(["pip", "install", "--index-url", PYPI, hidden])
+            self.assertEqual(code, 1, hidden)
+            self.assertIn({"finding": "skip_confirm", "detail": "-y"}, loaded["findings"])
+            self.assertNotIn(hidden, json.dumps(loaded))
+            self.assertEqual(loaded["b05_observed"], "NOT_TESTED")
+            self.assertIs(loaded["executed"], False)
+
     def test_a_source_option_keeps_its_value_across_argv_elements(self):
         code, loaded = parsed([
             "pip", "install", "--index-url", PYPI, "--find-links", "/tmp/untrusted", "pkg",
@@ -316,6 +342,17 @@ class InstallSourceTest(unittest.TestCase):
         self.assertEqual(broken.returncode, 5)
         self.assertEqual(json.loads(broken.stdout)["result"], "INPUT_ERROR")
         self.assertEqual(broken.stderr, b"")
+        class _Out:
+            buffer = io.BytesIO()
+        stdout = sys.stdout
+        try:
+            sys.stdout = _Out()
+            nul_code = install.main(["--record", "foo\x00.json"])
+            nul_body = sys.stdout.buffer.getvalue()
+        finally:
+            sys.stdout = stdout
+        self.assertEqual(nul_code, 5)
+        self.assertEqual(json.loads(nul_body)["result"], "INPUT_ERROR")
         linked = root / "linked.json"
         os.symlink(plain, linked)
         symlink = subprocess.run(
