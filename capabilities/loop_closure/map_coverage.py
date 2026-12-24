@@ -23,6 +23,7 @@ import urllib.parse
 from pathlib import Path
 
 MAX_BYTES = 1024 * 1024
+MAX_STEPS = 64
 HEX = re.compile(r"[0-9a-f]{64}")
 SOURCE = re.compile(r"^(\S+) ([0-9a-f]{64})$")
 STEP_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
@@ -175,6 +176,11 @@ def _only_status(raw):
 
 
 def read_regular(root, relative):
+    """Return (kind, raw or None). Symlinks are not followed. The file is not executed."""
+    return _dimensions().cached_read("map", root, relative, lambda: _read_regular(root, relative))
+
+
+def _read_regular(root, relative):
     """Return (kind, raw or None). Symlinks are not followed. The file is not executed."""
     if relative.startswith(("/", "\\")) or "\\" in relative:
         return "not_relative", None
@@ -338,6 +344,8 @@ def parse_map(raw):
     steps = document["steps"]
     if not isinstance(steps, list):
         raise InputError("steps must be a list")
+    if len(steps) > MAX_STEPS:
+        raise InputError("too many steps")
     seen = set()
     for step in steps:
         if not isinstance(step, dict) or set(step) != {"id", "command", "expected", "measured_source"}:
@@ -367,6 +375,8 @@ def parse_receipt(raw):
     steps = document["steps"]
     if not isinstance(steps, list):
         raise InputError("receipt steps must be a list")
+    if len(steps) > MAX_STEPS:
+        raise InputError("too many steps")
     seen = set()
     for step in steps:
         if not isinstance(step, dict) or set(step) != {"id"}:
@@ -406,6 +416,8 @@ def assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None, root=Non
             raise InputError("trusted map sha256 required")
         table = alias_table(aliases)
         base = Path.cwd() if root is None else Path(root)
+        noted = _dimensions()
+        noted.begin_file_scan()
         author = identity(document["author"], table, "author")
         verifier = identity(document["verifier"], table, "verifier")
         digest = hashlib.sha256(map_raw).hexdigest()
@@ -429,7 +441,6 @@ def assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None, root=Non
                 "detail": "map has no steps; a summary status is not evidence",
             })
         measured = []
-        noted = _dimensions()
         for step in document["steps"]:
             record_measured(base, step["id"], step["measured_source"], findings, measured)
             noted.note_command_files(base, step["id"], step["command"], findings)
@@ -460,6 +471,9 @@ def assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None, root=Non
         return code, canonical(body)
     except Exception as error:
         return 5, canonical({"result": "INPUT_ERROR", "reason": str(error)})
+    finally:
+        if _DIM is not None:
+            _DIM.end_file_scan()
 
 
 CAPABILITY_SCOPE = (
@@ -486,6 +500,7 @@ def assess_capability_map(map_raw, receipt_raw=None, expected_map_sha256=None, a
             raise InputError("map must be an object")
         table = alias_table(aliases)
         base = Path.cwd() if root is None else Path(root)
+        _dimensions().begin_file_scan()
         findings = []
         author_value = document["author"] if "author" in document else document.get("producer")
         if not isinstance(author_value, str):
@@ -539,6 +554,8 @@ def assess_capability_map(map_raw, receipt_raw=None, expected_map_sha256=None, a
         if not isinstance(steps, list) or not steps:
             findings.append({"finding": "empty_steps", "detail": "feature map has no steps"})
         else:
+            if len(steps) > MAX_STEPS:
+                raise InputError("too many steps")
             for step in steps:
                 if not isinstance(step, dict):
                     raise InputError("step must be an object")
@@ -595,3 +612,6 @@ def assess_capability_map(map_raw, receipt_raw=None, expected_map_sha256=None, a
         return code, canonical(body)
     except Exception as error:
         return 5, canonical({"result": "INPUT_ERROR", "reason": str(error)})
+    finally:
+        if _DIM is not None:
+            _DIM.end_file_scan()

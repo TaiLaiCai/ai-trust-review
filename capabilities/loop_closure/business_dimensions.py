@@ -51,6 +51,8 @@ TASK_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 SOURCE = re.compile(r"^(\S+) ([0-9a-f]{64})$")
 MAX_BYTES = 1024 * 1024
 MAX_RECIPES = 4096
+MAX_SCAN_BYTES = 64 * 1024 * 1024
+_SCAN = None
 STATUS_WORDS = frozenset({
     "exit 0", "exit 1", "reproduced", "pass", "fail", "no_regression",
     "已复现", "已通过", "通过", "全部通过", "已生效", "已经生效",
@@ -178,7 +180,53 @@ def _only_status(raw):
     return _decoded_status(folded)
 
 
+def begin_file_scan():
+    """Start one map check. Repeated paths are read once, and the bytes are capped."""
+    global _SCAN
+    _SCAN = {"files": {}, "noop": {}, "bytes": 0}
+
+
+def end_file_scan():
+    global _SCAN
+    _SCAN = None
+
+
+def cached_read(reader, root, relative, loader):
+    """Return a cached (kind, raw) during one map check. The file is not executed."""
+    if _SCAN is None or not isinstance(relative, str):
+        return loader()
+    key = (reader, str(root), relative)
+    cached = _SCAN["files"].get(key)
+    if cached is not None:
+        return cached
+    kind, raw = loader()
+    if isinstance(raw, (bytes, bytearray)):
+        _SCAN["bytes"] += len(raw)
+        if _SCAN["bytes"] > MAX_SCAN_BYTES:
+            raise InputError("map scan exceeds byte limit")
+    _SCAN["files"][key] = (kind, raw)
+    return kind, raw
+
+
+def cached_noop(relative, raw, judge):
+    """Return a cached no-op judgment during one map check."""
+    if _SCAN is None or not isinstance(relative, str) or not isinstance(raw, (bytes, bytearray)):
+        return judge()
+    key = (relative, hashlib.sha256(raw).hexdigest())
+    cached = _SCAN["noop"].get(key)
+    if cached is not None:
+        return cached
+    result = judge()
+    _SCAN["noop"][key] = result
+    return result
+
+
 def read_regular(root, relative):
+    """Return (kind, raw or None). The file is not executed."""
+    return cached_read("dimensions", root, relative, lambda: _read_regular(root, relative))
+
+
+def _read_regular(root, relative):
     """Return (kind, raw or None). The file is not executed."""
     if not isinstance(relative, str) or not relative or relative.startswith(("/", "\\")) or "\\" in relative:
         return "not_relative", None
@@ -685,6 +733,10 @@ def _js_noop(raw):
 
 
 def _script_noop(relative, raw):
+    return cached_noop(relative, raw, lambda: _script_noop_uncached(relative, raw))
+
+
+def _script_noop_uncached(relative, raw):
     lowered = relative.lower()
     if lowered.endswith(".py"):
         return _python_noop(raw)
@@ -1438,6 +1490,11 @@ def _cite(root, value, where, role, findings, observed, digests):
 
 def file_is_noop(relative, raw):
     """True when a named source file has no statement. Other files are not judged."""
+    return cached_noop(relative, raw, lambda: _file_is_noop(relative, raw))
+
+
+def _file_is_noop(relative, raw):
+    """True when a named source file has no statement. Other files are not judged."""
     if not isinstance(relative, str) or not isinstance(raw, (bytes, bytearray)):
         return False
     lowered = relative.lower()
@@ -1450,12 +1507,19 @@ def file_is_noop(relative, raw):
     return False
 
 
+def _quote_arg(part):
+    """Keep one argv element as one shell word. The text is not executed."""
+    if part and all(ch.isalnum() or ch in "._/=:@%+,-" for ch in part):
+        return part
+    return "'" + part.replace("'", "'\\''") + "'"
+
+
 def note_command_files(base, step_id, command, findings):
     """Read files a map step names. The command is not executed."""
     if isinstance(command, list):
         if not all(isinstance(part, str) for part in command):
             return
-        text = " ".join(command)
+        text = " ".join(_quote_arg(part) for part in command)
     elif isinstance(command, str):
         text = command
     else:

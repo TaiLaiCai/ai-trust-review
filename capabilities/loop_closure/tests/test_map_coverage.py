@@ -99,6 +99,54 @@ class MapCoverageTests(unittest.TestCase):
             self.assertEqual(body((code, raw))["result"], "NO_REGRESSION")
             self.assertNotIn("CLOSED", body((code, raw))["result"])
 
+    def test_a_list_shell_command_keeps_the_script_argument(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            measured = root / "log.txt"
+            measured.write_text("measured log line\n", encoding="utf-8")
+            digest = hashlib.sha256(measured.read_bytes()).hexdigest()
+            listed = document([step("s1", "log.txt " + digest)])
+            listed["steps"][0]["command"] = ["bash", "-c", "python3 tools/missing.py"]
+            code, raw = run(listed, root=root)
+            self.assertEqual(code, 1)
+            self.assertIn("command_script_absent", names((code, raw)))
+            quoted = document([step("s1", "log.txt " + digest)])
+            quoted["steps"][0]["command"] = "bash -c 'python3 tools/missing.py'"
+            code, raw = run(quoted, root=root)
+            self.assertEqual(code, 1)
+            self.assertIn("command_script_absent", names((code, raw)))
+            script = root / "tools" / "missing.py"
+            script.parent.mkdir()
+            script.write_text("def main():\n    value = len(\"pack\")\n    return value\n", encoding="utf-8")
+            code, raw = run(listed, root=root)
+            self.assertEqual(code, 0, raw)
+            self.assertEqual(body((code, raw))["findings"], [])
+
+    def test_repeated_steps_do_not_reread_the_same_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            measured = root / "big-log.txt"
+            measured.write_text("measured log line\n" + ("pad line\n" * 40000), encoding="utf-8")
+            digest = hashlib.sha256(measured.read_bytes()).hexdigest()
+            steps = [
+                {"id": f"s{index}", "command": ["python3", "-m", "unittest"],
+                 "expected": "exit 0", "measured_source": "big-log.txt " + digest}
+                for index in range(32)
+            ]
+            started = __import__("time").perf_counter()
+            code, raw = run(document(steps), root=root)
+            elapsed = __import__("time").perf_counter() - started
+        self.assertEqual(code, 1)
+        self.assertIn("same_measured", names((code, raw)))
+        self.assertLess(elapsed, 2.0)
+
+    def test_too_many_steps_are_an_input_error(self):
+        steps = [step(f"s{index}") for index in range(65)]
+        code, raw = run(document(steps))
+        self.assertEqual(code, 5)
+        self.assertEqual(body((code, raw))["result"], "INPUT_ERROR")
+        self.assertIn("too many steps", body((code, raw))["reason"])
+
     def test_a_noop_source_is_not_a_measurement(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
