@@ -206,6 +206,88 @@ def _after_options(words, index, takes_arg):
     return index
 
 
+def _split_env_s(text):
+    """Split an env -S string on spaces. Quotes stay inside the checker."""
+    words = []
+    current = []
+    quote = None
+    index = 0
+    while index < len(text):
+        ch = text[index]
+        if quote:
+            if ch == quote:
+                quote = None
+            elif ch == "\\" and quote == '"' and index + 1 < len(text):
+                current.append(text[index + 1])
+                index += 2
+                continue
+            else:
+                current.append(ch)
+            index += 1
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            index += 1
+            continue
+        if ch in " \t":
+            if current:
+                words.append("".join(current))
+                current = []
+            index += 1
+            continue
+        if ch == "#" and not current:
+            break
+        current.append(ch)
+        index += 1
+    if current:
+        words.append("".join(current))
+    return words
+
+
+def _after_env(words, index):
+    """Words of the utility env would run. None when an option is unknown."""
+    index += 1
+    pending = []
+    while True:
+        if pending:
+            word = pending.pop(0)
+        elif index < len(words):
+            word = words[index]
+            index += 1
+        else:
+            return None
+        if _assignment(word) or word in {"-i", "-0", "-v"}:
+            continue
+        if word == "--":
+            return pending + words[index:]
+        if word in {"-u", "-C", "-P"} or (
+            word.startswith("-S") and word != "-S" and not word.startswith("--")
+        ):
+            if word.startswith("-S"):
+                pending = _split_env_s(word[2:]) + pending
+                continue
+            if pending:
+                pending.pop(0)
+            elif index < len(words):
+                index += 1
+            else:
+                return None
+            continue
+        if word == "-S":
+            if pending:
+                spec = pending.pop(0)
+            elif index < len(words):
+                spec = words[index]
+                index += 1
+            else:
+                return None
+            pending = _split_env_s(spec) + pending
+            continue
+        if word.startswith("-"):
+            return None
+        return [word] + pending + words[index:]
+
+
 def _command_is_tee(words):
     """The simple command runs tee, including a leading wrapper."""
     index = 0
@@ -221,18 +303,11 @@ def _command_is_tee(words):
                 index += 1
             continue
         if base == "env":
-            index += 1
-            while index < len(words):
-                word = words[index]
-                if _assignment(word) or word in {"-i", "-0", "-v"}:
-                    index += 1
-                    continue
-                if word in {"-u", "-C", "-S"}:
-                    index += 2
-                    continue
-                if word.startswith("-"):
-                    return False
-                break
+            rest = _after_env(words, index)
+            if rest is None:
+                return False
+            words = rest
+            index = 0
             continue
         if base == "busybox":
             index += 1
@@ -279,7 +354,7 @@ def _simple_words(text, start):
 
 
 def _after_wrappers(words):
-    """Index of the program after assignments, command, env, and busybox."""
+    """Words starting at the program after assignments, command, env, and busybox."""
     index = 0
     while index < len(words) and _assignment(words[index]):
         index += 1
@@ -291,18 +366,11 @@ def _after_wrappers(words):
                 index += 1
             continue
         if base == "env":
-            index += 1
-            while index < len(words):
-                word = words[index]
-                if _assignment(word) or word in {"-i", "-0", "-v"}:
-                    index += 1
-                    continue
-                if word in {"-u", "-C", "-S"}:
-                    index += 2
-                    continue
-                if word.startswith("-"):
-                    return None
-                break
+            rest = _after_env(words, index)
+            if rest is None:
+                return None
+            words = rest
+            index = 0
             continue
         if base == "busybox":
             index += 1
@@ -313,16 +381,16 @@ def _after_wrappers(words):
                 return None
             index = nxt
             continue
-        return index
+        return words[index:]
     return None
 
 
 def _c_script(words):
     """The inline script when this simple command is ``shell -c script``."""
-    index = _after_wrappers(words)
-    if index is None or index >= len(words) or _basename(words[index]) not in SHELLS:
+    words = _after_wrappers(words)
+    if not words or _basename(words[0]) not in SHELLS:
         return None
-    index += 1
+    index = 1
     while index < len(words):
         word = words[index]
         if word == "--" or word.startswith("--"):

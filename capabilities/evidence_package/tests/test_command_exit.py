@@ -102,6 +102,9 @@ class CommandExitTests(unittest.TestCase):
             f"touch {marker} | env tee {self.root / 'out.txt'}",
             f"touch {marker} | env FOO=1 tee {self.root / 'out.txt'}",
             f"touch {marker} | env -u PATH tee {self.root / 'out.txt'}",
+            f"touch {marker} | env -- tee {self.root / 'out.txt'}",
+            f"touch {marker} | env -S tee {self.root / 'out.txt'}",
+            f"touch {marker} | env -S 'tee {self.root / 'out.txt'}'",
             f"touch {marker} | busybox tee {self.root / 'out.txt'}",
             f"touch {marker} | sudo tee {self.root / 'out.txt'}",
             f"touch {marker} | sudo -n tee {self.root / 'out.txt'}",
@@ -119,6 +122,9 @@ class CommandExitTests(unittest.TestCase):
             self.assertFalse(report["command_executed"])
             self.assertFalse(marker.exists())
         code, report = command_exit.assess(self.write(record("printf ok | env echo tee", 0)))
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+        code, report = command_exit.assess(self.write(record("printf ok | env -S 'echo tee'", 0)))
         self.assertEqual(code, 0)
         self.assertIsNone(report["finding"])
         code, report = command_exit.assess(self.write(record("printf ok | sudo echo tee", 0)))
@@ -147,6 +153,8 @@ class CommandExitTests(unittest.TestCase):
             f"env sh -c 'touch {marker} | tee out.txt'",
             f"busybox sh -c 'touch {marker} | tee out.txt'",
             f"command -p bash -c 'touch {marker} | tee out.txt'",
+            f"env -- sh -c 'touch {marker} | tee out.txt'",
+            f"sudo sh -c 'touch {marker} | tee out.txt'",
         )
         for command in commands:
             code, report = command_exit.assess(self.write(record(command, 0)))
