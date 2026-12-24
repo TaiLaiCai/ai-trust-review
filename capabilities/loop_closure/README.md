@@ -40,7 +40,7 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 
 ## 纠正登记列 · correction-index/v1
 
-纯函数 `assess_index(index_raw, root)` 与 `assess_registry_table(table_text, root)` 在 [registry.py](registry.py)。`root` 是目录。调用方交来的源文件字节不是登记文件，退出 5。`root` 本身是符号链接或不是目录时退出 5。路径里的 `.` 段和末尾斜杠先按字面收掉再看，所以 `link/`、`link/.` 和 `link/./` 仍按符号链接拒绝。登记路径上的目录符号链接和文件符号链接不跟随。一次检查里同一登记路径和同一实现路径只读一次。条目或表行超过 256，表超过 1MiB，或读到的文件字节合计超过 64MiB，退出 5。函数不执行这些文件，也不声称 CI 跑过这些测试。
+纯函数 `assess_index(index_raw, root)` 与 `assess_registry_table(table_text, root)` 在 [registry.py](registry.py)。`root` 是目录。调用方交来的源文件字节不是登记文件，退出 5。`root` 本身是符号链接或不是目录时退出 5。路径末尾的斜杠和 `.` 段先收掉再看，所以 `link/`、`link/.` 和 `link/./` 仍按符号链接拒绝。`link/..` 不先按字面收成链接旁边的目录，而是按链接目标的上一级读取。登记路径上的目录符号链接和文件符号链接不跟随。一次检查里同一登记路径和同一实现路径只读一次。条目或表行超过 256，表超过 1MiB，或读到的文件字节合计超过 64MiB，退出 5。函数不执行这些文件，也不声称 CI 跑过这些测试。
 
 登记列固定为 `id`、`closed`、`fix_kind`、`test_registration`、`old_impl_sha256`、`new_impl_sha256`、`registered_by`、`closed_at`，顺序也必须一致。HTML 注释、`display:none` / `hidden`、或只剩 Cf 的表头/单元格记 `hidden_table_column`，不能靠剥标签后当成这一列已经存在。缺列或乱序记 `registry_columns_mismatch`。
 

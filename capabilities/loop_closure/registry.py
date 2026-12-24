@@ -96,6 +96,20 @@ def timestamp(value):
         raise InputError("invalid calendar time or offset") from None
 
 
+def strip_trailing_dot(text):
+    """Drop trailing slashes and trailing '.' segments. Leave '..' in place."""
+    absolute = text.startswith("/")
+    while len(text) > 1 and text.endswith("/"):
+        text = text[:-1]
+    while text.endswith("/."):
+        text = text[:-2]
+        while len(text) > 1 and text.endswith("/"):
+            text = text[:-1]
+        if not text:
+            text = "/" if absolute else "."
+    return text
+
+
 def root_of(value):
     if isinstance(value, dict) or isinstance(value, (bytes, bytearray)):
         raise InputError("caller source bytes are not the registration file")
@@ -105,11 +119,10 @@ def root_of(value):
         raise InputError(f"registration root is not a directory: {type(error).__name__}") from None
     if not isinstance(text, str) or not text:
         raise InputError("registration root is not a directory")
-    # lstat("link/") and lstat("link/.") follow the symlink. Normalize . and
-    # trailing slashes first so the link itself is inspected. Ancestors stay readable.
-    stripped = os.path.normpath(text)
-    if not stripped:
-        stripped = "/" if text.startswith("/") else text
+    # lstat("link/") and lstat("link/.") follow the symlink. Strip only a
+    # trailing slash or a trailing "." segment. Do not collapse ".." across
+    # an ancestor symlink: "link/.." is the parent of the link target.
+    stripped = strip_trailing_dot(text)
     try:
         info = os.lstat(stripped)
     except (OSError, TypeError, ValueError) as error:

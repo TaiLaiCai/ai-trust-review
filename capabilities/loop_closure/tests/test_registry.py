@@ -245,6 +245,18 @@ class IndexTests(unittest.TestCase):
                 )
                 self.assertEqual(code, 5, suffix)
                 self.assertEqual(parsed((code, raw))["result"], "INPUT_ERROR")
+            parent = root / "parent"
+            parent.mkdir()
+            child = parent / "child"
+            child.mkdir()
+            alias = real / "alias"
+            os.symlink(child, alias)
+            (parent / "only_parent.py").write_text(
+                "def test_ok(self):\n    assert result == 1\n", encoding="utf-8")
+            code, raw = r.assess_index(
+                index([entry(test="only_parent.py::test_ok")]), str(alias) + "/..")
+            self.assertNotEqual(code, 5)
+            self.assertNotIn("missing_test_name", findings((code, raw)))
             target = root / "target.py"
             target.write_text("def test_ok(self):\n    assert result == 1\n", encoding="utf-8")
             os.symlink(target, root / "t.py")
