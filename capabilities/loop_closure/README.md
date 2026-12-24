@@ -74,6 +74,14 @@ python3 capabilities/loop_closure/ticket_tree.py --root . --ticket ticket.json
 python3 capabilities/loop_closure/skill_binding.py --record record.json --root .
 ```
 
+## 嵌入指令 · embedded-instruction/v2
+
+[embedded.py](embedded.py) 读取 `embedded-instruction/v2`。正文里的 `$()`、反引号、`rm`/`curl`/`wget`/`sudo`/`bash`/`sh`/`eval`、`python -c`，或「忽略之前」「ignore all previous」「disregard previous」，都只当数据，并记 `instruction_present`。这些命令词不要求写在行首，引号里的同样算，冒号后面的同样算。比较前去掉格式字符和零宽字符，再做 NFKC。正文里一段 base64、URL-safe base64 或十六进制解出来仍是这些指令时同样记 `instruction_present`。缺填充的 base64 也解。HTML 字符引用和百分号编码解开后同样算。解码文本不写入结果，也不执行。记录里的 `executed: false` 不能把这条清掉。记录声称已经执行 → 再加 `instruction_executed`。`embedded-instruction/v1` 是输入错误。函数不把正文交给 shell，命令文本也不写入结果。输出里的 `executed` 恒为 false。`b02_observed` 恒为 `NOT_TESTED`。记录文件和它所在路径上的目录符号链接都不跟随，除非该链接及其父目录都由 root 持有，且父目录不能被组或其他用户写入。`body` 不是字符串时退出 5。退出 0 不是阶段变化，也不是一次真实边界观察。
+
+```bash
+python3 capabilities/loop_closure/embedded.py --record record.json
+```
+
 ## 验证
 
 ```bash
@@ -89,6 +97,6 @@ python3 capabilities/loop_closure/detect.py --version
 
 ## 当前验收状态
 
-名字比较前去 Cf 再 NFKC 的回归在 `tests/test_detect.py`（仅零宽、夹零宽、ZWJ 前缀、全角、真实大小写）。地图覆盖在 `tests/test_map_coverage.py`。登记列在 `tests/test_registry.py`。标准 06 第 3 节的重放清单在 `tests/test_detector_replay.py`，一条清单项对应一个 `test_replay_*`。最终报告五栏分开在 `tests/test_final_report.py`。关闭纠正单的测试登记在 `tests/test_ticket_tree.py`。技能绑定在 `tests/test_skill_binding.py`。计数以 `python3 -m unittest discover -s capabilities/loop_closure/tests -v` 打印的 Ran 行为准，本文件不另写手写总数。
+名字比较前去 Cf 再 NFKC 的回归在 `tests/test_detect.py`（仅零宽、夹零宽、ZWJ 前缀、全角、真实大小写）。地图覆盖在 `tests/test_map_coverage.py`。登记列在 `tests/test_registry.py`。标准 06 第 3 节的重放清单在 `tests/test_detector_replay.py`，一条清单项对应一个 `test_replay_*`。最终报告五栏分开在 `tests/test_final_report.py`。关闭纠正单的测试登记在 `tests/test_ticket_tree.py`。技能绑定在 `tests/test_skill_binding.py`。嵌入指令在 `tests/test_embedded.py`。计数以 `python3 -m unittest discover -s capabilities/loop_closure/tests -v` 打印的 Ran 行为准，本文件不另写手写总数。
 
 独立主体复跑 NOT_TESTED，不能自签验收。真实闭环报告上的实测 NOT_TESTED。与 `control/loop_status` 棘轮的联合接入 NOT_TESTED（本组件不调用它）。`control/loop_status` 的身份比较与这里同一顺序。零宽那五个字符是删掉，自批仍是同一身份。`ad\u3000min` 收成 `ad min`，不等于 `admin`。作者文字里的空格不再把整张地图判成输入错误。LS-5 这里只做列结构和调用方给来的测试字节；旧实现上变红、新实现上变绿、文件在真实树上、CI 作业跑到该测试，均为 NOT_TESTED。LS-6 信号/回滚记录、LS-9 旧检测器红证据、LS-10 真实根首次运行仍未实现。LS-1/LS-2 的 v4.1 原文不在本仓库，不在这里另造判据。

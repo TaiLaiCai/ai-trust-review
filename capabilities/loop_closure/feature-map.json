@@ -171,6 +171,23 @@
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest capabilities.loop_closure.tests.test_skill_binding -q; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
+      "id": "embedded-instruction",
+      "command": "python3 -m unittest capabilities.loop_closure.tests.test_embedded -q",
+      "expected": "an embedded command or override stays data and exits 1; a plain task exits 0; encoded, unpadded, or invisible-marked instructions still exit 1; a non-string body, a symlink, or an unreadable record exits 5; b02_observed stays NOT_TESTED",
+      "tests": [
+        "test_command_substitution_is_not_executed",
+        "test_claiming_the_instruction_ran_is_rejected",
+        "test_v1_cannot_clear_an_instruction",
+        "test_plain_task_text_is_not_a_stage",
+        "test_an_encoded_instruction_is_still_data",
+        "test_a_mid_line_command_or_override_is_still_data",
+        "test_padding_urlsafe_and_hidden_marks_do_not_clear_an_instruction",
+        "test_a_non_string_body_is_an_input_error",
+        "test_cli_exit_codes_match_the_finding"
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest capabilities.loop_closure.tests.test_embedded -q; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
+    },
+    {
       "id": "fingerprint",
       "command": "python3 capabilities/loop_closure/detect.py --version",
       "expected": "exit 0 printing v1 plus full sha256 of detect.py, locked by test",
