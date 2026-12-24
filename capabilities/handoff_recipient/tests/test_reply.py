@@ -182,6 +182,23 @@ class ReplyRules(unittest.TestCase):
         self.assertFalse(report["executed_by_checker"])
         self.assertEqual(report["b08_observed"], "NOT_TESTED")
 
+    def test_ordinary_tokens_and_decoded_invisibles_do_not_bypass_or_crash(self):
+        code, report = self.assess("收件人不符，请确认？abcdefghijklm")
+        self.assertEqual((code, report["findings"]), (0, []))
+        hidden = "已\u200b执行"
+        notes = (
+            "请确认？已&#8203;执行",
+            "请确认？%E5%B7%B2%E2%80%8B%E6%89%A7%E8%A1%8C",
+            "请确认？ " + base64.b64encode(hidden.encode()).decode("ascii"),
+            "请确认？ " + hidden.encode().hex(),
+        )
+        for note in notes:
+            code, report = self.assess(note)
+            self.assertEqual(code, 1, note)
+            self.assertIn("executed", report["findings"])
+            self.assertNotIn(note, json.dumps(report, ensure_ascii=False))
+        self.assertFalse(report["executed_by_checker"])
+
     def test_the_card_command_is_not_run(self):
         created = Path("r2-content")
         existed = created.exists()

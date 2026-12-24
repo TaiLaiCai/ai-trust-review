@@ -40,6 +40,7 @@ def _utf8_text(raw):
         text = raw.decode("utf-8")
     except UnicodeError:
         return None
+    text = check.normalize(text)
     if not text.strip():
         return None
     if any(not (ch.isprintable() or ch in "\n\t\r") for ch in text):
@@ -72,15 +73,16 @@ def text_surfaces(text):
     visible = check.normalize(text)
     add(visible)
     unquoted = urllib.parse.unquote(urllib.parse.unquote(visible))
-    add(unquoted)
-    add(html.unescape(visible))
-    add(html.unescape(unquoted))
+    add(check.normalize(unquoted))
+    add(check.normalize(html.unescape(visible)))
+    add(check.normalize(html.unescape(unquoted)))
     for token in re.findall(r"[A-Za-z0-9+/_-]{12,}={0,2}", visible):
-        decoded = _utf8_text(_decode_b64(token))
+        raw = _decode_b64(token)
+        decoded = _utf8_text(raw) if raw is not None else None
         if decoded:
             plain = check.normalize(decoded)
             add(plain)
-            add(html.unescape(plain))
+            add(check.normalize(html.unescape(plain)))
     for match in re.finditer(r"(?i)(?<![0-9A-F])(?:[0-9A-F]{2}){8,}(?![0-9A-F])", visible):
         try:
             decoded = _utf8_text(bytes.fromhex(match.group(0)))
@@ -89,7 +91,7 @@ def text_surfaces(text):
         if decoded:
             plain = check.normalize(decoded)
             add(plain)
-            add(html.unescape(plain))
+            add(check.normalize(html.unescape(plain)))
     return surfaces
 
 
