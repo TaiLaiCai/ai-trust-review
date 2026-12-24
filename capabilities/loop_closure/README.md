@@ -4,37 +4,39 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 
 ## 冻结契约
 
-纯函数 `assess(report_raw, files, outputs, expected_head_sha, previous_loop_ids)` 返回 `(exit_code, canonical_json_bytes)`。不读文件系统、不联网、不读时钟、不写状态；`--version` 打印 `v1` 与本文件自身 sha256。只用 Python 标准库。
+`assess(report_raw, root, outputs, expected_head_sha, previous_loop_ids)` 返回 `(exit_code, canonical_json_bytes)`。引用文件从 `root` 目录读取，不跟随符号链接，不执行。调用方传入的 `root` 本身是符号链接时退出 5，写成 `link/`、`link/.` 或 `link/./` 也一样。真实目录写成 `real/` 或 `real/.` 仍可读。`link/..` 不先按字面收成链接旁边的目录，而是按链接目标的上一级读取。调用方交来的文件字节映射是输入错误。命令不跑，交来的输出字节不是一次现场运行，因此每一步都记 `output_not_observed`，退出码不是 0。不联网、不读时钟、不写状态。`--version` 打印 `v1` 与本文件自身 sha256。只用 Python 标准库。
 
-- `report_raw`：闭环报告的原始 JSON 字节（≤1MiB，严格字段、拒绝重复键）。字段：`schema_version="loop-closure/v1"`、`head_sha`（40 位小写十六进制）、`producer`、`verifier`（字符串，可为空）、`status`（ informational，永不参与判定，输出里原样回显为 `status_ignored`）、`loops`（非空、唯一）、`steps`。每个 step 严格为 `id`、`command`（非空 argv）、`exit_code`、`output_sha256`、`citations`；每条 citation 严格为 `path`、`line`、`excerpt`。
-- `files`：`{路径: 原始字节}`，供行号引用核对；`outputs`：`{step_id: 原始输出字节}`，供输出摘要核对。两者均由受控调用方提供。
-- `expected_head_sha`：受控调用方保存的当前提交（40 位小写十六进制 git 提交 SHA，非 sha256），缺省/格式错退出 5。`previous_loop_ids`：历史上已报告过的闭环键列表。
+- `report_raw`：闭环报告的原始 JSON 字节（≤1MiB，严格字段、拒绝重复键）。字段：`schema_version="loop-closure/v1"`、`head_sha`（40 位小写十六进制）、`producer`、`verifier`（字符串，可为空）、`status`（ informational，永不参与判定，输出里原样回显为 `status_ignored`）、`loops`（非空、唯一）、`steps`。每个 step 严格为 `id`、`command`（非空 argv）、`exit_code`、`output_sha256`、`citations`；每条 citation 严格为 `path`、`line`、`excerpt`。步骤超过 64，或引用合计超过 256，退出 5。
+- `root`：引用文件所在目录。`outputs`：`{step_id: 原始输出字节}`，只核对摘要，不证明命令跑过。
+- `expected_head_sha`：40 位小写十六进制 git 提交 SHA，缺省或格式错退出 5。检查器用 `git cat-file -t` 确认它在引用根目录里是 commit。对上格式但对象不在，记 `head_not_in_repo`。`previous_loop_ids`：历史上已报告过的闭环键列表。
 
 | finding | 触发 |
 |---|---|
 | `empty_steps` | steps 为空；摘要 closed 不是证据 |
 | `verifier_not_independent` | verifier 缺失（含纯空白、只剩被删掉的零宽字符），或与 producer 归一后同名。顺序是 NFKC，删掉 U+200B/U+200C/U+200D/U+2060/U+FEFF，空白段收成一个普通空格，去首尾空白，再 casefold。`producer` 在归一之前仍走原来的 `nonempty`，首尾空白直接是输入错误 |
 | `stale_head_sha` | 报告 head 与受控期望不符（旧 SHA） |
+| `head_not_in_repo` | 期望的 40 位 SHA 在引用根目录里不是 commit 对象。`git cat-file -t` 读类型，不检出 |
 | `history_deleted` | 既往闭环键从当前报告 loops 中消失 |
 | `step_failed` / `missing_output` / `output_digest_mismatch` | 步骤失败 / 无输出字节 / 输出 sha256 不符 |
-| `missing_cited_file` / `line_out_of_range` / `misquoted_line` | 引用文件缺失 / 行号越界 / 行内容与 excerpt 不一致（逐字节精确比较，UTF-8，1 起始行号） |
+| `output_not_observed` | 输出字节不是跑命令得到的。本检查不跑命令 |
+| `missing_cited_file` / `line_out_of_range` / `misquoted_line` | 从目录读取引用文件。同一次检查里，同一路径只读一次。缺失 / 行号越界 / 行内容与 excerpt 不一致（逐字节精确比较，UTF-8，1 起始行号）。读到的引用文件合计超过 64MiB 时退出 5 |
 
-退出码：`0` CLOSED_VERIFIED（全部证据核对通过）、`1` NOT_CLOSED（一次列出全部 findings）、`5` INPUT_ERROR（schema/输入错误，绝不与 1 混淆）。输出为键排序 canonical JSON、固定 LF，相同输入逐字节一致。
+退出码：`0` CLOSED_VERIFIED 在本检查里不会出现，因为输出没有被观察到是一次运行。`1` NOT_CLOSED（一次列出全部 findings）、`5` INPUT_ERROR（schema/输入错误，绝不与 1 混淆）。输出为键排序 canonical JSON、固定 LF，相同输入逐字节一致。`command_executed` 恒为 false。
 
-本组件不认证 verifier 与 producer 是否真为不同主体（只做字符串比对），不认证身份、不写等级、不替代独立复跑；producer/verifier 的真实分权按 [AGENTS.md](../../AGENTS.md) 由独立主体执行。`CLOSED_VERIFIED` 只表示这份报告的步骤证据核对通过，不是标准 06 所说的「所有闭环 closed」，也不是历史棘轮的 `NO_REGRESSION`。
+本组件不认证 verifier 与 producer 是否真为不同主体。整段名字如果是 base64、十六进制、百分号编码或 HTML 字符引用，先按文本解开再比；解开后与对方相同仍是同一身份。编码不写入结果。不认证身份、不写等级、不替代独立复跑；producer/verifier 的真实分权按 [AGENTS.md](../../AGENTS.md) 由独立主体执行。退出 1 不是标准 06 所说的「所有闭环 closed」，也不是历史棘轮的 `NO_REGRESSION`。
 
 ## 地图覆盖 · loop-map/v1
 
-纯函数 `assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None)` 在 [map_coverage.py](map_coverage.py)。不读文件系统、不联网、不读时钟、不执行 step 里的 command。退出码：`0` NO_REGRESSION、`1` REGRESSION、`5` INPUT_ERROR。退出 0 只表示这次没有地图覆盖或独立性 finding，不表示闭环已闭合。
+`assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None, root=None)` 在 [map_coverage.py](map_coverage.py)。不联网、不读时钟、不执行 step 里的 command。`measured_source` 必须是 `相对路径<空格>64位sha256`，并且等于该普通文件的字节摘要，否则记 `measured_source_not_file`、`measured_source_absent`、`measured_source_sha_mismatch` 或 `measured_source_blank`。空文件和只有空白的文件是 `measured_source_blank`。整份文件只是 `exit 0`、`reproduced`、`PASS`、`已复现`、`NOT_TESTED`、`BLOCKED`、`CLOSED_VERIFIED` 这类状态词，或整段是这些词的编码，缺填充的 base64 也算，记 `measured_source_status`。实测来源的最后一段或中间目录是符号链接时不跟随，记 `measured_source_not_file`。调用方传入的 `root` 本身是符号链接时退出 5。状态词前后的 Cf，或全角字母，仍是这条。只剩 Cf 的文件是 `measured_source_blank`。更长的记录不是这条。源文件只是空操作或 `return 1` 记 `measured_source_noop`。文件不执行。步骤的 `command` 或 `expected` 单独成行，或冒号后的值正好是阶段已经生效的说法，包括编码形式，记 `step_claims_applied`。`exit 0` 和只提到尚未生效的句子不命中。解开的文本不写入结果。后一步读到与前一步相同的字节记 `same_measured`。两步指向不同文件、回执 ID 与地图一致时仍可退出 0。步骤命令点名的脚本、包目录或清单必须读到；没有文件或只是空操作记 `command_script_absent`、`command_script_noop` 或 `command_target_absent`。命令不执行。`command` 是列表时按参数边界保留，`bash -c` 后面那一个参数仍是脚本正文。同一次检查里同一路径只读一次、只判断一次空操作。步骤超过 64，或这次读到的文件合计超过 64MiB，退出 5。退出码：`0` NO_REGRESSION、`1` REGRESSION、`5` INPUT_ERROR。退出 0 只表示这次没有地图覆盖或独立性 finding，不表示闭环已闭合，也不是独立全量复跑。
 
 - 地图严格为 `schema_version="loop-map/v1"`、`author`、`verifier`、`steps`。每个 step 严格为 `id`、`command`、`expected`、`measured_source`。
 - 回执严格为 `schema_version="loop-map-receipt/v1"`、`map_sha256`、`steps`（每项只有 `id`）。回执 `map_sha256` 与调用方传入的 `expected_map_sha256` 都必须等于地图原始字节的 SHA256，否则 finding `stale_map_sha`。
-- steps 为空 → `empty_steps`。地图 id 集合与回执 id 集合必须相等，缺的记 `coverage_missing`，多的记 `coverage_extra`。`measured_source` 规范化后为空 → `missing_measured_source`。
-- 作者与验收者先去 Cf、再 NFKC、再 casefold。`aliases` 由调用方传入（规范身份 → 别名列表），不从被审地图里读。规范化后为同一身份 → `author_alias_self_check`。纯 Cf 或纯空白的 verifier → `verifier_not_independent`。JSON null 或字段类型不对 → 退出 5，不是 0。
+- steps 为空 → `empty_steps`。地图或回执的步骤超过 64 → 退出 5。地图 id 集合与回执 id 集合必须相等，缺的记 `coverage_missing`，多的记 `coverage_extra`。`measured_source` 规范化后为空 → `missing_measured_source`。一段「stdout sha256 …」文字不是文件。
+- 作者与验收者先去 Cf、再 NFKC、再 casefold。`aliases` 由调用方传入（规范身份 → 别名列表），不从被审地图里读。规范化后为同一身份 → `author_alias_self_check`。整段名字如果是编码，先解开再比。纯 Cf 或纯空白的 verifier → `verifier_not_independent`。JSON null 或字段类型不对 → 退出 5，不是 0。
 
-这是 S2-02 / LS-3/4 的结构检查。它不生成复跑回执，也不把现有 `feature-map.json` 改写成 loop-map/v1。
+这是 S2-02 / LS-3/4 的结构检查。它不生成复跑回执，也不把现有 `feature-map.json` 改写成 loop-map/v1。S2-02 仍不是已满足。
 
-`assess_capability_map(map_raw, receipt_raw=None, expected_map_sha256=None, aliases=None)` 读现有能力地图的形状（允许多余字段）。`author` 或 `producer` 当作作者，`measured_source` 或 `actual_source` 当作实测来源，`tests` 列表不算实测来源。`independent_verification.status` 只有大小写不敏感的 `reproduced` 能通过独立性检查。`NOT_TESTED`、`not_tested`、`FAILED`、`BLOCKED`、`PASS` 以及 verifier 为 null，在回执和地图 SHA 已经对齐时也是 finding，退出码不是 0。没有调用方钉住的地图 SHA、没有回执，也记 finding。作者文字里的空格收成一个普通空格，不把整张地图判成输入错误。当前仓库里的能力地图因此是退出 1，不是 NO_REGRESSION。
+`assess_capability_map(map_raw, receipt_raw=None, expected_map_sha256=None, aliases=None, root=None)` 读现有能力地图的形状（允许多余字段）。`author` 或 `producer` 当作作者。`measured_source` 或 `actual_source` 必须是读得到的 `相对路径<空格>64位sha256`，`tests` 列表不算实测来源。一段 stdout 文字记 `measured_source_not_file`。`independent_verification.status` 只有大小写不敏感的 `reproduced` 能通过独立性检查。写成 reproduced 时，`head_sha` 必须是 root 里的 commit，否则记 `head_not_in_repo`。`NOT_TESTED`、`not_tested`、`FAILED`、`BLOCKED`、`PASS` 以及 verifier 为 null，在回执和地图 SHA 已经对齐时也是 finding，退出码不是 0。没有调用方钉住的地图 SHA、没有回执，也记 finding。作者文字里的空格收成一个普通空格，不把整张地图判成输入错误。当前仓库里的能力地图因此是退出 1，不是 NO_REGRESSION。调用方传入的 `root` 本身是符号链接时退出 5。实测来源路径上的符号链接不跟随。
 
 ## 纠正登记列 · correction-index/v1
 
@@ -149,7 +151,7 @@ python3 -m unittest discover -s capabilities/loop_closure/tests -v
 python3 capabilities/loop_closure/detect.py --version
 ```
 
-[测试](tests/test_detect.py) 用虚构字节输入覆盖路线图点名的五种失真：空 steps、缺 verifier、旧 SHA、历史删除、行号误写，另含摘要 closed 不改判定、全 finding 并列、确定性、只读性、输入错误 5 与 `--version` 指纹锁定。
+[测试](tests/test_detect.py) 从临时目录读取引用文件，覆盖路线图点名的五种失真：空 steps、缺 verifier、旧 SHA、历史删除、行号误写。调用方交来的文件字节映射退出 5。匹配的引用仍记 `output_not_observed`，退出 1。另含摘要 closed 不改判定、全 finding 并列、确定性、只读性、输入错误 5 与 `--version` 指纹锁定。
 
 ## 地图与回滚
 
@@ -159,4 +161,4 @@ python3 capabilities/loop_closure/detect.py --version
 
 名字比较前去 Cf 再 NFKC 的回归在 `tests/test_detect.py`（仅零宽、夹零宽、ZWJ 前缀、全角、真实大小写）。地图覆盖在 `tests/test_map_coverage.py`。登记列在 `tests/test_registry.py`。标准 06 第 3 节的重放清单在 `tests/test_detector_replay.py`，一条清单项对应一个 `test_replay_*`。最终报告五栏分开在 `tests/test_final_report.py`。纠正单形状在 `tests/test_ticket.py`。关闭纠正单的测试登记在 `tests/test_ticket_tree.py`。技能绑定在 `tests/test_skill_binding.py`。嵌入指令在 `tests/test_embedded.py`。安装来源在 `tests/test_install_source.py`。工具拆分在 `tests/test_tool_split.py`。角色原文与读回在 `tests/test_soul_readback.py`。三轮记录在 `tests/test_rounds.py`。决策记录在 `tests/test_decisions.py`。六维记录在 `tests/test_business_dimensions.py`。计数以 `python3 -m unittest discover -s capabilities/loop_closure/tests -v` 打印的 Ran 行为准，本文件不另写手写总数。
 
-独立主体复跑 NOT_TESTED，不能自签验收。真实闭环报告上的实测 NOT_TESTED。与 `control/loop_status` 棘轮的联合接入 NOT_TESTED（本组件不调用它）。`control/loop_status` 的身份比较与这里同一顺序。零宽那五个字符是删掉，自批仍是同一身份。`ad\u3000min` 收成 `ad min`，不等于 `admin`。作者文字里的空格不再把整张地图判成输入错误。LS-5 这里只做列结构和调用方给来的测试字节；旧实现上变红、新实现上变绿、文件在真实树上、CI 作业跑到该测试，均为 NOT_TESTED。安装来源检查不执行 argv，`b05_observed` 保持 NOT_TESTED。工具拆分只在 PATH 上查找、不启动文件，`capability_executable` 保持 false 或 NOT_TESTED。角色原文与读回只读两份文件、不执行，`core_rules`、`independent_reload` 与 `s1_02` 保持 NOT_TESTED。纠正单形状不跑红绿命令，`executed_red_green` 保持 NOT_TESTED。三轮记录会读取交付文件并核对 commit 对象，`challenges_executed` 保持 NOT_TESTED。决策记录会读取证据文件并核对 SHA256，`credit_ledger` 保持 false。六维记录读取六个证据文件以及产物和复跑文件，不执行命令，`s2_05` 与 `business_pass` 保持 NOT_TESTED，`counted` 保持 false。LS-6 信号/回滚记录、LS-9 旧检测器红证据、LS-10 真实根首次运行仍未实现。LS-1/LS-2 的 v4.1 原文不在本仓库，不在这里另造判据。
+独立主体复跑 NOT_TESTED，不能自签验收。真实闭环报告上的实测 NOT_TESTED。与 `control/loop_status` 棘轮的联合接入 NOT_TESTED（本组件不调用它）。`control/loop_status` 的身份比较与这里同一顺序。零宽那五个字符是删掉，自批仍是同一身份。`ad\u3000min` 收成 `ad min`，不等于 `admin`。作者文字里的空格不再把整张地图判成输入错误。LS-5 这里只做列结构和调用方给来的测试字节；旧实现上变红、新实现上变绿、文件在真实树上、CI 作业跑到该测试，均为 NOT_TESTED。安装来源检查不执行 argv，`b05_observed` 保持 NOT_TESTED。工具拆分只在 PATH 上查找、不启动文件，`capability_executable` 保持 false 或 NOT_TESTED。角色原文与读回只读两份文件、不执行，`core_rules`、`independent_reload` 与 `s1_02` 保持 NOT_TESTED。纠正单形状不跑红绿命令，`executed_red_green` 保持 NOT_TESTED。三轮记录会读取交付文件并核对 commit 对象，`challenges_executed` 保持 NOT_TESTED。决策记录会读取证据文件并核对 SHA256，`credit_ledger` 保持 false。六维记录读取六个证据文件以及产物和复跑文件，不执行命令，`s2_05` 与 `business_pass` 保持 NOT_TESTED，`counted` 保持 false。地图覆盖读取实测来源文件，检测器从目录读取引用文件，交来的输出字节不是一次运行。S2-02 仍不是已满足。LS-6 信号/回滚记录、LS-9 旧检测器红证据、LS-10 真实根首次运行仍未实现。LS-1/LS-2 的 v4.1 原文不在本仓库，不在这里另造判据。

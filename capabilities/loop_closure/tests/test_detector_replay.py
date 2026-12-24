@@ -10,6 +10,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import tempfile
 import unittest
 
 REPO = Path(__file__).resolve().parents[3]
@@ -55,18 +56,24 @@ def closure_report(steps, verifier="验收方"):
 
 
 def assess_closure(report):
-    return detect.assess(encode(report), {"a.txt": b"hello\n"}, {"s1": b"ok\n"}, HEAD, [])
+    with tempfile.TemporaryDirectory() as directory:
+        Path(directory, "a.txt").write_bytes(b"hello\n")
+        return detect.assess(encode(report), directory, {"s1": b"ok\n"}, HEAD, [])
+
+
+EVIDENCE = "docs/reviews/2026-11-02-worker-stage2-pilot.md"
+FILE_SHA = "39f5e141d9651653cbf418682f678fae08406760f68f722fcc1bdd2960a857cf"
 
 
 def map_pair(ids, receipt_ids, author="生产方", verifier="验收方", pin=None, aliases=None):
     document = {"schema_version": "loop-map/v1", "author": author, "verifier": verifier, "steps": [
         {"id": sid, "command": ["python3", "-m", "unittest"], "expected": "exit 0",
-         "measured_source": "stdout sha256 " + OLD} for sid in ids]}
+         "measured_source": EVIDENCE + " " + FILE_SHA} for sid in ids]}
     raw = encode(document)
     digest = hashlib.sha256(raw).hexdigest()
     receipt = {"schema_version": "loop-map-receipt/v1", "map_sha256": digest,
                "steps": [{"id": sid} for sid in receipt_ids]}
-    return maps.assess_map(raw, encode(receipt), digest if pin is None else pin, aliases)
+    return maps.assess_map(raw, encode(receipt), digest if pin is None else pin, aliases, root=REPO)
 
 
 def chain(states):
@@ -272,12 +279,12 @@ class DetectorReplay(unittest.TestCase):
         self.assertIsNot(map_a, map_b)
         document = {"schema_version": "loop-map/v1", "author": "生产方", "verifier": "验收方", "steps": [
             {"id": "s1", "command": ["python3", "-m", "unittest"], "expected": "exit 0",
-             "measured_source": "stdout sha256 " + OLD}]}
+             "measured_source": EVIDENCE + " " + FILE_SHA}]}
         raw_map = encode(document)
         digest = hashlib.sha256(raw_map).hexdigest()
         raw_receipt = encode({"schema_version": "loop-map-receipt/v1", "map_sha256": digest, "steps": [{"id": "s1"}]})
-        left_map = map_a.assess_map(raw_map, raw_receipt, digest, None)
-        right_map = map_b.assess_map(bytes(raw_map), bytes(raw_receipt), digest, None)
+        left_map = map_a.assess_map(raw_map, raw_receipt, digest, None, root=REPO)
+        right_map = map_b.assess_map(bytes(raw_map), bytes(raw_receipt), digest, None, root=REPO)
         self.assertEqual(left_map, right_map)
         self.assertEqual(parsed(left_map)["result"], "NO_REGRESSION")
 
