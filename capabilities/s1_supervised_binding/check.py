@@ -38,6 +38,20 @@ def is_sha(value):
     return isinstance(value, str) and len(value) == 64 and set(value) <= SHA_HEX
 
 
+def strip_trailing_dot(text):
+    """Drop trailing slashes and trailing '.' segments. Leave '..' in place."""
+    absolute = text.startswith("/")
+    while len(text) > 1 and text.endswith("/"):
+        text = text[:-1]
+    while text.endswith("/."):
+        text = text[:-2]
+        while len(text) > 1 and text.endswith("/"):
+            text = text[:-1]
+        if not text:
+            text = "/" if absolute else "."
+    return text
+
+
 def unique_object(pairs):
     out = {}
     for key, value in pairs:
@@ -384,7 +398,9 @@ def main(argv=None):
         expected = load_item_list(read_trusted(args.expected, args.expected_sha256, "expected"), "expected")
         excluded = load_item_list(read_trusted(args.excluded, args.excluded_sha256, "excluded"), "excluded")
         try:
-            root_fd = os.open(args.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            # Trailing slash or '.' makes O_NOFOLLOW follow a symlink root.
+            # '..' stays, so link/.. still opens the parent of the link target.
+            root_fd = os.open(strip_trailing_dot(args.root), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         except OSError as exc:
             raise ContractError(f"--root: {exc.strerror}") from None
         try:
