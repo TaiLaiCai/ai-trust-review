@@ -41,6 +41,12 @@ snapshot 输出固定 `schema_version`、绝对 `root`、`files`（规范 POSIX 
 python3 capabilities/review_readonly/target_path.py --root . --path capabilities/review_readonly --expect dir
 ```
 
+[original_bytes.py](original_bytes.py) 比较原文件和交付文件的字节。两边都有非空白正文且相同则退出 0。空文件、只有空白，或只剩 Cf 记 `blank_bytes`，退出 1。整份只是 `PASS`、`exit 0`、`已生效` 或全角 `ＰＡＳＳ`，包括整段编码，缺填充的 base64 也算，记 `status_bytes`，退出 1。`简介。` 不是这条。文件名是源文件且正文只是空操作或 `return 1` 时记 `noop_bytes`。后缀大小写不敏感。`.py` 解析失败时不按空操作处理。交付的每一行都是原行加上行号前缀（`cat -n` 的制表符，或 `数字|`）时，记 `line_numbers_written_back`，退出 1。其他差异记 `bytes_differ`。两个文件都不改。符号链接不跟随，退出 5。状态词和空操作判断写在本文件，不导入尚未合入的 `map_coverage.py` 或 `business_dimensions.py`。同一次进程读到的相同字节不是独立读回，`independent_readback` 恒为 `NOT_TESTED`。退出 0 不是独立读回，也不是阶段变化。
+
+```bash
+python3 capabilities/review_readonly/original_bytes.py --original FILE --delivered FILE
+```
+
 ## 信任假设
 
 防伪不来自本工具私藏的密钥。它只做两件事：核对调用方传入的 `--baseline-sha256` 与基线文件原字节是否一致，再把基线里的路径与当前字节比较。
@@ -63,6 +69,6 @@ python3 capabilities/review_readonly/target_path.py --root . --path capabilities
 python3 -m unittest discover -s capabilities/review_readonly/tests -v
 ```
 
-测试含同长度改写、追加、删除/改名、基线替换、根替换、路径与符号链接、FIFO、坏 JSON/预算、惰性正文、真实 shell 的退出码门控，以及目录清单的新增/删除/改名/子目录新增/目录本身为符号链接、读取中被改、LF→CRLF。既有 capability-tests 自动发现本目录，无需改工作流；远端实际结果见 PR 回执。
+测试含同长度改写、追加、删除/改名、基线替换、根替换、路径与符号链接、FIFO、坏 JSON/预算、惰性正文、真实 shell 的退出码门控，以及目录清单的新增/删除/改名/子目录新增/目录本身为符号链接、读取中被改、LF→CRLF。原字节交付的回归在 `tests/test_original_bytes.py`。既有 capability-tests 自动发现本目录，无需改工作流；远端实际结果见 PR 回执。
 
 地图见 feature-map.json。`independent_verification` 三键为 `NOT_TESTED`、`verifier=null`、`head_sha=null`：没有独立复跑回执，补字段不能写成 REPRODUCED。`runtime_bot_integration` 与 `independent_acceptance` 仍为 `NOT_TESTED`。撤回本修订或整个目录即可回滚候选；不覆盖旧失败、原件或其他 Agent 文件。独立复核与正式接入须另行完成。
