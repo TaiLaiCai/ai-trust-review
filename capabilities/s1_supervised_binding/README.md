@@ -35,7 +35,7 @@ python3 capabilities/s1_supervised_binding/check.py \
 - 交付文件以整词写出全部七个编号（`issue-60` 不能代替 `issue-6`）；
 - `final_sha256` 等于按编号排序后，各项编号、来源、产物 SHA 与监督记录 SHA 的规范 JSON 摘要。
 
-文件路径只接受根目录内的相对路径。任一级是符号链接、含 `..`、是绝对路径或不是普通文件，都记为该项缺件。
+文件路径只接受根目录内的相对路径。任一级是符号链接、含 `..`、含 NUL 字符、是绝对路径或不是普通文件，都记为该项缺件。
 
 ## 输出与退出码
 
@@ -43,13 +43,13 @@ python3 capabilities/s1_supervised_binding/check.py \
 |---|---|
 | 0 | `binding=BOUND`：七项材料齐全、字节一致 |
 | 1 | `binding=INCOMPLETE`：列出每项与整批的缺口 |
-| 2 | 契约错误：参数、清单摘要、schema、重复 JSON 键等 |
+| 2 | 契约错误：参数、清单摘要、schema、重复 JSON 键、无法使用的 JSON（孤立代理字符、超长整数、嵌套过深）等 |
 
-任何退出码下，输出都固定写 `s1_05: NOT_TESTED`、`evidence_stage: null`、`identity_authenticated: false`、`recorded_commands_executed: false`。`BOUND` 只说明材料齐了，S1-05 的书面裁定仍归人工审查者。
+只要参数能解析，任何退出码下输出都固定写 `s1_05: NOT_TESTED`、`evidence_stage: null`、`identity_authenticated: false`、`recorded_commands_executed: false`。缺少必需参数时由 argparse 退出 2，只有用法说明，没有 JSON。`BOUND` 只说明材料齐了，S1-05 的书面裁定仍归人工审查者。
 
 ## 边界
 
-- 名字只按字符串比较，不认证身份。监督人、复算人是否真实且彼此独立，要由平台身份和保管链另行证明。
+- 名字去掉首尾空白后按字符串比较，不认证身份。监督人、复算人是否真实且彼此独立，要由平台身份和保管链另行证明。
 - 时间由绑定文件声明。工具只能挡住早于批准时间的记录，不能证明记录没有在窗口内伪造。
 - 绑定文件里的复算命令只记录，不执行。
 - 测试只用合成材料。七个编号至今没有现场监督记录，按这个工具检查只会得到 `INCOMPLETE`。

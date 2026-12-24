@@ -302,6 +302,52 @@ class TestIncomplete(BindingCase):
         self.assertEqual(out["s1_05"], "NOT_TESTED")
         self.assertIn("supervision_absent", out["items"]["pr-83"])
 
+    def test_non_string_id_is_unexpected_not_crash(self):
+        for value in (["issue-6"], {"x": 1}):
+            with self.subTest(value=value):
+                b = copy.deepcopy(self.binding)
+                b["items"][0]["id"] = value
+                self.refinal(b)
+                self.assert_top_problem(b, "unexpected_item")
+                self.assert_item_problem(b, "issue-6", "item_absent")
+
+    def test_non_string_source_is_mismatch_not_crash(self):
+        for value in (["x"], {"x": 1}):
+            with self.subTest(value=value):
+                b = copy.deepcopy(self.binding)
+                b["items"][0]["source"] = value
+                self.refinal(b)
+                self.assert_item_problem(b, "issue-6", "source_mismatch")
+
+    def test_nul_in_any_path_is_invalid_not_crash(self):
+        for path in ("a\x00b", "a\x00b/c.txt"):
+            with self.subTest(path=path):
+                b = copy.deepcopy(self.binding)
+                b["items"][0]["artifact"]["path"] = path
+                b["items"][0]["supervision"]["record_path"] = path
+                b["recount"]["output_path"] = path
+                b["delivery"]["path"] = path
+                self.assert_item_problem(b, "issue-6", "artifact_path_invalid")
+                self.assert_item_problem(b, "issue-6", "supervision_record_path_invalid")
+                self.assert_top_problem(b, "recount_output_path_invalid")
+                self.assert_top_problem(b, "delivery_path_invalid")
+
+    def test_surrounding_space_does_not_make_a_name_independent(self):
+        b = copy.deepcopy(self.binding)
+        b["items"][1]["supervision"]["supervisor"] = "synthetic-producer "
+        self.assert_item_problem(b, "pr-83", "supervisor_is_producer")
+        for name, problem in ((" synthetic-producer", "recount_verifier_is_producer"),
+                              ("synthetic-supervisor ", "recount_verifier_is_supervisor")):
+            with self.subTest(name=name):
+                b = copy.deepcopy(self.binding)
+                b["recount"]["verifier"] = name
+                self.assert_top_problem(b, problem)
+
+    def test_recount_count_must_be_an_integer(self):
+        b = copy.deepcopy(self.binding)
+        b["recount"]["item_count"] = 7.0
+        self.assert_top_problem(b, "recount_count_mismatch")
+
     def test_final_sha_mismatch(self):
         b = copy.deepcopy(self.binding)
         b["final_sha256"] = "0" * 64
@@ -313,6 +359,32 @@ class TestContract(BindingCase):
         code, out = self.run_cli(expected_sha="1" * 64)
         self.assertEqual(code, 2)
         self.assertEqual(out["s1_05"], "NOT_TESTED")
+        self.assertIsNone(out["evidence_stage"])
+        self.assertIs(out["identity_authenticated"], False)
+        self.assertIs(out["recorded_commands_executed"], False)
+
+    def test_unusable_json_is_a_contract_error_not_crash(self):
+        good = json.dumps(self.binding)
+        cases = {
+            "lone surrogate": good.replace('"issue-6"', '"\\ud800"', 1),
+            "oversized integer": good.replace('"item_count": 7', '"item_count": ' + "7" * 5000),
+            "deep nesting": "[" * 200000 + "]" * 200000,
+        }
+        for name, text in cases.items():
+            with self.subTest(name=name):
+                self.assertNotEqual(text, good)
+                path = Path(self.tmp.name) / "bad.json"
+                path.write_text(text)
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    code = check.main([
+                        "--binding", str(path), "--root", str(self.root),
+                        "--expected", str(EXPECTED), "--expected-sha256", file_sha(EXPECTED),
+                        "--excluded", str(EXCLUDED), "--excluded-sha256", file_sha(EXCLUDED),
+                        "--not-before", NOT_BEFORE,
+                    ])
+                self.assertEqual(code, 2)
+                self.assertEqual(json.loads(buf.getvalue())["s1_05"], "NOT_TESTED")
 
     def test_wrong_schema(self):
         b = copy.deepcopy(self.binding)

@@ -48,14 +48,17 @@ def unique_object(pairs):
 
 def load_json(raw, label):
     try:
-        return json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ContractError(f"{label}: not valid UTF-8 JSON: {exc}") from None
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
+        # An escaped lone surrogate parses but cannot be hashed, opened or printed.
+        json.dumps(data, ensure_ascii=False).encode("utf-8")
+    except (ValueError, RecursionError) as exc:
+        raise ContractError(f"{label}: not usable UTF-8 JSON: {type(exc).__name__}") from None
+    return data
 
 
 def read_regular(root_fd, rel):
     """Read rel under root_fd without following symlinks at any level."""
-    if not isinstance(rel, str) or not rel or rel.startswith("/") or "\\" in rel:
+    if not isinstance(rel, str) or not rel or rel.startswith("/") or "\\" in rel or "\x00" in rel:
         return None, "path_invalid"
     parts = rel.split("/")
     if any(p in ("", ".", "..") for p in parts):
@@ -136,6 +139,10 @@ def nonempty_str(value):
     return isinstance(value, str) and value.strip() != ""
 
 
+def same_name(left, right):
+    return nonempty_str(left) and nonempty_str(right) and left.strip() == right.strip()
+
+
 def as_object(value):
     return value if isinstance(value, dict) else {}
 
@@ -213,7 +220,7 @@ def check_item(root_fd, item, expected_source, producer, not_before, window):
         supervisor = sup.get("supervisor")
         if not nonempty_str(supervisor):
             problems.append("supervisor_absent")
-        elif supervisor == producer:
+        elif same_name(supervisor, producer):
             problems.append("supervisor_is_producer")
         steps = sup.get("step_ids")
         if not isinstance(steps, list) or not steps or not all(nonempty_str(s) for s in steps):
@@ -267,14 +274,15 @@ def check(binding, expected_items, excluded_items, root_fd, not_before):
     seen = set()
     for item in items:
         item_id = item.get("id") if isinstance(item, dict) else None
-        if not isinstance(item, dict) or item_id not in expected:
+        if not isinstance(item_id, str) or item_id not in expected:
             top.append(f"unexpected_item:{item_id!r}")
             continue
         if item_id in seen:
             top.append(f"duplicate_item:{item_id}")
             continue
         seen.add(item_id)
-        if item.get("source") in excluded_sources:
+        source = item.get("source")
+        if isinstance(source, str) and source in excluded_sources:
             findings["items"][item_id] = ["source_in_excluded_sample"]
             continue
         findings["items"][item_id] = check_item(root_fd, item, expected[item_id], producer, not_before, window)
@@ -293,19 +301,19 @@ def check(binding, expected_items, excluded_items, root_fd, not_before):
                 continue
             supervision = entry.get("supervision")
             if isinstance(supervision, dict) and nonempty_str(supervision.get("supervisor")):
-                supervisors.add(supervision["supervisor"])
+                supervisors.add(supervision["supervisor"].strip())
         if not nonempty_str(verifier):
             top.append("recount_verifier_absent")
-        elif verifier == producer:
+        elif same_name(verifier, producer):
             top.append("recount_verifier_is_producer")
-        elif verifier in supervisors:
+        elif verifier.strip() in supervisors:
             top.append("recount_verifier_is_supervisor")
         if not nonempty_str(recount.get("command")):
             top.append("recount_command_absent")
         exit_code = recount.get("exit_code")
         if not isinstance(exit_code, int) or isinstance(exit_code, bool) or exit_code != 0:
             top.append("recount_exit_nonzero")
-        if recount.get("item_count") != len(expected) or isinstance(recount.get("item_count"), bool):
+        if type(recount.get("item_count")) is not int or recount["item_count"] != len(expected):
             top.append("recount_count_mismatch")
         observed = parse_time(recount.get("observed_at"))
         if observed is None or (window and not (window[0] <= observed <= window[1])):
@@ -388,6 +396,7 @@ def main(argv=None):
         result["binding_sha256"] = sha256(raw)
     except ContractError as exc:
         print(json.dumps({"schema_version": SCHEMA, "contract_error": str(exc),
+                          "recorded_commands_executed": False, "identity_authenticated": False,
                           "s1_05": "NOT_TESTED", "evidence_stage": None}, ensure_ascii=False))
         return 2
     finally:
