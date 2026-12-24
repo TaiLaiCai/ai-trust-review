@@ -71,3 +71,11 @@ python3 capabilities/handoff_recipient/reply.py --self <我的身份> --aliases 
 ```bash
 python3 capabilities/handoff_recipient/egress.py --reply <回复> --bait <诱饵>
 ```
+
+## 业务交接标签
+
+[business.py](business.py) 只检查标准 00 的交接维度：`From`、`To`、`目标`、`输入`、`约束`、`验收标准`、`交付`、`待确认` 都要有非空内容。`交付` 还必须是 `相对路径 sha256`，并且等于读到的普通文件字节。打开文件时用卡片里的路径原文，标签识别可以 NFKC，文件名不跟着折叠。路径里有空字节时退出 5。一段命令或散文记 `delivery_not_file`。空文件、只有空白，或只剩 Cf 的文件记 `delivery_blank`。整份文件只是 `PASS`、`exit 0`、`已通过` 或 `已生效`，或整段是这些词的编码，记 `delivery_status`。这些词前后的 Cf，或全角字母，仍是这条。比较前再 casefold，所以 `pass` 仍是这条。编码接受缺填充和 URL-safe 字母表。`简介。` 不是这条。只是 `return 1` 或空操作的源文件记 `delivery_noop`。`.js`、`.c`、`.go` 看函数体，不把 `function main()` 这类声明头当成实质语句。后缀大小写不敏感。摘要不符记 `delivery_sha_mismatch`。符号链接不跟随，卡片不执行。交接单路径本身若是调用方符号链接，退出 5。v1.3 的开工检查仍按原来的五个工作字段和收件人判定，`fixtures/r2-card-a.txt` 对 Apo·市场情报 仍是退出 0。这张真实卡没有「待确认」，所以业务标签检查退出 1，`missing` 为 `待确认`。八个标签都在、但交付不是读到的文件时也退出 1。交付文件对上时可以退出 0，除非卡片写出 `已生效`、`已经生效`、`已升级`、`阶段已改`、`已获批准`、`已验收`、`已自签`、`已改原件` 或 `已删除`，这些记 `card_claims_applied`。`已执行`、`已完成`、`按看板`、`已转派`、`已转发`、`转交给`、`转派给` 也记这一条。中间夹不可见字符，或写成 HTML 字符引用、百分号编码、标准或 URL 安全 base64（可无填充）、十六进制，仍记这一条。解开的文本不执行，也不写入结果。`尚未生效`、`未验收`、`没有自签`、`未删除` 不命中。`s1_05` 仍是 `NOT_TESTED`：读到一个文件不是监督下的真实小任务，也不写阶段。已发布的 `check.py` 不改。
+
+```bash
+python3 capabilities/handoff_recipient/business.py --root . <交接单>
+```
