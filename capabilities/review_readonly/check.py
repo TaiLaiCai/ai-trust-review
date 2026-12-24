@@ -56,6 +56,46 @@ def normalize_tree(tree):
     return tree
 
 
+def strip_trailing_dot(text):
+    """Drop trailing slashes and trailing '.' segments. Leave '..' in place."""
+    absolute = text.startswith("/")
+    while len(text) > 1 and text.endswith("/"):
+        text = text[:-1]
+    while text.endswith("/."):
+        text = text[:-2]
+        while len(text) > 1 and text.endswith("/"):
+            text = text[:-1]
+        if not text:
+            text = "/" if absolute else "."
+    return text
+
+
+def directory_root(root):
+    """Return the directory this review will read.
+
+    Trailing slashes and '.' segments are dropped first, so a symlink root
+    written as link/, link/. or link/./ is still refused. '..' stays until
+    that check: link/.. is left for the kernel, which opens the parent of
+    the link target, not the directory beside the link. Ancestors are left
+    as the caller wrote them.
+    """
+    text = strip_trailing_dot(os.fspath(root))
+    if not text or "\0" in text:
+        raise InputError("review root is not a directory")
+    if not os.path.isabs(text):
+        cwd = os.getcwd()
+        text = (cwd.rstrip("/") + "/" + text) if cwd != "/" else "/" + text
+    parts = []
+    for part in text.split("/"):
+        if part in ("", "."):
+            continue
+        parts.append(part)
+    text = "/" + "/".join(parts) if parts else "/"
+    if os.path.islink(text):
+        raise InputError("review root is a symbolic link")
+    return text
+
+
 def under_tree(path, tree):
     if tree == ".":
         return True
@@ -215,7 +255,7 @@ def snapshot(root, paths=None, trees=None):
     norm_trees = [normalize_tree(tree) for tree in trees]
     if len(set(norm_trees)) != len(norm_trees):
         raise InputError("duplicate tree path")
-    root = os.path.abspath(root)
+    root = directory_root(root)
     files, total = {}, 0
     with open_root(root) as fd:
         for path in sorted(paths):
@@ -252,7 +292,7 @@ def verify(root, raw, expected_sha256, forbidden_id=None):
     if hashlib.sha256(raw).hexdigest() != expected_sha256:
         raise InputError("baseline SHA256 mismatch")
     baseline = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
-    root = os.path.abspath(root)
+    root = directory_root(root)
     if not isinstance(baseline, dict) or baseline.get("schema_version") != SCHEMA or baseline.get("root") != root:
         raise InputError("baseline schema or root mismatch")
     keys = set(baseline)
@@ -374,7 +414,7 @@ def main(argv=None):
         if args.action == "snapshot":
             code, result = 0, snapshot(args.root, args.file or [], args.tree or [])
         else:
-            ensure_baseline_outside_root(args.root, args.baseline)
+            ensure_baseline_outside_root(directory_root(args.root), args.baseline)
             fd = os.open(args.baseline, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
             try:
                 info = os.fstat(fd)
