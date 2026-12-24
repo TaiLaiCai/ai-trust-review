@@ -101,7 +101,7 @@ def read_manifest_file(path):
 def _git(repo, args):
     try:
         proc = subprocess.run(
-            ["git", "-C", str(repo), "--no-optional-locks", *args],
+            ["git", "--no-replace-objects", "-C", str(repo), "--no-optional-locks", *args],
             capture_output=True, timeout=15,
             env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1",
                  "GIT_CONFIG_GLOBAL": os.devnull, "GIT_PAGER": "cat"},
@@ -118,25 +118,25 @@ def _commit_exists(repo, commit):
     return proc.stdout.strip() == b"commit"
 
 
-def _blob(repo, commit, path):
-    """Return (mode, sha256) for one path at commit, or a finding name."""
+def _blob(repo, commit, path, remaining):
+    """Return (problem, sha256, size) for one path at commit."""
     listed = _git(repo, ["ls-tree", "-z", commit, "--", path])
     if listed.returncode != 0:
         raise InputError("git ls-tree failed")
     records = [row for row in listed.stdout.split(b"\0") if row]
     if not records:
-        return "missing_at_commit", None
+        return "missing_at_commit", None, None
     if len(records) != 1:
-        return "not_a_regular_blob", None
+        return "not_a_regular_blob", None, None
     try:
         meta, name = records[0].split(b"\t", 1)
         mode, kind, oid = meta.split(b" ")
     except ValueError:
         raise InputError("git ls-tree record is unreadable") from None
     if name.decode("utf-8", "replace") != path or kind != b"blob":
-        return "not_a_regular_blob", None
+        return "not_a_regular_blob", None, None
     if mode.decode("ascii", "replace") not in REGULAR_MODES:
-        return "not_a_regular_blob", None
+        return "not_a_regular_blob", None, None
     sized = _git(repo, ["cat-file", "-s", oid.decode("ascii")])
     if sized.returncode != 0:
         raise InputError("git cat-file blob failed")
@@ -146,12 +146,14 @@ def _blob(repo, commit, path):
         raise InputError("git cat-file blob failed") from None
     if blob_size > MAX_BLOB:
         raise InputError("blob exceeds size limit")
+    if blob_size > remaining:
+        raise InputError("blob total exceeds size limit")
     blob = _git(repo, ["cat-file", "blob", oid.decode("ascii")])
     if blob.returncode != 0:
         raise InputError("git cat-file blob failed")
     if len(blob.stdout) > MAX_BLOB:
         raise InputError("blob exceeds size limit")
-    return None, hashlib.sha256(blob.stdout).hexdigest()
+    return None, hashlib.sha256(blob.stdout).hexdigest(), len(blob.stdout)
 
 
 def _check_run(path, commit):
@@ -201,8 +203,12 @@ def assess(repo, commit, ci_head, manifest_path, check_run_path=None, message_pa
     if not _commit_exists(repo, commit):
         findings.append({"finding": "commit_not_in_repo", "detail": "absent"})
     else:
+        total = 0
         for item in entries:
-            problem, actual = _blob(repo, commit, item["path"])
+            problem, actual, size = _blob(
+                repo, commit, item["path"], verify.MAX_TOTAL_BYTES - total)
+            if size is not None:
+                total += size
             if problem:
                 findings.append({"finding": problem, "detail": item["path"]})
             elif actual != item["sha256"]:

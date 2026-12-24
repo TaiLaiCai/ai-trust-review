@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 SCRIPT = Path(__file__).resolve().parents[1] / "bind.py"
 spec = importlib.util.spec_from_file_location("bind", SCRIPT)
@@ -161,6 +162,30 @@ class SameArtifactTests(unittest.TestCase):
     def test_short_sha_is_an_input_error(self):
         with self.assertRaises(bind.InputError):
             self.assess(commit="abcd", ci_head=self.commit)
+
+    def test_replace_refs_do_not_change_the_named_commit(self):
+        (self.repo / "result.txt").write_bytes(b"replacement\n")
+        git(self.repo, "add", "result.txt")
+        git(self.repo, "commit", "-m", "two")
+        replacement = git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        git(self.repo, "replace", self.commit, replacement)
+        self.write_manifest([{
+            "path": "result.txt",
+            "sha256": hashlib.sha256(b"replacement\n").hexdigest(),
+        }])
+        code, report = self.assess()
+        self.assertEqual(code, 1, report)
+        self.assertEqual(report["findings"], [{"finding": "blob_mismatch", "detail": "result.txt"}])
+        self.assertEqual(report["commit_sha"], self.commit)
+        self.write_manifest([{"path": "result.txt", "sha256": self.entry_sha}])
+        code, report = self.assess()
+        self.assertEqual(code, 0, report)
+        self.assertTrue(report["same_bytes"])
+
+    def test_total_blob_budget_is_enforced(self):
+        with mock.patch.object(bind.verify, "MAX_TOTAL_BYTES", 1):
+            with self.assertRaises(bind.InputError):
+                self.assess()
 
     def test_cli_exit_codes(self):
         matched = subprocess.run(
