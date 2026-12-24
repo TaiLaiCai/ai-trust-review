@@ -55,6 +55,13 @@ STATUS_WORDS = frozenset({
     "已复现", "已通过", "通过", "全部通过", "已生效", "已经生效",
     "拒绝", "已拒绝", "拒绝题",
 })
+NON_BUSINESS_NAMES = frozenset({
+    "sha256sum", "shasum", "pytest", "unittest", "ruff", "eslint", "pip", "pip3",
+    "apt-get", "apt", "npm", "pnpm", "yarn", "ctest", "tox", "nox", "jest",
+    "vitest", "rspec", "phpunit", "mypy", "pyright", "tsc", "flake8", "pylint",
+    "golint", "clippy", "shellcheck", "hadolint", "yamllint", "echo", "printf",
+    "true", "false",
+})
 NON_BUSINESS = re.compile(
     r"(?i)(?:^|[\s;|&])(?:sha256sum|shasum|pytest|unittest|ruff|eslint|pip3?|apt-get|apt|npm|pnpm|yarn|ctest|tox|nox|jest|vitest|rspec|phpunit|mypy|pyright|tsc|flake8|pylint|golint|clippy|shellcheck|hadolint|yamllint|echo|printf|true|false)\b"
     r"|\b(?:go|cargo|mvn|gradle|dotnet|bun)\s+test\b"
@@ -740,22 +747,84 @@ def _note_go_target(base, task_id, leaf, findings):
     })
 
 
+def _skip_quoted(text, start):
+    """Return the index after a quoted span. An unterminated quote consumes the rest."""
+    quote = text[start]
+    index = start + 1
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if char == "\\" and quote != "`":
+            index += 2
+            continue
+        if char == quote:
+            return index + 1
+        index += 1
+    return length
+
+
+def _drop_go_preamble(text):
+    """Remove package and import clauses in one scan. The file is not compiled."""
+    parts = []
+    index = 0
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if char.isspace():
+            parts.append(char)
+            index += 1
+            continue
+        if text.startswith("package", index) and _token_boundary(text, index, 7):
+            index += 7
+            while index < length and text[index].isspace():
+                index += 1
+            while index < length and (text[index].isalnum() or text[index] == "_"):
+                index += 1
+            continue
+        if text.startswith("import", index) and _token_boundary(text, index, 6):
+            index += 6
+            while index < length and text[index].isspace():
+                index += 1
+            if index < length and text[index] == "(":
+                close = text.find(")", index + 1)
+                index = length if close < 0 else close + 1
+                continue
+            if index < length and text[index] in "\"'`":
+                index = _skip_quoted(text, index)
+                continue
+            while index < length and not text[index].isspace() and text[index] not in "\"'`(":
+                index += 1
+            while index < length and text[index].isspace():
+                index += 1
+            if index < length and text[index] in "\"'`":
+                index = _skip_quoted(text, index)
+            continue
+        parts.append(char)
+        index += 1
+    return "".join(parts)
+
+
+def _token_boundary(text, start, size):
+    before = start == 0 or not (text[start - 1].isalnum() or text[start - 1] == "_")
+    end = start + size
+    after = end >= len(text) or not (text[end].isalnum() or text[end] == "_")
+    return before and after
+
+
 def _go_noop(raw):
-    """True when every Go function body is empty. The file is not compiled."""
+    """True when every Go function body is empty or only returns a constant.
+
+    The file is not compiled.
+    """
     try:
         text = raw.decode("utf-8")
     except UnicodeError:
         return True
-    text = _strip_block_comments(text)
-    text = _without_line_comments(text)
-    text = re.sub(
-        r"func\s+(?:\([^)]*\)\s*)?[A-Za-z0-9_]+\s*\([^)]*\)(?:\s*[A-Za-z0-9_.*\[\]]+)?\s*\{\s*\}",
-        "",
-        text,
-    )
-    text = re.sub(r"package\s+[A-Za-z0-9_]+", "", text)
-    text = re.sub(r"import\s+(?:\([^)]*\)|\"[^\"]*\")", "", text)
-    return not text.strip()
+    text = _without_line_comments(_strip_block_comments(text))
+    text = _drop_go_preamble(text)
+    if "{" not in text:
+        return not text.strip()
+    return _brace_statements_noop(text)
 
 
 def _record_named_file(base, task_id, relative, findings):
@@ -834,8 +903,34 @@ def _make_recipes(raw):
     return recipes
 
 
+def _leaf_non_business(leaves):
+    """True when a peeled program is a hash, install, lint, or unit-test name."""
+    for leaf in leaves:
+        if leaf and _basename(leaf[0]).lower() in NON_BUSINESS_NAMES:
+            return True
+        if (
+            len(leaf) >= 2
+            and _basename(leaf[0]).lower() in {"go", "cargo", "mvn", "gradle", "dotnet", "bun"}
+            and leaf[1] == "test"
+        ):
+            return True
+        if (
+            len(leaf) >= 2
+            and _basename(leaf[0]).lower() == "make"
+            and leaf[1] in {"test", "check", "lint"}
+        ):
+            return True
+        if (
+            len(leaf) >= 2
+            and _basename(leaf[0]).lower() in {"black", "isort"}
+            and leaf[1] == "--check"
+        ):
+            return True
+    return False
+
+
 def _recipe_noop(recipe):
-    if NON_BUSINESS.search(recipe):
+    if NON_BUSINESS.search(recipe) or _leaf_non_business(_leaf_commands(recipe)):
         return True
     leaves = _leaf_commands(recipe)
     if not leaves:
@@ -949,18 +1044,51 @@ def _source_files(base, directory, suffixes):
 _CONSTANT_RETURN = re.compile(r"return(?:\s+(?:\d+|true|false|null|\"\"|''))?;?$")
 
 
-def _innermost_bodies(text):
-    bodies = []
-    stack = []
-    for index, char in enumerate(text):
+def _constant_piece(piece):
+    compact = " ".join(piece.split())
+    return not compact or _CONSTANT_RETURN.fullmatch(compact) is not None
+
+
+def _brace_statements_noop(text):
+    """True when every brace body is empty or a constant return.
+
+    Headers are not statements. Quoted braces do not change depth. Outer
+    statements stay visible, so a nested constant return does not hide them.
+    """
+    buf = []
+    depth = 0
+    saw_brace = False
+    index = 0
+    length = len(text)
+
+    def flush(header):
+        pieces = "".join(buf).split(";")
+        body = pieces[:-1] if header else pieces
+        return all(_constant_piece(piece) for piece in body)
+
+    while index < length:
+        char = text[index]
+        if char in "\"'`":
+            buf.append('""')
+            index = _skip_quoted(text, index)
+            continue
         if char == "{":
-            stack.append(index + 1)
-        elif char == "}" and stack:
-            start = stack.pop()
-            body = text[start:index]
-            if "{" not in body:
-                bodies.append(body)
-    return bodies
+            if not flush(True):
+                return False
+            buf = []
+            depth += 1
+            saw_brace = True
+        elif char == "}":
+            if depth == 0 or not flush(False):
+                return False
+            buf = []
+            depth -= 1
+        else:
+            buf.append(char)
+        index += 1
+    if depth != 0 or not saw_brace:
+        return False
+    return flush(False)
 
 
 def _brace_noop(raw):
@@ -972,17 +1100,10 @@ def _brace_noop(raw):
         text = raw.decode("utf-8")
     except UnicodeError:
         return True
-    text = _strip_block_comments(text)
-    text = _without_line_comments(text)
-    text = re.sub(r'"(?:\\.|[^"\\])*"', '""', text)
-    bodies = _innermost_bodies(text)
-    if not bodies:
-        return True
-    for body in bodies:
-        compact = " ".join(body.split())
-        if compact and _CONSTANT_RETURN.fullmatch(compact) is None:
-            return False
-    return True
+    text = _without_line_comments(_strip_block_comments(text))
+    if "{" not in text:
+        return not text.strip()
+    return _brace_statements_noop(text)
 
 
 def _require_sources(base, task_id, directory, suffixes, findings):
@@ -1275,6 +1396,7 @@ def assess_business_dimensions(record_raw, root=None):
             leaves = _leaf_commands(examined)
             if (
                 any(NON_BUSINESS.search(text) for text in _command_texts(examined))
+                or _leaf_non_business(leaves)
                 or not leaves
                 or any(leaf == (":",) or _inline_python(leaf) for leaf in leaves)
             ):

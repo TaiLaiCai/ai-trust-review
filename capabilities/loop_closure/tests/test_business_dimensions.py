@@ -10,6 +10,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 import tempfile
 import unittest
@@ -670,6 +671,59 @@ class BusinessDimensionsTest(unittest.TestCase):
             )
             self.assertEqual(missing.returncode, 5)
             self.assertEqual(json.loads(missing.stdout)["result"], "INPUT_ERROR")
+
+    def test_a_path_hash_or_unit_test_command_is_not_a_business_run(self):
+        for command in ("/usr/bin/pytest", "/usr/bin/sha256sum notes.txt", "sh -c '/usr/bin/pytest'"):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                marker = root / "ran"
+                code, loaded = parsed(
+                    [event(root, "path-1", f"{command}; touch {marker}")], root,
+                )
+                self.assertEqual(code, 1, command)
+                self.assertIn(
+                    {"finding": "not_a_business_command", "detail": "path-1"},
+                    loaded["findings"],
+                )
+                self.assertFalse(loaded["command_executed"])
+                self.assertFalse(marker.exists())
+                self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+
+    def test_an_outer_statement_is_not_a_noop(self):
+        source = 'int main(){ puts("run"); if (1) {return 1;} }\n'
+        self.assertFalse(dims.file_is_noop("main.c", source.encode()))
+        self.assertFalse(dims._brace_noop(source.encode()))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            body = event(root, "pack-1", "python3 tools/pack.py")
+            path = root / "main.c"
+            path.write_text(source, encoding="utf-8")
+            body["dimensions"]["source"] = f"main.c {hashlib.sha256(path.read_bytes()).hexdigest()}"
+            code, loaded = parsed([body], root)
+        self.assertEqual(code, 0, loaded)
+        self.assertEqual(loaded["findings"], [])
+        self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.16)\n", encoding="utf-8")
+            (root / "main.c").write_text(source, encoding="utf-8")
+            code, loaded = parsed([event(root, "cmake-1", "cmake -S .")], root)
+        self.assertEqual(code, 0, loaded)
+        self.assertEqual(loaded["findings"], [])
+        self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+        self.assertFalse(loaded["command_executed"])
+
+    def test_a_near_limit_source_scan_stays_linear(self):
+        go = ("func a(" * 140000).encode()
+        java = ('"' + '\\"' * 200000).encode()
+        self.assertLessEqual(len(go), dims.MAX_BYTES)
+        self.assertLessEqual(len(java), dims.MAX_BYTES)
+        started = time.perf_counter()
+        self.assertFalse(dims._go_noop(go))
+        self.assertTrue(dims._brace_noop(b"class App { int run(){ return 1; } }\n"))
+        dims._brace_noop(java)
+        elapsed = time.perf_counter() - started
+        self.assertLess(elapsed, 2.0, elapsed)
 
     def test_a_caller_symlink_root_is_input_error(self):
         with tempfile.TemporaryDirectory() as directory:
