@@ -314,9 +314,17 @@ class MapCoverageTests(unittest.TestCase):
             note.write_text("count is 3\n", encoding="utf-8")
             digest = hashlib.sha256(note.read_bytes()).hexdigest()
             code, raw = run(document([step(source=f"note.txt {digest}")]), root=root)
-        self.assertEqual(code, 0)
-        self.assertEqual(body((code, raw))["measured"], [{"id": "s1", "sha256": digest}])
-        self.assertEqual(body((code, raw))["findings"], [])
+            self.assertEqual(code, 0)
+            self.assertEqual(body((code, raw))["measured"], [{"id": "s1", "sha256": digest}])
+            self.assertEqual(body((code, raw))["findings"], [])
+            for word in ("NOT_TESTED", "BLOCKED", "CLOSED_VERIFIED", "not_tested"):
+                path = root / (word.lower() + ".txt")
+                path.write_text(word + "\n", encoding="utf-8")
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                code, raw = run(document([step(source=f"{path.name} {digest}")]), root=root)
+                self.assertEqual(code, 1, word)
+                self.assertIn("measured_source_status", names((code, raw)))
+                self.assertEqual(body((code, raw))["measured"], [])
 
     def test_a_prose_measured_source_is_not_the_file(self):
         code, raw = run(document([step("s1", source="stdout sha256 " + "ab" * 32)]))
@@ -486,6 +494,57 @@ class CapabilityMapTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("verifier_not_independent", names((code, out)))
         self.assertEqual(body((code, out))["result"], "REGRESSION")
+
+    def test_measured_source_symlinks_are_not_followed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            plain = root / "plain.txt"
+            plain.write_text("plain measured prose\n", encoding="utf-8")
+            leaf = root / "leaf.txt"
+            os.symlink(plain, leaf)
+            digest = hashlib.sha256(plain.read_bytes()).hexdigest()
+            code, raw = run(document([step(source=f"leaf.txt {digest}")]), root=root)
+            self.assertEqual(code, 1)
+            self.assertIn("measured_source_not_file", names((code, raw)))
+            parent = root / "parentreal"
+            parent.mkdir()
+            nested = parent / "nested.txt"
+            nested.write_text("nested measured prose\n", encoding="utf-8")
+            os.symlink(parent, root / "parentlink")
+            digest = hashlib.sha256(nested.read_bytes()).hexdigest()
+            code, raw = run(document([step(source=f"parentlink/nested.txt {digest}")]), root=root)
+        self.assertEqual(code, 1)
+        self.assertIn("measured_source_not_file", names((code, raw)))
+
+    def test_a_symlink_root_is_an_input_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            real = Path(directory) / "real"
+            real.mkdir()
+            measured = real / "log.txt"
+            measured.write_text("measured log line\n", encoding="utf-8")
+            digest = hashlib.sha256(measured.read_bytes()).hexdigest()
+            link = Path(directory) / "rootlink"
+            os.symlink(real, link)
+            doc = document([step(source=f"log.txt {digest}")])
+            code, raw = run(doc, root=real)
+            self.assertEqual(code, 0)
+            code, raw = run(doc, root=link)
+            self.assertEqual(code, 5)
+            self.assertEqual(body((code, raw))["result"], "INPUT_ERROR")
+            cap = {
+                "producer": "生产方",
+                "steps": [{"id": "s1", "command": ["python3", "-m", "unittest"],
+                           "expected": "exit 0", "measured_source": f"log.txt {digest}"}],
+                "independent_verification": {
+                    "status": "reproduced", "verifier": "验收方", "head_sha": "a" * 40,
+                },
+            }
+            cap_raw = encode(cap)
+            receipt = encode(receipt_for(cap_raw))
+            pin = hashlib.sha256(cap_raw).hexdigest()
+            code, out = m.assess_capability_map(cap_raw, receipt, pin, ALIASES, root=link)
+        self.assertEqual(code, 5)
+        self.assertEqual(json.loads(out)["result"], "INPUT_ERROR")
 
     def test_repo_feature_maps_are_not_reported_closed(self):
         root = Path(__file__).resolve().parents[3]

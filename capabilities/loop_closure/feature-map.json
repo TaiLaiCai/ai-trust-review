@@ -46,7 +46,7 @@
     {
       "id": "unicode-name-independence",
       "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
-      "expected": "Cf-only, embedded Cf, ZWJ prefix, fullwidth Latin and real case differences are verifier_not_independent exit 1; distinct names stay exit 0",
+      "expected": "Cf-only, embedded Cf, ZWJ prefix, fullwidth Latin and real case differences are verifier_not_independent exit 1; distinct names still exit 1 because each step records output_not_observed",
       "tests": [
         "test_bypass1_pure_zero_width_verifier_treated_as_missing",
         "test_bypass2_zero_width_embedded_in_name_rejected",

@@ -126,6 +126,7 @@ def identity(value, table, label):
 
 STATUS_WORDS = frozenset({
     "exit 0", "exit 1", "reproduced", "pass", "fail", "no_regression",
+    "not_tested", "blocked", "closed_verified",
     "已复现", "已通过", "通过", "全部通过", "已生效", "已经生效",
     "拒绝", "已拒绝", "拒绝题",
 })
@@ -173,6 +174,16 @@ def _only_status(raw):
     if any(ch.isspace() for ch in folded):
         return False
     return _decoded_status(folded)
+
+
+def _require_map_root(root):
+    """Reject a caller-placed symlink root. Ancestors such as /tmp stay readable."""
+    try:
+        info = os.lstat(root)
+    except (OSError, TypeError, ValueError):
+        raise InputError("map root is not a directory") from None
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+        raise InputError("map root is not a directory")
 
 
 def read_regular(root, relative):
@@ -416,6 +427,7 @@ def assess_map(map_raw, receipt_raw, expected_map_sha256, aliases=None, root=Non
             raise InputError("trusted map sha256 required")
         table = alias_table(aliases)
         base = Path.cwd() if root is None else Path(root)
+        _require_map_root(base)
         noted = _dimensions()
         noted.begin_file_scan()
         author = identity(document["author"], table, "author")
@@ -500,6 +512,7 @@ def assess_capability_map(map_raw, receipt_raw=None, expected_map_sha256=None, a
             raise InputError("map must be an object")
         table = alias_table(aliases)
         base = Path.cwd() if root is None else Path(root)
+        _require_map_root(base)
         _dimensions().begin_file_scan()
         findings = []
         author_value = document["author"] if "author" in document else document.get("producer")

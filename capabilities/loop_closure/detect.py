@@ -270,7 +270,7 @@ def commit_object(root, sha):
 
 
 def assess(report_raw, root, outputs, expected_head_sha, previous_loop_ids):
-    """Return (exit_code, canonical_json_bytes). 0 verified, 1 findings, 5 input error."""
+    """Return (exit_code, canonical_json_bytes). 1 findings, 5 input error. This check does not return 0."""
     try:
         report = parse_report(report_raw)
         if isinstance(root, dict) or isinstance(root, (bytes, bytearray)):
