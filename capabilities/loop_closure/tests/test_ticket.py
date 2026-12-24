@@ -227,6 +227,23 @@ class CorrectionTicketTest(unittest.TestCase):
                 self.assertEqual(loaded["result"], "INPUT_ERROR")
                 self.assertEqual(loaded["reason"], "ticket root is not a directory")
                 self.assertEqual(loaded["executed_red_green"], "NOT_TESTED")
+            parent = os.path.join(directory, "parent")
+            os.mkdir(parent)
+            child = os.path.join(parent, "child")
+            os.mkdir(child)
+            alias = os.path.join(real, "alias")
+            os.symlink(child, alias)
+            with open(os.path.join(parent, "only_parent.py"), "w", encoding="utf-8") as handle:
+                handle.write("def test_ok():\n    assert result == 1\n")
+            code, loaded = parsed(run(body(
+                test_registration="only_parent.py::test_ok",
+            ), root=alias + "/.."))
+            self.assertNotEqual(code, 5)
+            self.assertNotIn("missing_test_name", [item["finding"] for item in loaded["findings"]])
+            code, loaded = parsed(run(body(
+                test_registration="only_parent.py::test_ok",
+            ), root=real))
+            self.assertIn("missing_test_name", [item["finding"] for item in loaded["findings"]])
 
     def test_a_registration_symlink_is_not_followed(self):
         with tempfile.TemporaryDirectory() as directory:
