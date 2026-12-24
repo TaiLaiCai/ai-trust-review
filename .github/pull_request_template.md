@@ -4,13 +4,17 @@
 能力 / 当前版本 / 允许路径：
 生产者真实身份 / 独立验收者 / 同账号限制：
 
-## 证据
-
-- 当前 head SHA：
-- 实际命令、退出码、原始证据引用与SHA：
-- 独立复跑回执（绑定当前head）：
-- FAIL / BLOCKED / NOT_TESTED及历史失败：
-- 回滚方法：
+```delivery-record
+{
+  "schema_version": "delivery-record/v1",
+  "issue": null,
+  "head_sha": "",
+  "command": "",
+  "exit_code": null,
+  "evidence_sha256": "",
+  "untested": []
+}
+```
 
 ## 审阅
 
