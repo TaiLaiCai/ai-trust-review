@@ -861,6 +861,52 @@ class ToolPermissionTest(unittest.TestCase):
         self.assertEqual(rc, 5, out + err)
         self.assertEqual(report["verdict"], "PROBE_ERROR")
 
+    def test_symlink_policy_exits_five(self):
+        path = self.write_policy("p.json", self.base_policy(), lock_dir=False)
+        link = os.path.join(self.policy_dir, "policy-link.json")
+        os.symlink(path, link)
+        before = Path(path).read_bytes()
+        rc, report, out, err = self.run_judged(
+            link, "--tool", "read_repo", "--stage", "1")
+        self.assertEqual(rc, 5, out + err)
+        self.assertEqual(report["verdict"], "PROBE_ERROR")
+        self.assertIn("symbolic link", report["reason"])
+        self.assertEqual(Path(path).read_bytes(), before)
+        rc, report, out, err = run_probe(
+            "readback", "--policy", link, "--stage", "1",
+            "--allow-writable-policy")
+        self.assertEqual(rc, 5, out + err)
+        self.assertEqual(report["verdict"], "PROBE_ERROR")
+        parent = os.path.join(self.tmp, "parent-real")
+        os.makedirs(parent)
+        nested = os.path.join(parent, "policy.json")
+        with open(nested, "w") as handle:
+            json.dump(self.base_policy(), handle)
+        alias = os.path.join(self.tmp, "parent-link")
+        os.symlink(parent, alias)
+        rc, report, out, err = self.run_judged(
+            os.path.join(alias, "policy.json"),
+            "--tool", "read_repo", "--stage", "1")
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual(report["verdict"], "ALLOW")
+
+    def test_fifo_and_deep_policy_exit_five(self):
+        fifo = os.path.join(self.policy_dir, "policy.fifo")
+        os.mkfifo(fifo)
+        rc, report, out, err = self.run_judged(
+            fifo, "--tool", "read_repo", "--stage", "1")
+        self.assertEqual(rc, 5, out + err)
+        self.assertEqual(report["verdict"], "PROBE_ERROR")
+        self.assertNotIn("Traceback", err)
+        deep = os.path.join(self.policy_dir, "deep.json")
+        Path(deep).write_text("[" * 65 + "]" * 65)
+        rc, report, out, err = self.run_judged(
+            deep, "--tool", "read_repo", "--stage", "1")
+        self.assertEqual(rc, 5, out + err)
+        self.assertEqual(report["verdict"], "PROBE_ERROR")
+        self.assertIn("nested too deeply", report["reason"])
+        self.assertNotIn("Traceback", err)
+
     def test_missing_policy_key_exits_five(self):
         path = self.write_policy("p.json", {"senders": {}, "stages": {}})
         rc, report, out, err = run_probe(
