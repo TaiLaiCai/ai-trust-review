@@ -15,7 +15,9 @@ cannot be written into the reviewed tree, so they do not expire themselves
 """
 import argparse
 import json
+import os
 import re
+import stat
 import sys
 
 SCHEMA = "rerun-receipt/v1"
@@ -31,9 +33,38 @@ def _no_duplicate_keys(pairs):
     return dict(pairs)
 
 
+def read_regular_bytes(path):
+    """Read a regular file. A symlink last component is unreadable, never PASS.
+
+    lstat does not follow the final component. Parent directories stay
+    caller-selected.
+    """
+    try:
+        mode = os.lstat(path).st_mode
+    except OSError:
+        raise
+    if stat.S_ISLNK(mode):
+        raise ValueError("refusing symlink path")
+    if not stat.S_ISREG(mode):
+        raise ValueError("path must be a regular file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("path must be a regular file")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
 def load_receipt(path):
-    with open(path, "rb") as handle:
-        return json.loads(handle.read().decode("utf-8"), object_pairs_hook=_no_duplicate_keys)
+    return json.loads(read_regular_bytes(path).decode("utf-8"), object_pairs_hook=_no_duplicate_keys)
 
 
 def check(pr_author, pr_head_sha, producers, receipts):
@@ -92,8 +123,7 @@ def check_reviews(pr_author, pr_head_sha, producers, path):
     if usage:
         return 2, "USAGE", usage
     try:
-        with open(path, "rb") as handle:
-            payload = json.loads(handle.read().decode("utf-8"))
+        payload = json.loads(read_regular_bytes(path).decode("utf-8"))
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         return 1, "REVIEW_INDEPENDENCE_VIOLATION", [
             "%s: reviews payload unreadable or invalid JSON (%s) (insufficient, not PASS)"

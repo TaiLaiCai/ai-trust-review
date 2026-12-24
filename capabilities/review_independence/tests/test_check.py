@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -168,6 +169,34 @@ class Gate(unittest.TestCase):
         p = run("--version")
         self.assertEqual(p.returncode, 0)
         self.assertIn("review-independence/v1", p.stdout)
+
+    def test_symlink_receipt_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            outside = base / "outside-valid.json"
+            outside.write_bytes((FIX / "receipt-valid.json").read_bytes())
+            link = base / "receipt.json"
+            link.symlink_to(outside)
+            p = run("check", "--pr-author", AUTHOR, "--pr-head-sha", HEAD,
+                    "--receipt", str(link))
+            self.assertEqual(p.returncode, 1)
+            self.assertIn("refusing symlink path", p.stdout)
+            self.assertNotIn("INDEPENDENT_AND_HEAD_BOUND", p.stdout)
+            self.assertEqual(outside.read_bytes(), (FIX / "receipt-valid.json").read_bytes())
+
+    def test_symlink_reviews_file_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            outside = base / "outside-reviews.json"
+            outside.write_bytes((FIX / "reviews-valid.json").read_bytes())
+            link = base / "reviews.json"
+            link.symlink_to(outside)
+            p = run("reviews", "--pr-author", AUTHOR, "--pr-head-sha", HEAD,
+                    "--reviews-file", str(link))
+            self.assertEqual(p.returncode, 1)
+            self.assertIn("refusing symlink path", p.stdout)
+            self.assertIn("insufficient, not PASS", p.stdout)
+            self.assertEqual(outside.read_bytes(), (FIX / "reviews-valid.json").read_bytes())
 
     def test_existing_check_contract_unchanged(self):
         # P3: the original receipt gate keeps its red/green contract.
