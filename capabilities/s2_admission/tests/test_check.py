@@ -191,6 +191,27 @@ class AdmissionInventoryTest(unittest.TestCase):
                     self.assertIs(parsed["s2_admitted"], False)
                     self.assertNotIn(b"do-not-copy", out)
 
+    def test_challenge_directory_behind_symlink_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "root"
+            root.mkdir()
+            head = init_repo(root)
+            write(root / "watch" / "s1-ruling-checklist.md", "S1-01～08 仍未闭合。\n")
+            outside = base / "outside"
+            challenge = outside / "reserved-challenges"
+            challenge.mkdir(parents=True)
+            write(challenge / "secret.txt", "do-not-copy\n")
+            (root / "alias").symlink_to(outside, target_is_directory=True)
+            head = commit_all(root)
+            code, out = admission.assess(root, head)
+            parsed = json.loads(out)
+            self.assertEqual(code, 1)
+            self.assertEqual(parsed["gates"]["S2-07"]["status"], "FAIL")
+            self.assertIn("alias/reserved-challenges", parsed["gates"]["S2-07"]["evidence"]["paths"])
+            self.assertIs(parsed["s2_admitted"], False)
+            self.assertNotIn(b"do-not-copy", out)
+
     def test_s2_02_reads_feature_maps(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

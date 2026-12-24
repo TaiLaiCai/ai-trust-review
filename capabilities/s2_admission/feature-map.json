@@ -32,6 +32,7 @@
       "tests": [
         "test_fixture_ledger_does_not_count_as_streak",
         "test_challenge_directory_fails_closed",
+        "test_challenge_directory_behind_symlink_fails_closed",
         "test_s2_02_reads_feature_maps",
         "test_stale_head_is_finding",
         "test_bad_head_is_input_error",

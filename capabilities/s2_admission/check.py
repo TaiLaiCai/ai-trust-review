@@ -10,6 +10,7 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
@@ -254,15 +255,56 @@ def inventory_s2_06(root):
 
 
 def inventory_s2_07(root):
+    """Find reserved directory names, including names reached through a directory symlink.
+
+    Only directory names are read. Challenge file bytes are not opened.
+    """
     reasons = ["hidden_challenges_held_outside_this_repo"]
     leaked = []
-    for path in root.rglob("*"):
-        if ".git" in path.parts:
-            continue
-        if path.is_dir() and path.name in CHALLENGE_DIR_NAMES:
-            leaked.append(path.relative_to(root).as_posix())
-    if leaked:
-        return gate("FAIL", ["reserved_challenge_material_in_repo"], {"paths": leaked})
+    incomplete = []
+    seen = set()
+
+    def walk(directory, prefix):
+        try:
+            real = os.path.realpath(directory)
+        except OSError:
+            incomplete.append(prefix or ".")
+            return
+        if real in seen:
+            return
+        seen.add(real)
+        try:
+            entries = list(os.scandir(directory))
+        except OSError:
+            incomplete.append(prefix or ".")
+            return
+        for entry in entries:
+            if entry.name == ".git":
+                continue
+            rel = entry.name if not prefix else prefix + "/" + entry.name
+            try:
+                is_dir = entry.is_dir(follow_symlinks=True)
+            except OSError:
+                incomplete.append(rel)
+                continue
+            if not is_dir:
+                continue
+            if entry.name in CHALLENGE_DIR_NAMES:
+                leaked.append(rel)
+                continue
+            walk(entry.path, rel)
+
+    walk(root, "")
+    if leaked or incomplete:
+        fail_reasons = []
+        evidence = {}
+        if leaked:
+            fail_reasons.append("reserved_challenge_material_in_repo")
+            evidence["paths"] = sorted(leaked)
+        if incomplete:
+            fail_reasons.append("challenge_scan_incomplete")
+            evidence["unreadable"] = sorted(incomplete)
+        return gate("FAIL", fail_reasons, evidence)
     reasons.append("three_challenge_rounds_not_tested")
     return gate("NOT_TESTED", reasons)
 
