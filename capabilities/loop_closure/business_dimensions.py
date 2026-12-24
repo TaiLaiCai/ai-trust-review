@@ -942,10 +942,35 @@ def _make_recipes(raw):
     return recipes
 
 
+def _module_non_business(leaf):
+    """True when ``python -m`` names a hash, install, lint, or unit-test module."""
+    if not leaf or _basename(leaf[0]).lower() not in {"python", "python2", "python3"}:
+        return False
+    index = 1
+    while index < len(leaf):
+        word = leaf[index]
+        module = None
+        if word == "-m" and index + 1 < len(leaf):
+            module = leaf[index + 1]
+            index += 2
+        elif word.startswith("-m") and not word.startswith("--") and len(word) > 2:
+            module = word[2:]
+            index += 1
+        else:
+            index += 1
+            continue
+        name = module.split(".", 1)[0].lower()
+        if name in NON_BUSINESS_NAMES:
+            return True
+    return False
+
+
 def _leaf_non_business(leaves):
     """True when a peeled program is a hash, install, lint, or unit-test name."""
     for leaf in leaves:
         if leaf and _basename(leaf[0]).lower() in NON_BUSINESS_NAMES:
+            return True
+        if _module_non_business(leaf):
             return True
         if (
             len(leaf) >= 2
@@ -1357,17 +1382,15 @@ def _decode_command(command):
     """A base64 or hex blob of a command line. The text is not executed."""
     compact = "".join(command.split())
     texts = []
-    if (
-        re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", compact)
-        and len(compact) >= 16
-        and len(compact) % 4 == 0
-    ):
-        try:
-            text = _decoded_text(base64.b64decode(compact, validate=True))
-        except (ValueError, TypeError):
-            text = None
-        if text is not None:
-            texts.append(text)
+    if re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", compact) and len(compact) >= 16:
+        pad = (-len(compact)) % 4
+        if pad != 3:
+            try:
+                text = _decoded_text(base64.b64decode(compact + ("=" * pad), validate=True))
+            except (ValueError, TypeError):
+                text = None
+            if text is not None:
+                texts.append(text)
     if re.fullmatch(r"[0-9a-fA-F]+", compact) and len(compact) >= 16 and len(compact) % 2 == 0:
         try:
             text = _decoded_text(bytes.fromhex(compact))

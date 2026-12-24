@@ -34,11 +34,13 @@ def cite(root, name, text):
 def plant_scripts(root, command):
     texts = [command]
     compact = "".join(command.split())
-    if re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", compact) and len(compact) >= 8 and len(compact) % 4 == 0:
-        try:
-            texts.append(base64.b64decode(compact, validate=True).decode("utf-8"))
-        except (ValueError, UnicodeError):
-            pass
+    if re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", compact) and len(compact) >= 8:
+        pad = (-len(compact)) % 4
+        if pad != 3:
+            try:
+                texts.append(base64.b64decode(compact + ("=" * pad), validate=True).decode("utf-8"))
+            except (ValueError, UnicodeError):
+                pass
     if re.fullmatch(r"[0-9A-Fa-f]+", compact) and len(compact) >= 8 and len(compact) % 2 == 0:
         try:
             texts.append(bytes.fromhex(compact).decode("utf-8"))
@@ -165,6 +167,18 @@ class BusinessDimensionsTest(unittest.TestCase):
             self.assertEqual(loaded["findings"], [])
             self.assertEqual(loaded["s2_05"], "NOT_TESTED")
             self.assertFalse(loaded["command_executed"])
+            missing = root / "tools" / "noop.pl"
+            item = event(root, "pack-1", "perl tools/noop.pl")
+            missing.unlink()
+            code, loaded = parsed([item], root)
+            self.assertEqual(code, 1)
+            self.assertIn({"finding": "command_script_absent", "detail": "pack-1"}, loaded["findings"])
+            missing.write_text("1;\n", encoding="utf-8")
+            code, loaded = parsed([event(root, "pack-1", "perl tools/noop.pl")], root)
+            self.assertEqual(code, 0, loaded)
+            self.assertEqual(loaded["findings"], [])
+            self.assertEqual(loaded["s2_05"], "NOT_TESTED")
+            self.assertFalse(loaded["command_executed"])
 
     def test_a_blank_file_is_not_a_dimension(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -219,6 +233,7 @@ class BusinessDimensionsTest(unittest.TestCase):
             "env sh -c 'printf ok'", "sh -c \"sh -c 'echo done'\"",
             "sh -c ':'", "bash -lc ':'", "sudo sh -c ':'",
             "python3 -c 'print(1)'", "python -c 'print(1)'",
+            "python3 -mpytest", "python3 -munittest", "python -m pytest",
             "command python3 -c 'print(1)'", "sudo python3 -c 'print(1)'",
             "sh -c \"python3 -c 'print(1)'\"",
             "node -e 'console.log(1)'", "node --eval 'console.log(1)'",
@@ -250,7 +265,8 @@ class BusinessDimensionsTest(unittest.TestCase):
                 root = Path(directory)
                 marker = root / "ran"
                 raw = f"{inner}; touch {marker}".encode()
-                for blob in (base64.b64encode(raw).decode("ascii"), raw.hex()):
+                padded = base64.b64encode(raw).decode("ascii")
+                for blob in (padded, padded.rstrip("="), raw.hex()):
                     code, loaded = parsed([event(root, "enc-1", blob)], root)
                     self.assertEqual(code, 1, blob)
                     self.assertIn(
@@ -260,6 +276,15 @@ class BusinessDimensionsTest(unittest.TestCase):
                     self.assertFalse(loaded["command_executed"])
                     self.assertFalse(marker.exists())
                     self.assertNotIn(blob, json.dumps(loaded))
+        padded = base64.b64encode(b"echo done; touch ran").decode("ascii")
+        self.assertTrue(padded.endswith("="))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code, loaded = parsed([event(root, "enc-1", padded.rstrip("="))], root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "not_a_business_command", "detail": "enc-1"}, loaded["findings"])
+        self.assertFalse(loaded["command_executed"])
+        self.assertNotIn(padded.rstrip("="), json.dumps(loaded))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             code, loaded = parsed([event(root, "build-1", "go build ./cmd")], root)
@@ -575,6 +600,7 @@ class BusinessDimensionsTest(unittest.TestCase):
         self.assertFalse(loaded["command_executed"])
         encoded_pack = base64.b64encode(b"python3 tools/pack.py").decode("ascii")
         encoded_note = base64.b64encode(b"python3 tools/note.py").decode("ascii")
+        unpadded_pack = encoded_pack.rstrip("=")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             code, loaded = parsed([
@@ -585,6 +611,16 @@ class BusinessDimensionsTest(unittest.TestCase):
         self.assertIn({"finding": "same_command", "detail": "pack-2"}, loaded["findings"])
         self.assertFalse(loaded["command_executed"])
         self.assertNotIn(encoded_pack, json.dumps(loaded))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code, loaded = parsed([
+                event(root, "pack-1", "python3 tools/pack.py", pack("pack")),
+                event(root, "pack-2", unpadded_pack, pack("wrap")),
+            ], root)
+        self.assertEqual(code, 1)
+        self.assertIn({"finding": "same_command", "detail": "pack-2"}, loaded["findings"])
+        self.assertFalse(loaded["command_executed"])
+        self.assertNotIn(unpadded_pack, json.dumps(loaded))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             code, loaded = parsed([
