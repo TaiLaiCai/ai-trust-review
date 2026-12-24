@@ -24,6 +24,7 @@ MAX_ID_BYTES = 64
 MAX_STR_BYTES = 128
 MAX_EVIDENCE_FILE_BYTES = 64 * 1024 * 1024
 MAX_EVIDENCE_TOTAL_BYTES = 256 * 1024 * 1024
+MAX_JSON_DEPTH = 64
 DEFAULT_TIMEOUT_SECONDS = 600
 
 HEX64 = re.compile(r"[0-9a-f]{64}")
@@ -45,16 +46,74 @@ def unique_object(pairs):
     return result
 
 
-def load_json(path, max_bytes, what):
-    raw = path.read_bytes()
+def read_regular_bytes(path, max_bytes, what):
+    """Read a regular file. Refuse a symlink last component.
+
+    lstat does not follow the final component. Parent directories stay
+    operator-selected. A missing path is a contract error, exit 2.
+    """
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError as error:
+        raise InvalidContract("%s not found: %s" % (what, path)) from error
+    except OSError as error:
+        raise InvalidContract("cannot inspect %s path: %s" % (what, path)) from error
+    if stat.S_ISLNK(mode):
+        raise InvalidContract("refusing symlink %s path: %s" % (what, path))
+    if not stat.S_ISREG(mode):
+        raise InvalidContract("%s must be a regular file" % what)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(str(path), flags)
+    except OSError as error:
+        raise InvalidContract("cannot read regular %s: %s" % (what, path)) from error
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise InvalidContract("%s must be a regular file" % what)
+        chunks = []
+        total = 0
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+            if total > max_bytes:
+                break
+        raw = b"".join(chunks)
+    finally:
+        os.close(fd)
     if len(raw) > max_bytes:
         raise InvalidContract(f"{what} exceeds size limit")
+    return raw
+
+
+def reject_deep_json(value, what):
+    stack = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > MAX_JSON_DEPTH:
+            raise InvalidContract(f"{what} is nested too deeply")
+        if isinstance(current, dict):
+            for child in current.values():
+                stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            for child in current:
+                stack.append((child, depth + 1))
+
+
+def load_json(path, max_bytes, what):
+    raw = read_regular_bytes(path, max_bytes, what)
     try:
-        return json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
     except UnicodeDecodeError as error:
         raise InvalidContract(f"{what} is not UTF-8") from error
     except json.JSONDecodeError as error:
         raise InvalidContract(f"{what} is not valid JSON") from error
+    except RecursionError as error:
+        raise InvalidContract(f"{what} is nested too deeply") from error
+    reject_deep_json(data, what)
+    return data
 
 
 def check_str(value, max_bytes, label):
