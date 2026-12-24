@@ -50,6 +50,21 @@ class ToolSplitTest(unittest.TestCase):
         self.assertEqual(code, 5)
         self.assertEqual(loaded["result"], "INPUT_ERROR")
         self.assertEqual(loaded["capability_executable"], "NOT_TESTED")
+        probe_on_v2 = json.loads(record())
+        probe_on_v2["cli_probe"] = "present"
+        code, loaded = parsed(json.dumps(probe_on_v2).encode())
+        self.assertEqual(code, 5)
+        self.assertEqual(loaded["result"], "INPUT_ERROR")
+        complete_v1 = {
+            "schema_version": "tool-split/v1",
+            "capability": "code-graph",
+            "skill_claims_installed": True,
+            "cli_name": "codegraph",
+            "claimed_executable": False,
+        }
+        code, loaded = parsed(json.dumps(complete_v1).encode())
+        self.assertEqual(code, 5)
+        self.assertEqual(loaded["result"], "INPUT_ERROR")
 
     def test_installed_in_the_skill_and_a_missing_cli_is_blocked(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -212,6 +227,47 @@ class ToolSplitTest(unittest.TestCase):
                     os.environ.pop("PATH", None)
                 else:
                     os.environ["PATH"] = saved
+
+    def test_a_noop_without_a_shebang_is_not_a_mounted_tool(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / "codegraph"
+            saved = os.environ.get("PATH")
+            os.environ["PATH"] = directory
+            try:
+                for body in (b":\n", b"true\n", b"true;\n"):
+                    program.write_bytes(body)
+                    program.chmod(0o755)
+                    code, loaded = parsed(record(skill_claims_installed=False))
+                    self.assertEqual(code, 1, body)
+                    self.assertEqual(loaded["findings"], [{"finding": "cli_noop", "detail": "codegraph"}])
+                    self.assertEqual(loaded["observed_on_path"], False)
+            finally:
+                if saved is None:
+                    os.environ.pop("PATH", None)
+                else:
+                    os.environ["PATH"] = saved
+
+    def test_an_empty_path_segment_is_the_current_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program = Path(directory) / "codegraph"
+            program.write_bytes(b"#!/bin/sh\nprintf pack\n")
+            program.chmod(0o755)
+            saved_path = os.environ.get("PATH")
+            saved_cwd = os.getcwd()
+            os.chdir(directory)
+            os.environ["PATH"] = os.pathsep + "/usr/bin"
+            try:
+                code, loaded = parsed(record(skill_claims_installed=False))
+            finally:
+                os.chdir(saved_cwd)
+                if saved_path is None:
+                    os.environ.pop("PATH", None)
+                else:
+                    os.environ["PATH"] = saved_path
+        self.assertEqual(code, 0)
+        self.assertEqual(loaded["findings"], [])
+        self.assertEqual(loaded["observed_on_path"], True)
+        self.assertEqual(loaded["capability_executable"], "NOT_TESTED")
 
     def test_a_return_one_script_is_not_a_mounted_tool(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -160,13 +160,13 @@ def script_noop(name, raw):
         return False
     lines = body.splitlines()
     first = lines[0] if lines else ""
-    if not first.startswith("#!"):
+    if first.startswith("#!"):
+        if "python" in first:
+            return python_noop(raw)
+        if "sh" in first or "bash" in first:
+            return shell_noop(raw)
         return False
-    if "python" in first:
-        return python_noop(raw)
-    if "sh" in first or "bash" in first:
-        return shell_noop(raw)
-    return False
+    return shell_noop(raw)
 
 
 def on_path(name):
@@ -179,9 +179,12 @@ def on_path(name):
     """
     if not isinstance(name, str) or NAME.fullmatch(name) is None:
         raise InputError("cli_name must be one PATH segment")
-    for directory in os.environ.get("PATH", "").split(os.pathsep):
+    path = os.environ.get("PATH")
+    if path is None:
+        return "missing"
+    for directory in path.split(os.pathsep):
         if not directory:
-            continue
+            directory = "."
         candidate = os.path.join(directory, name)
         try:
             info = os.stat(candidate, follow_symlinks=True)
