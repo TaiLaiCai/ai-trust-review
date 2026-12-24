@@ -178,6 +178,8 @@ def observe_file(root, relative):
                 return "not_regular", None
             digest.update(chunk)
         return "file", digest.hexdigest()
+    except InputError:
+        raise
     except ValueError:
         raise InputError("skill_path must be a relative path") from None
     finally:
