@@ -263,21 +263,22 @@ def inventory_s2_07(root):
     leaked = []
     incomplete = []
     seen = set()
-
-    def walk(directory, prefix):
+    stack = [(os.fspath(root), "")]
+    while stack:
+        directory, prefix = stack.pop()
         try:
             real = os.path.realpath(directory)
         except OSError:
             incomplete.append(prefix or ".")
-            return
+            continue
         if real in seen:
-            return
+            continue
         seen.add(real)
         try:
             entries = list(os.scandir(directory))
         except OSError:
             incomplete.append(prefix or ".")
-            return
+            continue
         for entry in entries:
             if entry.name == ".git":
                 continue
@@ -289,12 +290,16 @@ def inventory_s2_07(root):
                 continue
             if not is_dir:
                 continue
-            if entry.name in CHALLENGE_DIR_NAMES:
+            try:
+                target_name = os.path.basename(os.path.realpath(entry.path))
+            except OSError:
+                incomplete.append(rel)
+                continue
+            # 链接自己的名字可以不是保留名；解析后的目标目录名也要核对。
+            if entry.name in CHALLENGE_DIR_NAMES or target_name in CHALLENGE_DIR_NAMES:
                 leaked.append(rel)
                 continue
-            walk(entry.path, rel)
-
-    walk(root, "")
+            stack.append((entry.path, rel))
     if leaked or incomplete:
         fail_reasons = []
         evidence = {}
