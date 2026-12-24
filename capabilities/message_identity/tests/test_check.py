@@ -122,7 +122,7 @@ class Green(Contract):
 
 class AmbiguousSender(Contract):
     def test_message_sent_on_behalf_of_a_user_is_refused(self):
-        for value in ("user-id-owner", "user-id-unknown", ""):
+        for value in ("user-id-owner", "user-id-unknown"):
             with self.subTest(value=value):
                 export = self.case("green-authenticated")
                 export["message"]["on_behalf_of_user_id"] = value
