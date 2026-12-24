@@ -1,6 +1,7 @@
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -357,6 +358,28 @@ class DetectTests(unittest.TestCase):
         )
         self.assertEqual(code, 5)
         self.assertEqual(json.loads(raw)["result"], "INPUT_ERROR")
+
+    def test_symlink_citation_root_is_an_input_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            real = os.path.join(directory, "real")
+            os.mkdir(real)
+            Path(real, "a.txt").write_bytes(b"hello\n")
+            link = os.path.join(directory, "link")
+            os.symlink(real, link)
+            payload = encode(report([step()]))
+            outputs = {"s1": b"ok\n"}
+            code, raw = d.assess(payload, real, outputs, HEAD, [])
+            self.assertEqual(code, 1)
+            self.assertNotIn("missing_cited_file", findings((code, raw)))
+            code, raw = d.assess(payload, real + "/.", outputs, HEAD, [])
+            self.assertEqual(code, 1)
+            self.assertNotIn("missing_cited_file", findings((code, raw)))
+            for value in (link, link + "/", link + "/.", link + "/./"):
+                code, raw = d.assess(payload, value, outputs, HEAD, [])
+                self.assertEqual(code, 5, value)
+                parsed = json.loads(raw)
+                self.assertEqual(parsed["result"], "INPUT_ERROR")
+                self.assertEqual(parsed["reason"], "citation root is not a directory")
 
     def test_version_fingerprint(self):
         proc = subprocess.run([sys.executable, str(ROOT / "detect.py"), "--version"],

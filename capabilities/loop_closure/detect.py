@@ -229,21 +229,38 @@ def file_lines(raw, path):
     return lines
 
 
+def citation_root(value):
+    """Return the citation directory. A symlink root is refused, including a trailing slash or a dot segment."""
+    if isinstance(value, dict) or isinstance(value, (bytes, bytearray)):
+        raise InputError("caller file bytes are not the cited file")
+    try:
+        text = os.fspath(value)
+    except TypeError:
+        raise InputError("citation root is not a directory") from None
+    if not isinstance(text, str) or not text:
+        raise InputError("citation root is not a directory")
+    # lstat("link/") and lstat("link/.") follow the symlink. Normalize . and
+    # trailing slashes first so the link itself is inspected. Ancestors stay readable.
+    stripped = os.path.normpath(text)
+    if not stripped:
+        stripped = "/" if text.startswith("/") else text
+    try:
+        info = os.lstat(stripped)
+    except (OSError, TypeError, ValueError):
+        raise InputError("citation root is not a directory") from None
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+        raise InputError("citation root is not a directory")
+    return stripped
+
+
 def read_cited(root, relative):
     """Return file bytes, or None. Symlinks are not followed. The file is not executed."""
-    if isinstance(root, dict) or isinstance(root, (bytes, bytearray)):
-        raise InputError("caller file bytes are not the cited file")
+    root = citation_root(root)
     if not isinstance(relative, str) or not relative or relative.startswith(("/", "\\")) or "\\" in relative:
         return None
     parts = relative.split("/")
     if any(part in ("", ".", "..") for part in parts):
         return None
-    try:
-        info = os.lstat(root)
-    except (OSError, TypeError, ValueError):
-        raise InputError("citation root is not a directory") from None
-    if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
-        raise InputError("citation root is not a directory")
     current = Path(root)
     for part in parts[:-1]:
         current = current / part
@@ -282,8 +299,7 @@ def assess(report_raw, root, outputs, expected_head_sha, previous_loop_ids):
     """Return (exit_code, canonical_json_bytes). 1 findings, 5 input error. This check does not return 0."""
     try:
         report = parse_report(report_raw)
-        if isinstance(root, dict) or isinstance(root, (bytes, bytearray)):
-            raise InputError("caller file bytes are not the cited file")
+        root = citation_root(root)
         if not isinstance(outputs, dict) or any(not isinstance(k, str) or not isinstance(v, bytes)
                                                 for k, v in outputs.items()):
             raise InputError("outputs must map step id to bytes")
