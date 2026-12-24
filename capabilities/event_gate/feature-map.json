@@ -12,22 +12,112 @@
       "strict consecutive task_index (last+1) else rejected, zero write",
       "ledger itself must be appendable (chain intact) before any write"
     ],
-    "replay_noop": ["same id + identical derived line digest -> exit 0, no write"],
-    "conflict_freeze": ["same id + different digest -> exit 1, zero write, action=conflict-frozen"],
-    "version_drift": ["event version != v1 -> exit 1, zero write; drifted line in ledger fails gate"],
+    "replay_noop": [
+      "same id + identical derived line digest -> exit 0, no write"
+    ],
+    "conflict_freeze": [
+      "same id + different digest -> exit 1, zero write, action=conflict-frozen"
+    ],
+    "version_drift": [
+      "event version != v1 -> exit 1, zero write; drifted line in ledger fails gate"
+    ],
     "gate": [
       "verify full hash chain + index continuity + version uniformity",
       "require last three task events each carrying evidence_sha256",
       "fewer than 3 events / broken chain / missing evidence -> exit 1 with reason",
       "PASS scope=ledger-bytes-only, no identity, no stage write"
     ],
-    "cli": ["--version prints v1 + README sha256", "exit 0/1/2 semantics"]
+    "cli": [
+      "--version prints v1 + README sha256",
+      "exit 0/1/2 semantics"
+    ]
   },
   "rollback": "delete capabilities/event_gate/ directory; CI capability-tests auto-shrinks",
-  "tests": ["tests/test_check.py"],
+  "tests": [
+    "tests/test_check.py"
+  ],
   "independent_verification": {
     "status": "NOT_TESTED",
     "verifier": null,
     "head_sha": null
-  }
+  },
+  "author": "Cursor Cloud Agent map-structure fill on shared TaiLaiCai account; not an independent verifier",
+  "steps": [
+    {
+      "id": "contract",
+      "command": "python3 -m unittest discover -s capabilities/event_gate/tests -v",
+      "expected": "unknown fields, duplicate keys, and event prev_sha256 rejected with exit 2",
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/event_gate/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned",
+      "tests": [
+        "test_contract_error_exit_2",
+        "test_event_with_prev_rejected",
+        "test_apply_null_evidence_exit_2_no_write"
+      ]
+    },
+    {
+      "id": "append",
+      "command": "python3 -m unittest discover -s capabilities/event_gate/tests -v",
+      "expected": "append writes canonical line; broken ledger and index gap rejected with zero write",
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/event_gate/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned",
+      "tests": [
+        "test_append",
+        "test_append_to_broken_ledger_rejected",
+        "test_index_gap_rejected"
+      ]
+    },
+    {
+      "id": "replay-noop",
+      "command": "python3 -m unittest discover -s capabilities/event_gate/tests -v",
+      "expected": "same id and identical derived digest exits 0 with no write",
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/event_gate/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned",
+      "tests": [
+        "test_example_replay_noop"
+      ]
+    },
+    {
+      "id": "conflict-freeze",
+      "command": "python3 -m unittest discover -s capabilities/event_gate/tests -v",
+      "expected": "same id with different digest exits 1, zero write, action=conflict-frozen",
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/event_gate/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned",
+      "tests": [
+        "test_conflict_frozen",
+        "test_apply_conflict_frozen_still_reachable_with_duplicate_id"
+      ]
+    },
+    {
+      "id": "version-drift",
+      "command": "python3 -m unittest discover -s capabilities/event_gate/tests -v",
+      "expected": "event or ledger version drift exits 1 with zero write",
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/event_gate/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned",
+      "tests": [
+        "test_version_drift_rejected",
+        "test_version_drift_in_ledger"
+      ]
+    },
+    {
+      "id": "gate",
+      "command": "python3 capabilities/event_gate/check.py gate capabilities/event_gate/example/ledger.jsonl",
+      "expected": "example ledger exit 0 PASS scope=ledger-bytes-only; short chain, missing evidence, tamper, duplicate id fail",
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 capabilities/event_gate/check.py gate capabilities/event_gate/example/ledger.jsonl; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned; observed exit 0 stdout sha256 ae34b714844ed1b61920cd50d3c74daf2625d4af661a1f645c92de666a3e549e",
+      "tests": [
+        "test_example_gate_pass",
+        "test_pass_three_consecutive",
+        "test_too_short",
+        "test_missing_evidence_breaks_chain",
+        "test_tampered_line_breaks_chain",
+        "test_index_gap_fails",
+        "test_gate_fails_on_duplicate_id",
+        "test_gate_rejects_null_evidence_in_tail"
+      ]
+    },
+    {
+      "id": "cli",
+      "command": "python3 capabilities/event_gate/check.py --version",
+      "expected": "exit 0 printing v1 plus README sha256",
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 capabilities/event_gate/check.py --version; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned; observed exit 0 stdout sha256 8e9e3c8b5a532945158a844ee5af4b9191619018f5b5901c5d829e7e6f84e726",
+      "tests": [
+        "test_version"
+      ]
+    }
+  ]
 }

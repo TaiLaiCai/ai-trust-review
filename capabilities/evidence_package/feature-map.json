@@ -10,8 +10,10 @@
       "tests": [
         "test_invalid_manifests",
         "test_duplicate_entries_and_json_keys",
-        "test_manifest_size_and_bad_encoding"
-      ]
+        "test_manifest_size_and_bad_encoding",
+        "test_bad_digest_and_extra_item_fields"
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/evidence_package/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "filesystem-boundary",
@@ -21,7 +23,8 @@
         "test_unsafe_paths",
         "test_symlinks_in_file_directory_manifest_and_root",
         "test_fifo_is_rejected_without_blocking"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/evidence_package/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "real-run",
@@ -31,7 +34,8 @@
         "test_real_bytes_and_no_mutation",
         "test_changed_bytes_fail_then_restored_bytes_pass",
         "test_missing_artifact_and_manifest"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 capabilities/evidence_package/verify.py capabilities/evidence_package/example; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "budgets-and-inert-data",
@@ -40,7 +44,8 @@
       "tests": [
         "test_count_and_byte_budgets",
         "test_nested_file_and_inert_content"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/evidence_package/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     }
   ],
   "independent_verification": {
