@@ -120,6 +120,58 @@ class Green(Contract):
         self.assertIsNone(gate._authenticated(cfg, dict(attestation, evidence_ref="  ")))
 
 
+class AmbiguousSender(Contract):
+    def test_message_sent_on_behalf_of_a_user_is_refused(self):
+        for value in ("user-id-owner", "user-id-unknown"):
+            with self.subTest(value=value):
+                export = self.case("green-authenticated")
+                export["message"]["on_behalf_of_user_id"] = value
+                payload = self.assert_verdict(export, 3, "REJECTED_UNAUTHENTICATED")
+                self.assertIsNone(payload["sender"])
+
+    def test_message_with_two_sender_ids_is_refused(self):
+        for author_type in ("agent", "user"):
+            with self.subTest(author_type=author_type):
+                export = self.case("green-authenticated")
+                export["message"]["author_type"] = author_type
+                export["message"]["author_user_id"] = "user-id-owner"
+                payload = self.assert_verdict(export, 3, "REJECTED_UNAUTHENTICATED")
+                self.assertIsNone(payload["sender"])
+
+    def test_two_ids_are_refused_when_the_user_id_alone_would_authenticate(self):
+        # author_type=user makes main read only author_user_id. If that user is
+        # an allowed verifier, main authenticates the message even though an
+        # agent id is also present. The refusal has to happen before that read.
+        with tempfile.TemporaryDirectory() as folder:
+            config = json.loads(CONFIG.read_text(encoding="utf-8"))
+            config["user_ids"]["user-id-verifier"] = "agent.verifier"
+            config_path = Path(folder) / "config.json"
+            config_path.write_text(json.dumps(config), encoding="utf-8")
+            export = self.case("green-authenticated")
+            export["message"]["author_type"] = "user"
+            export["message"]["author_user_id"] = "user-id-verifier"
+            proc = self.run_check(export, config=config_path)
+        self.assertEqual(proc.returncode, 3, proc.stdout + proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["verdict"], "REJECTED_UNAUTHENTICATED")
+        self.assertIsNone(payload["sender"])
+        self.assertIn("two sender ids", payload["reason"])
+
+    def test_ambiguous_sender_attests_nothing(self):
+        for field in ("on_behalf_of_user_id", "author_user_id"):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as folder:
+                export = self.case("green-authenticated")
+                export["message"][field] = "user-id-owner"
+                path = Path(folder) / "export.json"
+                path.write_text(json.dumps(export), encoding="utf-8")
+                proc = subprocess.run(
+                    [sys.executable, str(SCRIPT), "attest", "--config", str(CONFIG),
+                     "--export", str(path), "--self", SELF, "--unit", UNIT],
+                    capture_output=True, timeout=10)
+                self.assertEqual(proc.returncode, 3, proc.stderr)
+                self.assertEqual(proc.stdout, b"")
+
+
 class BodyNeverAuthenticates(Contract):
     def test_body_author_role_is_rejected(self):
         payload = self.assert_verdict(self.case("red-body-author-role"), 3,

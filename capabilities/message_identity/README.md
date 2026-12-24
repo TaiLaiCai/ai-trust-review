@@ -26,7 +26,7 @@ python3 capabilities/message_identity/check.py attest \
 
 | 事实 | 平台机器字段 |
 |---|---|
-| 发件人 | 消息的 `author_type` + `author_agent_id` / `author_user_id` |
+| 发件人 | 消息的 `author_type` + `author_agent_id` / `author_user_id`。两个 id 只能有一个有值，且 `on_behalf_of_user_id` 必须为 `null` |
 | 收件人 | issue 的 `assignee_agent_id` / `responsible_user_id` |
 | 平台归属 | issue 与 comment 各自的 `companyId`；平台 build 取自 `/health` 的 `version` |
 
@@ -40,7 +40,7 @@ python3 capabilities/message_identity/check.py attest \
 |---|---|---|
 | 0 | AUTHENTICATED | 机器字段绑定到在册发件人，收件人正确，能力/产物/SHA/版本一致（unit 未钉产物 SHA 与版本时为「未声明」）。可消费 attestation |
 | 2 | （argparse） | 参数错误 |
-| 3 | REJECTED_UNAUTHENTICATED / REJECTED_FAKE_APPROVAL | 无机器字段发件人、平台 ID 不在册、正文声明与机器字段矛盾、批准无认证主体、发件人不在该能力的允许验收者内、消息已删除、能力/产物/SHA/版本不一致 → 不认证 |
+| 3 | REJECTED_UNAUTHENTICATED / REJECTED_FAKE_APPROVAL | 无机器字段发件人、平台 ID 不在册、代他人发送（`on_behalf_of_user_id` 有值）、同时给出两个发件人 id、正文声明与机器字段矛盾、批准无认证主体、发件人不在该能力的允许验收者内、消息已删除、能力/产物/SHA/版本不一致 → 不认证 |
 | 4 | MISADDRESSED | 平台收件人不是本次运行服务的身份，或正文声明的收件人是别人 → 不执行、不转派、回问 |
 | 5 | INPUT_ERROR | 配置坏、导出坏、未知 unit/身份、未知 adapter/instance/company/platform_build、别名撞名、重复 JSON 键、超限 → 输入问题，不是关于发件人的判定 |
 | 6 | SELF_VERIFICATION | 发件人与该 unit 的生产者归一后是同一主体（含别名） → 不能自验 |
@@ -104,7 +104,7 @@ PAPERCLIP_API_KEY=… python3 capabilities/message_identity/fetch_paperclip.py \
 python3 -m unittest discover -s capabilities/message_identity/tests -v
 ```
 
-回归覆盖四类拒绝各至少一条真实断言：正文 `author_role`（含别名、带引号、嵌套、零宽或全角键）、假批准、错收件（平台收件人与正文收件人两条，JSON 形式与行形式各一）、别名自验；另含坏配置、坏导出、重复 JSON 键、超限、不可读文件、密钥不外泄、只读性、正文里的 shell 内容不被执行、不可见字符藏不住声明，以及「正文读不完整即拒绝」一整类（重复声明键、声明值不可读、超过声明上限、JSON 片段后面藏声明）。既有 `capability-tests` 作业自动发现本目录，无需改工作流。
+回归覆盖四类拒绝各至少一条真实断言：正文 `author_role`（含别名、带引号、嵌套、零宽或全角键）、假批准、错收件（平台收件人与正文收件人两条，JSON 形式与行形式各一）、别名自验。另有两类发件人说不清的拒绝：`on_behalf_of_user_id` 有值，以及 `author_agent_id` 与 `author_user_id` 同时有值；后一类包含 `author_type=user` 且该用户本身是允许验收者的情形，避免只按用户 id 读出发件人。其余覆盖坏配置、坏导出、重复 JSON 键、超限、不可读文件、密钥不外泄、只读性、正文里的 shell 内容不被执行、不可见字符藏不住声明，以及「正文读不完整即拒绝」一整类（重复声明键、声明值不可读、超过声明上限、JSON 片段后面藏声明）。既有 `capability-tests` 作业自动发现本目录，无需改工作流。
 
 地图见 [feature-map.json](feature-map.json)。回滚：删除本目录，并回退 `capabilities/README.md`、`README.md`、`README.en.md` 三处表格行；不覆盖他人文件，不改 `control/`。
 
