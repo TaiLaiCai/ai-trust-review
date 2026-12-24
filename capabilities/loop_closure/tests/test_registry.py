@@ -69,10 +69,19 @@ def findings(result):
 class IndexTests(unittest.TestCase):
     def test_caller_bytes_are_not_the_registration_file(self):
         forged = {REG: b"def test_index_clear_keeps_red_green_not_tested(self):\n    pass\n"}
-        code, raw = r.assess_index(index([entry()]), forged)
-        self.assertEqual(code, 5)
-        self.assertEqual(parsed((code, raw))["result"], "INPUT_ERROR")
-        self.assertEqual(parsed((code, raw))["old_impl_red_green"], "NOT_TESTED")
+        reason = "caller source bytes are not the registration file"
+        for root in (forged, b"def test_ok(self):\n    assert result == 1\n"):
+            code, raw = r.assess_index(index([entry()]), root)
+            loaded = parsed((code, raw))
+            self.assertEqual(code, 5)
+            self.assertEqual(loaded["result"], "INPUT_ERROR")
+            self.assertEqual(loaded["reason"], reason)
+            self.assertEqual(loaded["old_impl_red_green"], "NOT_TESTED")
+            code, raw = r.assess_registry_table(table(COLUMNS, [valid_row()]), root)
+            loaded = parsed((code, raw))
+            self.assertEqual(code, 5)
+            self.assertEqual(loaded["result"], "INPUT_ERROR")
+            self.assertEqual(loaded["reason"], reason)
 
     def test_forged_def_in_comment_or_string_is_missing(self):
         names = "fake.py::test_index_clear_keeps_red_green_not_tested"
@@ -145,6 +154,7 @@ class IndexTests(unittest.TestCase):
             for body in (
                 "    pass\n", "    return\n", "    return None\n", "    assert True\n",
                 "    assert 1 == 1\n", "    assert 1 + 1 == 2\n", "    assert -1 < 0\n",
+                "    assert [1] == [1]\n",
             ):
                 reg.write_text("def test_ok(self):\n" + body, encoding="utf-8")
                 code, raw = r.assess_index(index([entry(
