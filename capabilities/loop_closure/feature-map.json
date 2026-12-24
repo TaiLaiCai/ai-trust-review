@@ -10,7 +10,8 @@
       "tests": [
         "test_closed_verified",
         "test_history_kept_when_loop_present"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/loop_closure/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "roadmap-failure-modes",
@@ -24,7 +25,8 @@
         "test_line_misquote",
         "test_line_out_of_range_and_missing_file",
         "test_summary_closed_cannot_override_failed_evidence"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/loop_closure/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "evidence-integrity",
@@ -37,7 +39,8 @@
         "test_all_findings_listed_at_once",
         "test_deterministic_bytes",
         "test_read_only_no_filesystem_writes"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/loop_closure/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "unicode-name-independence",
@@ -51,7 +54,8 @@
         "test_real_case_difference_still_rejected",
         "test_distinct_names_still_pass_after_normalization",
         "test_ideographic_space_collapses_and_does_not_join"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/loop_closure/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "map-coverage",
@@ -70,7 +74,8 @@
         "test_not_tested_status_cannot_exit_zero",
         "test_non_reproduced_status_fails_when_receipt_and_sha_align",
         "test_repo_feature_maps_are_not_reported_closed"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/loop_closure/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "registry-columns",
@@ -84,7 +89,8 @@
         "test_missing_reordered_and_empty_test_names",
         "test_fullwidth_header_still_matches_column",
         "test_index_input_errors_stay_5_and_do_not_claim_red_green"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/loop_closure/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "detector-replay",
@@ -106,7 +112,8 @@
         "test_replay_output_order",
         "test_replay_independent_root_determinism",
         "test_replay_exit_codes_zero_is_not_closed"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/loop_closure/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "fingerprint",
@@ -114,7 +121,8 @@
       "expected": "exit 0 printing v1 plus full sha256 of detect.py, locked by test",
       "tests": [
         "test_version_fingerprint"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 capabilities/loop_closure/detect.py --version; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     }
   ],
   "independent_verification": {

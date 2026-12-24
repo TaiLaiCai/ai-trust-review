@@ -10,7 +10,8 @@
       "tests": [
         "test_current_repo_is_not_admitted",
         "test_cli_current_repo_exit_1"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 capabilities/s2_admission/check.py --root . --head-sha \"$(git rev-parse HEAD)\"; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "closure-text-is-not-admission",
@@ -21,7 +22,8 @@
         "test_claimed_closure_text_does_not_admit",
         "test_s2_01_checks_public_paths_without_admitting",
         "test_missing_s1_checklist_is_blocked"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/s2_admission/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "fixtures-and-challenges",
@@ -35,7 +37,8 @@
         "test_bad_head_is_input_error",
         "test_dirty_worktree_is_finding",
         "test_oversized_map_keeps_full_report"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/s2_admission/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "fingerprint",
@@ -45,7 +48,8 @@
         "test_version_fingerprint",
         "test_output_is_deterministic_and_read_only",
         "test_usage_error_exit_2"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 capabilities/s2_admission/check.py --version; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     }
   ],
   "independent_verification": {

@@ -81,6 +81,23 @@ class AdmissionInventoryTest(unittest.TestCase):
         self.assertIn("s1_gates_still_open", parsed["gates"]["S2-01"]["reasons"])
         self.assertIn("s1_limited_pass_is_not_baseline", parsed["gates"]["S2-01"]["reasons"])
         self.assertEqual(parsed["gates"]["S2-02"]["status"], "BLOCKED")
+        maps = parsed["gates"]["S2-02"]["evidence"]["maps"]
+        self.assertGreaterEqual(len(maps), 15)
+        for item in maps:
+            self.assertEqual(item["exit_code"], 1, item["path"])
+            self.assertIn("coverage_missing", item["findings"], item["path"])
+            self.assertIn("stale_map_sha", item["findings"], item["path"])
+            self.assertIn("verifier_not_independent", item["findings"], item["path"])
+            self.assertNotIn("missing_author", item["findings"], item["path"])
+            self.assertNotIn("empty_steps", item["findings"], item["path"])
+            self.assertNotIn("missing_measured_source", item["findings"], item["path"])
+            raw = (ROOT / item["path"]).read_bytes()
+            mapped = json.loads(raw)
+            self.assertEqual(
+                mapped["independent_verification"],
+                {"status": "NOT_TESTED", "verifier": None, "head_sha": None},
+                item["path"],
+            )
         self.assertEqual(parsed["gates"]["S2-05"]["evidence"]["streak"], 0)
         self.assertNotEqual(parsed["gates"]["S2-07"]["status"], "PASS")
         for gate_id, body in parsed["gates"].items():

@@ -19,7 +19,7 @@ python3 capabilities/s2_admission/check.py --root . --head-sha "$(git rev-parse 
 | 门槛 | 状态 | 公开依据 |
 |---|---|---|
 | S2-01 | BLOCKED | 清单仍写 S1-01～08 未闭合、限域通过；S1 报告原件与冻结 ZIP 复跑不在本仓库 |
-| S2-02 | BLOCKED | 现有能力地图经 `assess_capability_map` 均为退出 1：缺回执、缺钉住的地图 SHA、独立验收不是 reproduced |
+| S2-02 | BLOCKED | 能力地图已补作者、非空步骤和生产者实测来源；`assess_capability_map` 仍全部退出 1：缺独立复跑回执、缺钉住的地图 SHA、独立验收不是 reproduced |
 | S2-03 | NOT_TESTED | 检测器组件在库；独立审阅与 LS-6/9/10 未完成 |
 | S2-04 | NOT_TESTED | 合成维护原型不是真实闭环 C；真实纠正单登记缺失。在途 PR #90 / #100 未合入，不计 closed |
 | S2-05 | NOT_TESTED | 合格真实任务连胜 0。`control/gate/example` 与 `event_gate/example` 是夹具 |
