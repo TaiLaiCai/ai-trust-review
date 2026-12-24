@@ -464,6 +464,81 @@ class RoundRecordTest(unittest.TestCase):
         self.assertNotIn("PASS", dumped)
         self.assertEqual(loaded["challenges_executed"], "NOT_TESTED")
 
+    def test_a_symlink_root_is_an_input_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            real = os.path.join(directory, "real")
+            os.mkdir(real)
+            root, head = git_root(real)
+            bodies = (
+                "first delivery with distinct bytes\n",
+                "second delivery with different bytes\n",
+                "third delivery with other bytes\n",
+            )
+            document = record()
+            for item, body, name in zip(document["rounds"], bodies, ("a.txt", "b.txt", "c.txt")):
+                (root / name).write_text(body, encoding="utf-8")
+                item["business_delivery"] = name
+                item["independent_acceptance"]["head_sha"] = head
+            code, loaded = parsed(document, root=root)
+            self.assertEqual(code, 0, loaded)
+            self.assertEqual(loaded["challenges_executed"], "NOT_TESTED")
+            code, loaded = parsed(document, root=str(root) + "/")
+            self.assertEqual(code, 0)
+            code, loaded = parsed(document, root=str(root) + "/.")
+            self.assertEqual(code, 0)
+            link = os.path.join(directory, "link")
+            os.symlink(real, link)
+            record_path = os.path.join(directory, "rounds.json")
+            with open(record_path, "wb") as handle:
+                handle.write(encode(document))
+            for value, expected in ((str(root) + "/", 0), (link + "/", 5), (link + "/.", 5)):
+                cli = subprocess.run(
+                    [sys.executable, str(SCRIPT), "--record", record_path, "--root", value],
+                    capture_output=True, timeout=20)
+                self.assertEqual(cli.returncode, expected, value)
+                report = json.loads(cli.stdout)
+                self.assertEqual(report["challenges_executed"], "NOT_TESTED")
+                if expected == 5:
+                    self.assertEqual(report["reason"], "rounds root is not a directory")
+            for value in (link, link + "/", link + "/.", link + "/./"):
+                code, loaded = parsed(document, root=value)
+                self.assertEqual(code, 5, value)
+                self.assertEqual(loaded["result"], "INPUT_ERROR")
+                self.assertEqual(loaded["reason"], "rounds root is not a directory")
+                self.assertEqual(loaded["challenges_executed"], "NOT_TESTED")
+        with tempfile.TemporaryDirectory() as directory:
+            lexical = Path(directory) / "a"
+            parent = Path(directory) / "b"
+            lexical.mkdir()
+            parent.mkdir()
+            child = parent / "child"
+            child.mkdir()
+            alias = lexical / "link"
+            os.symlink(child, alias)
+            heads = {}
+            for folder, prefix in ((lexical, "甲"), (parent, "乙")):
+                subprocess.run(["git", "init"], cwd=folder, check=True, capture_output=True)
+                subprocess.run(["git", "config", "user.email", "rounds@example.com"], cwd=folder, check=True)
+                subprocess.run(["git", "config", "user.name", "rounds"], cwd=folder, check=True)
+                for name in ("a.txt", "b.txt", "c.txt"):
+                    (folder / name).write_text(f"{prefix} {name} 的交付说明。\n", encoding="utf-8")
+                subprocess.run(["git", "add", "a.txt", "b.txt", "c.txt"], cwd=folder, check=True, capture_output=True)
+                subprocess.run(["git", "commit", "-m", "files"], cwd=folder, check=True, capture_output=True)
+                heads[folder] = subprocess.run(
+                    ["git", "rev-parse", "HEAD"], cwd=folder, check=True, capture_output=True, text=True,
+                ).stdout.strip()
+            document = record()
+            for item, name in zip(document["rounds"], ("a.txt", "b.txt", "c.txt")):
+                item["business_delivery"] = name
+                item["independent_acceptance"]["head_sha"] = heads[parent]
+            code, loaded = parsed(document, root=str(alias) + "/..")
+            self.assertEqual(code, 0, loaded)
+            self.assertEqual(loaded["findings"], [])
+            self.assertEqual(loaded["challenges_executed"], "NOT_TESTED")
+            code, loaded = parsed(document, root=lexical)
+            self.assertEqual(code, 1)
+            self.assertIn("head_not_in_repo", [item["finding"] for item in loaded["findings"]])
+
 
 if __name__ == "__main__":
     unittest.main()
