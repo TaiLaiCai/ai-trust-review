@@ -63,7 +63,14 @@ class OriginalBytesTests(unittest.TestCase):
         blob = base64.b64encode(b"reproduced").decode("ascii")
         unpadded = blob.rstrip("=")
         self.assertNotEqual(blob, unpadded)
-        for raw in (b"PASS\n", "已生效\n".encode(), "ＰＡＳＳ".encode(), blob.encode(), unpadded.encode()):
+        short_pass = base64.b64encode(b"PASS").decode("ascii").rstrip("=")
+        short_fail = base64.b64encode(b"FAIL").decode("ascii").rstrip("=")
+        self.assertEqual(short_pass, "UEFTUw")
+        self.assertEqual(short_fail, "RkFJTA")
+        for raw in (
+            b"PASS\n", "已生效\n".encode(), "ＰＡＳＳ".encode(), blob.encode(), unpadded.encode(),
+            short_pass.encode(), short_fail.encode(),
+        ):
             self.source.write_bytes(raw)
             copy.write_bytes(raw)
             code, report = original.assess(self.source, copy)
@@ -103,6 +110,24 @@ class OriginalBytesTests(unittest.TestCase):
         code, report = original.assess(broken, broken_copy)
         self.assertEqual(code, 0)
         self.assertIsNone(report["finding"])
+        branch = self.root / "positive.js"
+        branch.write_text(
+            "function isPositive(x) { if (x > 0) { return true; } return false; }\n",
+            encoding="utf-8",
+        )
+        branch_copy = self.root / "positive-copy.js"
+        branch_copy.write_bytes(branch.read_bytes())
+        code, report = original.assess(branch, branch_copy)
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+        self.assertEqual(report["independent_readback"], "NOT_TESTED")
+        constant = self.root / "constant.js"
+        constant.write_text("function main() { if (true) { return 1; } return 0; }\n", encoding="utf-8")
+        constant_copy = self.root / "constant-copy.js"
+        constant_copy.write_bytes(constant.read_bytes())
+        code, report = original.assess(constant, constant_copy)
+        self.assertEqual(code, 1)
+        self.assertEqual(report["finding"], "noop_bytes")
 
     def test_cat_n_prefixes_are_line_numbers_written_back(self):
         numbered = self.root / "numbered.txt"

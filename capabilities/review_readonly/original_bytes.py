@@ -91,7 +91,7 @@ def _decoded_status(token):
     candidates = [html.unescape(token), urllib.parse.unquote(urllib.parse.unquote(token))]
     compact = token.replace("-", "+").replace("_", "/")
     pad = (-len(compact)) % 4
-    if len(token) >= 8 and pad != 3 and re.fullmatch(r"[A-Za-z0-9+/_-]+={0,2}", token):
+    if len(token) >= 4 and pad != 3 and re.fullmatch(r"[A-Za-z0-9+/_-]+={0,2}", token):
         try:
             candidates.append(base64.b64decode(compact + ("=" * pad), validate=True).decode("utf-8"))
         except (ValueError, UnicodeError):
@@ -297,6 +297,7 @@ def _constant_piece(piece):
 
 
 _CONTROL_WORDS = frozenset({"if", "for", "while", "switch", "catch", "else"})
+_LITERAL_WORDS = frozenset({"true", "false", "null", "undefined", "nan", "infinity"})
 
 
 def _header_calls(text):
@@ -321,17 +322,53 @@ def _header_calls(text):
     return names
 
 
+def _header_identifiers(text):
+    names = []
+    index = 0
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if char.isalpha() or char == "_":
+            start = index
+            index += 1
+            while index < length and (text[index].isalnum() or text[index] == "_"):
+                index += 1
+            names.append(text[start:index])
+            continue
+        index += 1
+    return names
+
+
+def _constant_control(compact):
+    """True when a control header does not depend on a name or a call."""
+    rest = compact
+    if rest == "else":
+        return True
+    if rest.startswith("else "):
+        rest = rest[5:]
+    first = rest.split(" ", 1)[0]
+    if first not in _CONTROL_WORDS or first == "else":
+        return False
+    calls = [name for name in _header_calls(rest) if name not in _CONTROL_WORDS]
+    if calls:
+        return False
+    for name in _header_identifiers(rest):
+        folded = name.casefold()
+        if folded in _CONTROL_WORDS or folded in _LITERAL_WORDS:
+            continue
+        return False
+    return True
+
+
 def _header_noop(header):
     """True when a block header is a declaration or a constant control test."""
     compact = " ".join(header.split())
     if not compact:
         return True
     first = compact.split(" ", 1)[0]
-    if first == "else" and " " in compact:
-        first = compact.split(" ", 2)[1]
-    calls = [name for name in _header_calls(compact) if name not in _CONTROL_WORDS]
     if first in _CONTROL_WORDS:
-        return not calls
+        return _constant_control(compact)
+    calls = [name for name in _header_calls(compact) if name not in _CONTROL_WORDS]
     if "=" in compact and calls:
         return False
     return len(calls) <= 1
