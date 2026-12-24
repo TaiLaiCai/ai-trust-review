@@ -43,7 +43,6 @@ def classify(root, relative, expect):
         fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except OSError as error:
         raise InputError(f"root is not a directory: {error.strerror}") from None
-    parent_exists = True
     try:
         for index, part in enumerate(parts):
             last = index == len(parts) - 1
@@ -76,10 +75,11 @@ def classify(root, relative, expect):
                 os.close(child)
                 os.close(fd)
                 fd = -1
-                return _report(relative, expect, "not_a_directory", parent_exists, False, False)
+                # A file on the prefix means the target's parent directory
+                # does not exist, even when that file is the first component.
+                return _report(relative, expect, "not_a_directory", False, False, False)
             os.close(fd)
             fd = child
-            parent_exists = True
     finally:
         if fd >= 0:
             os.close(fd)

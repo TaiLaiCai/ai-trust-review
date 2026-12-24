@@ -44,6 +44,23 @@ class ExactTargetTests(unittest.TestCase):
         self.assertTrue(report["exact_exists"])
         self.assertFalse(report["conflict"])
 
+    def test_the_exact_file_is_present(self):
+        parent = self.root / "parent"
+        parent.mkdir()
+        (parent / "target").write_text("bytes", encoding="utf-8")
+        code, report = target.classify(self.root, "parent/target", "file")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["status"], "present")
+        self.assertTrue(report["exact_exists"])
+        self.assertFalse(report["conflict"])
+
+    def test_a_directory_at_the_exact_path_conflicts_with_a_file(self):
+        (self.root / "parent" / "target").mkdir(parents=True)
+        code, report = target.classify(self.root, "parent/target", "file")
+        self.assertEqual(code, 1)
+        self.assertEqual(report["status"], "kind_conflict")
+        self.assertTrue(report["conflict"])
+
     def test_a_file_at_the_exact_path_conflicts_with_a_directory(self):
         parent = self.root / "parent"
         parent.mkdir()
@@ -62,6 +79,16 @@ class ExactTargetTests(unittest.TestCase):
         self.assertEqual(report["status"], "not_a_directory")
         self.assertFalse(report["conflict"])
         self.assertFalse(report["exact_exists"])
+        self.assertFalse(report["parent_exists"])
+
+    def test_a_file_before_the_parent_leaves_the_parent_absent(self):
+        (self.root / "blocker").write_text("not a directory", encoding="utf-8")
+        code, report = target.classify(self.root, "blocker/subdir/target", "file")
+        self.assertEqual(code, 1)
+        self.assertEqual(report["status"], "not_a_directory")
+        self.assertFalse(report["parent_exists"])
+        self.assertFalse(report["exact_exists"])
+        self.assertFalse(report["conflict"])
 
     def test_symlink_is_not_followed(self):
         outside = self.root / "outside"
