@@ -3,7 +3,7 @@
   "version": "v1",
   "features": {
     "contract": [
-      "ledger JSONL: UTF-8, <=4MiB, <=4096 lines, trailing newline, no dup keys, no unknown fields",
+      "ledger JSONL: UTF-8, <=4MiB, <=4096 lines, trailing newline, no dup keys, no unknown fields; last path component must be a regular file (symlink or non-regular -> exit 2); JSON nested past 64 -> exit 2",
       "event: id pattern, kind=task, task_index int 0..2^31, hex digests, version=event-gate/v1",
       "event input must not carry prev_sha256 (derived from ledger tail)"
     ],
@@ -51,7 +51,9 @@
       "tests": [
         "test_contract_error_exit_2",
         "test_event_with_prev_rejected",
-        "test_apply_null_evidence_exit_2_no_write"
+        "test_apply_null_evidence_exit_2_no_write",
+        "test_symlink_ledger_is_refused",
+        "test_fifo_and_deep_ledger_are_refused"
       ]
     },
     {

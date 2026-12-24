@@ -237,5 +237,49 @@ class TestNullEvidenceAndDuplicateId(unittest.TestCase):
         self.assertEqual(self.bytes(), before)
 
 
+class TestLedgerPath(unittest.TestCase):
+    def test_symlink_ledger_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, "ledger.jsonl")
+            with open(EXAMPLE, "rb") as src, open(target, "wb") as dst:
+                dst.write(src.read())
+            with open(target, "rb") as handle:
+                before = handle.read()
+            link = os.path.join(tmp, "ledger-link.jsonl")
+            os.symlink(target, link)
+            rc, _, err = run("gate", link)
+            self.assertEqual(rc, 2, err)
+            self.assertIn("symbolic link", err)
+            rc, _, err = run("apply", link, json.dumps(ev(3, "task-d", "d" * 64)))
+            self.assertEqual(rc, 2, err)
+            self.assertIn("symbolic link", err)
+            with open(target, "rb") as handle:
+                self.assertEqual(handle.read(), before)
+            parent = os.path.join(tmp, "parent-real")
+            os.makedirs(parent)
+            nested = os.path.join(parent, "ledger.jsonl")
+            with open(EXAMPLE, "rb") as src, open(nested, "wb") as dst:
+                dst.write(src.read())
+            alias = os.path.join(tmp, "parent-link")
+            os.symlink(parent, alias)
+            rc, out, err = run("gate", os.path.join(alias, "ledger.jsonl"))
+            self.assertEqual(rc, 0, out + err)
+
+    def test_fifo_and_deep_ledger_are_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fifo = os.path.join(tmp, "ledger.fifo")
+            os.mkfifo(fifo)
+            rc, _, err = run("gate", fifo)
+            self.assertEqual(rc, 2, err)
+            self.assertNotIn("Traceback", err)
+            deep = os.path.join(tmp, "deep.jsonl")
+            with open(deep, "w", encoding="utf-8") as handle:
+                handle.write("[" * 65 + "]" * 65 + "\n")
+            rc, _, err = run("gate", deep)
+            self.assertEqual(rc, 2, err)
+            self.assertIn("nested too deeply", err)
+            self.assertNotIn("Traceback", err)
+
+
 if __name__ == "__main__":
     unittest.main()

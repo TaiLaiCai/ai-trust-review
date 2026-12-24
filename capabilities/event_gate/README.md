@@ -4,7 +4,7 @@ Issue APO-3 的最小原子能力：只追加（append-only）的 JSONL 事件�
 
 ## 冻结契约
 
-账本是 UTF-8 JSONL 文件（≤4MiB、≤4096 行、以换行结尾）。每行一个事件对象，字段仅允许 `id`（`^[0-9a-z][0-9a-z-]{0,63}$`，账本内唯一）、`kind`（v1 只允许 `"task"`）、`version`（必须为 `"event-gate/v1"`）、`task_index`（0..2^31 的整数）、`prev_sha256`（64 位小写十六进制）、可选 `evidence_sha256`（64 位小写十六进制；缺省表示该任务未附证据）。`prev_sha256` 等于上一行原始字节的 SHA256（首行为 64 个 `0`）；重复 JSON 键与未知字段拒绝（exit 2）。
+账本是 UTF-8 JSONL 文件（≤4MiB、≤4096 行、以换行结尾）。调用方点名的账本路径最后一段必须是普通文件；最后一段是符号链接或非普通文件时退出 2，不跟随链接，`apply` 也不写穿到目标。父目录符号链接仍由调用方选择。单行 JSON 或事件 JSON 嵌套超过 64 层时退出 2，不打印 traceback。每行一个事件对象，字段仅允许 `id`（`^[0-9a-z][0-9a-z-]{0,63}$`，账本内唯一）、`kind`（v1 只允许 `"task"`）、`version`（必须为 `"event-gate/v1"`）、`task_index`（0..2^31 的整数）、`prev_sha256`（64 位小写十六进制）、可选 `evidence_sha256`（64 位小写十六进制；缺省表示该任务未附证据）。`prev_sha256` 等于上一行原始字节的 SHA256（首行为 64 个 `0`）；重复 JSON 键与未知字段拒绝（exit 2）。
 
 `apply LEDGER EVENT`：EVENT 是事件 JSON（不得自带 `prev_sha256`，由账本派生）。行为：
 

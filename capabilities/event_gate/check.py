@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import sys
 
 SCHEMA = "event-gate/v1"
@@ -19,6 +20,7 @@ ID_RE = re.compile(r"^[0-9a-z][0-9a-z-]{0,63}$")
 HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 MAX_LEDGER_BYTES = 4 * 1024 * 1024
 MAX_EVENTS = 4096
+MAX_JSON_DEPTH = 64
 
 
 class ContractError(Exception):
@@ -46,11 +48,94 @@ def no_dup_keys(pairs):
     return dict(pairs)
 
 
-def load_events(path):
+def json_depth_exceeds(value, limit=MAX_JSON_DEPTH):
+    stack = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > limit:
+            return True
+        if isinstance(current, dict):
+            for child in current.values():
+                stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            for child in current:
+                stack.append((child, depth + 1))
+    return False
+
+
+def require_regular_ledger(path):
+    """The last path component must be a regular file.
+
+    Parent directories stay caller-selected: on some hosts /tmp and /var are
+    symlinks, so refusing every ancestor would reject ordinary paths.
+    """
     try:
-        raw = open(path, "rb").read()
+        mode = os.lstat(path).st_mode
     except FileNotFoundError:
-        raise ContractError("ledger not found: %s" % path)
+        raise ContractError("ledger not found: %s" % path) from None
+    except OSError as e:
+        raise ContractError("cannot read ledger: %s" % e) from None
+    if stat.S_ISLNK(mode):
+        raise ContractError("ledger must not be a symbolic link")
+    if not stat.S_ISREG(mode):
+        raise ContractError("ledger path must be a regular file")
+
+
+def read_regular_ledger_bytes(path):
+    require_regular_ledger(path)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as e:
+        raise ContractError("cannot read ledger: %s" % e) from None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ContractError("ledger path must be a regular file")
+        chunks = []
+        total = 0
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_LEDGER_BYTES:
+                raise ContractError("ledger exceeds 4MiB")
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
+def append_regular_ledger(path, data):
+    require_regular_ledger(path)
+    flags = os.O_WRONLY | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as e:
+        raise ContractError("cannot write ledger: %s" % e) from None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ContractError("ledger path must be a regular file")
+        os.write(fd, data)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def parse_json_value(text, where):
+    try:
+        obj = json.loads(text, object_pairs_hook=no_dup_keys)
+    except RecursionError:
+        raise ContractError("%s: JSON is nested too deeply" % where) from None
+    except (json.JSONDecodeError, ContractError) as e:
+        raise ContractError("%s: %s" % (where, e))
+    if json_depth_exceeds(obj):
+        raise ContractError("%s: JSON is nested too deeply" % where)
+    return obj
+
+
+def load_events(path):
+    raw = read_regular_ledger_bytes(path)
     if len(raw) > MAX_LEDGER_BYTES:
         raise ContractError("ledger exceeds 4MiB")
     if not raw:
@@ -66,10 +151,7 @@ def load_events(path):
         raise ContractError("ledger exceeds %d events" % MAX_EVENTS)
     events = []
     for i, line in enumerate(lines):
-        try:
-            obj = json.loads(line, object_pairs_hook=no_dup_keys)
-        except (json.JSONDecodeError, ContractError) as e:
-            raise ContractError("line %d: %s" % (i + 1, e))
+        obj = parse_json_value(line, "line %d" % (i + 1))
         if not isinstance(obj, dict):
             raise ContractError("line %d: not an object" % (i + 1))
         events.append(obj)
@@ -129,10 +211,7 @@ def verify_chain(events, lines):
 
 def cmd_apply(args):
     events, lines = load_events(args.ledger)
-    try:
-        event = json.loads(args.event, object_pairs_hook=no_dup_keys)
-    except (json.JSONDecodeError, ContractError) as e:
-        raise ContractError("event JSON: %s" % e)
+    event = parse_json_value(args.event, "event JSON")
     if not isinstance(event, dict):
         raise ContractError("event must be an object")
     # prev_sha256 由账本状态决定，输入事件不得自带。
@@ -169,12 +248,7 @@ def cmd_apply(args):
         print(json.dumps({"action": "index-gap-rejected", "id": event["id"],
                           "expected_task_index": last_index + 1}, ensure_ascii=False))
         return 1
-    fd = os.open(args.ledger, os.O_WRONLY | os.O_APPEND)
-    try:
-        os.write(fd, line.encode("utf-8"))
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    append_regular_ledger(args.ledger, line.encode("utf-8"))
     print(json.dumps({"action": "appended", "id": event["id"], "line_sha256": digest},
                      ensure_ascii=False))
     return 0
