@@ -138,6 +138,25 @@ class AmbiguousSender(Contract):
                 payload = self.assert_verdict(export, 3, "REJECTED_UNAUTHENTICATED")
                 self.assertIsNone(payload["sender"])
 
+    def test_two_ids_are_refused_when_the_user_id_alone_would_authenticate(self):
+        # author_type=user makes main read only author_user_id. If that user is
+        # an allowed verifier, main authenticates the message even though an
+        # agent id is also present. The refusal has to happen before that read.
+        with tempfile.TemporaryDirectory() as folder:
+            config = json.loads(CONFIG.read_text(encoding="utf-8"))
+            config["user_ids"]["user-id-verifier"] = "agent.verifier"
+            config_path = Path(folder) / "config.json"
+            config_path.write_text(json.dumps(config), encoding="utf-8")
+            export = self.case("green-authenticated")
+            export["message"]["author_type"] = "user"
+            export["message"]["author_user_id"] = "user-id-verifier"
+            proc = self.run_check(export, config=config_path)
+        self.assertEqual(proc.returncode, 3, proc.stdout + proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["verdict"], "REJECTED_UNAUTHENTICATED")
+        self.assertIsNone(payload["sender"])
+        self.assertIn("two sender ids", payload["reason"])
+
     def test_ambiguous_sender_attests_nothing(self):
         for field in ("on_behalf_of_user_id", "author_user_id"):
             with self.subTest(field=field), tempfile.TemporaryDirectory() as folder:

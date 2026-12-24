@@ -41,6 +41,7 @@
       "tests": [
         "AmbiguousSender.test_message_sent_on_behalf_of_a_user_is_refused",
         "AmbiguousSender.test_message_with_two_sender_ids_is_refused",
+  "AmbiguousSender.test_two_ids_are_refused_when_the_user_id_alone_would_authenticate",
         "AmbiguousSender.test_ambiguous_sender_attests_nothing"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/message_identity/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"

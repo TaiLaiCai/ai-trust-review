@@ -104,7 +104,7 @@ PAPERCLIP_API_KEY=… python3 capabilities/message_identity/fetch_paperclip.py \
 python3 -m unittest discover -s capabilities/message_identity/tests -v
 ```
 
-回归覆盖四类拒绝各至少一条真实断言：正文 `author_role`（含别名、带引号、嵌套、零宽或全角键）、假批准、错收件（平台收件人与正文收件人两条，JSON 形式与行形式各一）、别名自验；另含坏配置、坏导出、重复 JSON 键、超限、不可读文件、密钥不外泄、只读性、正文里的 shell 内容不被执行、不可见字符藏不住声明，以及「正文读不完整即拒绝」一整类（重复声明键、声明值不可读、超过声明上限、JSON 片段后面藏声明）。既有 `capability-tests` 作业自动发现本目录，无需改工作流。
+回归覆盖四类拒绝各至少一条真实断言：正文 `author_role`（含别名、带引号、嵌套、零宽或全角键）、假批准、错收件（平台收件人与正文收件人两条，JSON 形式与行形式各一）、别名自验。另有两类发件人说不清的拒绝：`on_behalf_of_user_id` 有值，以及 `author_agent_id` 与 `author_user_id` 同时有值；后一类包含 `author_type=user` 且该用户本身是允许验收者的情形，避免只按用户 id 读出发件人。其余覆盖坏配置、坏导出、重复 JSON 键、超限、不可读文件、密钥不外泄、只读性、正文里的 shell 内容不被执行、不可见字符藏不住声明，以及「正文读不完整即拒绝」一整类（重复声明键、声明值不可读、超过声明上限、JSON 片段后面藏声明）。既有 `capability-tests` 作业自动发现本目录，无需改工作流。
 
 地图见 [feature-map.json](feature-map.json)。回滚：删除本目录，并回退 `capabilities/README.md`、`README.md`、`README.en.md` 三处表格行；不覆盖他人文件，不改 `control/`。
 
