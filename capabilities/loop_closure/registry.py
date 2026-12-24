@@ -11,6 +11,7 @@ old_impl_red_green is always NOT_TESTED. This module does not run an old
 implementation and does not invent that result.
 """
 import ast
+import hashlib
 import importlib.util
 import os
 import re
@@ -44,6 +45,10 @@ REQUIRED_COLUMNS = (
 )
 ENTRY_KEYS = set(REQUIRED_COLUMNS)
 MAX_REGISTRATION_BYTES = 1024 * 1024
+MAX_ENTRIES = 256
+MAX_TABLE_BYTES = 1024 * 1024
+MAX_SCAN_BYTES = 64 * 1024 * 1024
+_SCAN = None
 INDEX_SCOPE = (
     "correction index columns; the registration file and each implementation "
     "file are read and not executed; a bare implementation digest is not the "
@@ -95,16 +100,57 @@ def root_of(value):
     if isinstance(value, dict) or isinstance(value, (bytes, bytearray)):
         raise InputError("caller source bytes are not the registration file")
     try:
-        info = os.lstat(value)
+        text = os.fspath(value)
+    except TypeError as error:
+        raise InputError(f"registration root is not a directory: {type(error).__name__}") from None
+    if not isinstance(text, str) or not text:
+        raise InputError("registration root is not a directory")
+    # lstat("link/") follows the symlink. Drop trailing slashes so the link itself is inspected.
+    stripped = text.rstrip("/")
+    if not stripped:
+        stripped = "/" if text.startswith("/") else text
+    try:
+        info = os.lstat(stripped)
     except (OSError, TypeError, ValueError) as error:
         reason = getattr(error, "strerror", None) or type(error).__name__
         raise InputError(f"registration root is not a directory: {reason}") from None
     if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
         raise InputError("registration root is not a directory")
-    return Path(value)
+    return Path(stripped)
+
+
+def _begin_scan():
+    global _SCAN
+    _SCAN = {"files": {}, "trees": {}, "bytes": 0}
+
+
+def _end_scan():
+    global _SCAN
+    _SCAN = None
+
+
+def _charge(raw):
+    if _SCAN is None or not isinstance(raw, (bytes, bytearray)):
+        return
+    _SCAN["bytes"] += len(raw)
+    if _SCAN["bytes"] > MAX_SCAN_BYTES:
+        raise InputError("registry scan exceeds byte limit")
 
 
 def read_registration(root, relative):
+    """Return file bytes, or None when the path is not a regular file. Not executed."""
+    if _SCAN is not None and isinstance(relative, str):
+        key = (str(root), relative)
+        if key in _SCAN["files"]:
+            return _SCAN["files"][key]
+    blob = _read_registration(root, relative)
+    if _SCAN is not None and isinstance(relative, str):
+        _charge(blob)
+        _SCAN["files"][(str(root), relative)] = blob
+    return blob
+
+
+def _read_registration(root, relative):
     """Return file bytes, or None when the path is not a regular file. Not executed."""
     if not isinstance(relative, str) or not relative or relative.startswith(("/", "\\")) or "\\" in relative:
         return None
@@ -169,7 +215,18 @@ def observe_impl(root, value, where, label, findings, observed):
     match = _MAP.SOURCE.fullmatch(value)
     if match is None:
         raise InputError(f"invalid {label}")
-    kind, file_digest = _MAP.observe_file(root, match.group(1))
+    relative = match.group(1)
+    if _SCAN is not None:
+        cached = _SCAN["files"].get(("impl", str(root), relative))
+        if cached is not None:
+            kind, file_digest = cached
+        else:
+            kind, raw = _MAP.read_regular(root, relative)
+            _charge(raw)
+            file_digest = None if raw is None else hashlib.sha256(raw).hexdigest()
+            _SCAN["files"][("impl", str(root), relative)] = (kind, file_digest)
+    else:
+        kind, file_digest = _MAP.observe_file(root, relative)
     recorded = match.group(2)
     if kind == "blank":
         finding = "impl_blank" if file_digest == recorded else "impl_sha_mismatch"
@@ -204,9 +261,17 @@ def check_registration(value, root, findings, where):
     if blob is None:
         findings.append({"finding": "missing_test_name", "detail": text})
         return
-    try:
-        tree = ast.parse(blob.decode("utf-8"))
-    except (SyntaxError, UnicodeDecodeError, ValueError):
+    cached = _SCAN["trees"].get((str(root), path)) if _SCAN is not None else None
+    if cached is None and (_SCAN is None or (str(root), path) not in _SCAN["trees"]):
+        try:
+            tree = ast.parse(blob.decode("utf-8"))
+        except (SyntaxError, UnicodeDecodeError, ValueError):
+            tree = None
+        if _SCAN is not None:
+            _SCAN["trees"][(str(root), path)] = tree
+    else:
+        tree = cached
+    if tree is None:
         findings.append({"finding": "missing_test_name", "detail": text})
         return
     for node in _collected_nodes(tree):
@@ -232,17 +297,31 @@ def _collected_nodes(tree):
     return found
 
 
+def _constant_expr(node):
+    """True when an expression is built only from constants. The file is not run."""
+    if isinstance(node, ast.Constant):
+        return True
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub, ast.Invert, ast.Not)):
+        return _constant_expr(node.operand)
+    if isinstance(node, ast.BinOp):
+        return _constant_expr(node.left) and _constant_expr(node.right)
+    if isinstance(node, ast.BoolOp):
+        return all(_constant_expr(value) for value in node.values)
+    if isinstance(node, ast.Compare):
+        return _constant_expr(node.left) and all(_constant_expr(item) for item in node.comparators)
+    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        return all(_constant_expr(item) for item in node.elts)
+    if isinstance(node, ast.Dict):
+        return all(
+            key is not None and _constant_expr(key) and _constant_expr(value)
+            for key, value in zip(node.keys, node.values)
+        )
+    return False
+
+
 def _constant_assert(test):
     """True when an assert's condition is only constants. The file is not run."""
-    if isinstance(test, ast.Constant):
-        return True
-    if isinstance(test, ast.Compare) and isinstance(test.left, ast.Constant):
-        return all(isinstance(item, ast.Constant) for item in test.comparators)
-    if isinstance(test, ast.BoolOp):
-        return all(_constant_assert(value) for value in test.values)
-    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
-        return _constant_assert(test.operand)
-    return False
+    return _constant_expr(test)
 
 
 def _stmt_is_placeholder(stmt):
@@ -288,6 +367,9 @@ def assess_index(index_raw, root):
         entries = document["entries"]
         if not isinstance(entries, list):
             raise InputError("entries must be a list")
+        if len(entries) > MAX_ENTRIES:
+            raise InputError("too many correction entries")
+        _begin_scan()
         findings, listed, seen, observed, previous = [], [], set(), [], None
         for entry in entries:
             if not isinstance(entry, dict) or set(entry) != ENTRY_KEYS:
@@ -330,6 +412,8 @@ def assess_index(index_raw, root):
             "reason": str(error),
             "old_impl_red_green": "NOT_TESTED",
         })
+    finally:
+        _end_scan()
 
 
 def row_cells(line):
@@ -349,6 +433,9 @@ def assess_registry_table(table_text, root):
         known = root_of(root)
         if not isinstance(table_text, str) or not table_text.strip():
             raise InputError("registry table is empty")
+        if len(table_text.encode("utf-8")) > MAX_TABLE_BYTES:
+            raise InputError("registry table exceeds byte limit")
+        _begin_scan()
         lines = [line.strip() for line in table_text.splitlines() if line.strip()]
         parsed = [row_cells(line) for line in lines]
         if len(parsed) < 2 or not separator(parsed[1]) or separator(parsed[0]):
@@ -356,6 +443,8 @@ def assess_registry_table(table_text, root):
         if any(separator(row) for row in parsed[2:]):
             raise InputError("registry table has more than one header")
         header, rows = parsed[0], parsed[2:]
+        if len(rows) > MAX_ENTRIES:
+            raise InputError("too many registry rows")
         if len(parsed[1]) != len(header):
             raise InputError("separator width mismatch")
         findings = []
@@ -414,3 +503,5 @@ def assess_registry_table(table_text, root):
         )
     except Exception as error:
         return 5, canonical({"result": "INPUT_ERROR", "reason": str(error)})
+    finally:
+        _end_scan()

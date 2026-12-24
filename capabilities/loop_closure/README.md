@@ -40,11 +40,11 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 
 ## 纠正登记列 · correction-index/v1
 
-纯函数 `assess_index(index_raw, root)` 与 `assess_registry_table(table_text, root)` 在 [registry.py](registry.py)。`root` 是目录。调用方交来的源文件字节不是登记文件，退出 5。`root` 本身是符号链接或不是目录时退出 5。登记路径上的目录符号链接和文件符号链接不跟随。函数不执行这些文件，也不声称 CI 跑过这些测试。
+纯函数 `assess_index(index_raw, root)` 与 `assess_registry_table(table_text, root)` 在 [registry.py](registry.py)。`root` 是目录。调用方交来的源文件字节不是登记文件，退出 5。`root` 本身是符号链接或不是目录时退出 5。路径末尾的斜杠先去掉再看，所以 `link/` 仍按符号链接拒绝。登记路径上的目录符号链接和文件符号链接不跟随。一次检查里同一登记路径和同一实现路径只读一次。条目或表行超过 256，表超过 1MiB，或读到的文件字节合计超过 64MiB，退出 5。函数不执行这些文件，也不声称 CI 跑过这些测试。
 
 登记列固定为 `id`、`closed`、`fix_kind`、`test_registration`、`old_impl_sha256`、`new_impl_sha256`、`registered_by`、`closed_at`，顺序也必须一致。HTML 注释、`display:none` / `hidden`、或只剩 Cf 的表头/单元格记 `hidden_table_column`，不能靠剥标签后当成这一列已经存在。缺列或乱序记 `registry_columns_mismatch`。
 
-测试登记为空、只有 Cf，或 `::` 右侧为空 → `empty_test_name`。根目录下读不到该相对路径的普通文件，或文件里没有模块级或类体中的同名函数 → `missing_test_name`。写在注释、字符串或另一个函数里的 `def` 不算。函数体只有 `pass`、`...`、文档字符串、空 `return`、`return None`，或只断言常量时，记 `registration_empty`。`old_impl_sha256` 与 `new_impl_sha256` 必须是 `相对路径 64位sha256`，并且该文件读得到、摘要一致。只写 64 位摘要记 `impl_bytes_not_observed`。空白文件记 `impl_blank`，只有状态词的文件记 `impl_status`。`fix_kind=soft` 保持 soft，不改写成 hard；soft 却标成 closed 记 `soft_marked_closed`。`old_impl_red_green` 恒为 `NOT_TESTED`：本函数不跑旧实现，也不把退出 0 写成红绿已核对。
+测试登记为空、只有 Cf，或 `::` 右侧为空 → `empty_test_name`。根目录下读不到该相对路径的普通文件，或文件里没有模块级或类体中的同名函数 → `missing_test_name`。写在注释、字符串或另一个函数里的 `def` 不算。函数体只有 `pass`、`...`、文档字符串、空 `return`、`return None`，或只断言常量时，记 `registration_empty`。常量包括算术和带符号的字面量，例如 `assert 1 + 1 == 2` 与 `assert -1 < 0`。`old_impl_sha256` 与 `new_impl_sha256` 必须是 `相对路径 64位sha256`，并且该文件读得到、摘要一致。只写 64 位摘要记 `impl_bytes_not_observed`。空白文件记 `impl_blank`，只有状态词的文件记 `impl_status`。`fix_kind=soft` 保持 soft，不改写成 hard；soft 却标成 closed 记 `soft_marked_closed`。`old_impl_red_green` 恒为 `NOT_TESTED`：本函数不跑旧实现，也不把退出 0 写成红绿已核对。
 
 时间只接受 `YYYY-MM-DDTHH:MM[:SS]±HH:MM`。`Z` 结尾退出 5。退出码同样是 0 / 1 / 5，退出 0 不是闭环闭合。
 

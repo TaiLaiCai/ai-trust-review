@@ -142,7 +142,10 @@ class IndexTests(unittest.TestCase):
             old_path.write_text("def changed():\n    return 1\n", encoding="utf-8")
             new_path.write_text("def changed():\n    return 2\n", encoding="utf-8")
             reg = root / "t.py"
-            for body in ("    pass\n", "    return\n", "    return None\n", "    assert True\n", "    assert 1 == 1\n"):
+            for body in (
+                "    pass\n", "    return\n", "    return None\n", "    assert True\n",
+                "    assert 1 == 1\n", "    assert 1 + 1 == 2\n", "    assert -1 < 0\n",
+            ):
                 reg.write_text("def test_ok(self):\n" + body, encoding="utf-8")
                 code, raw = r.assess_index(index([entry(
                     test="t.py::test_ok",
@@ -222,6 +225,15 @@ class IndexTests(unittest.TestCase):
             code, raw = r.assess_index(index([entry(test="t.py::test_ok")]), link)
             self.assertEqual(code, 5)
             self.assertEqual(parsed((code, raw))["result"], "INPUT_ERROR")
+            code, raw = r.assess_index(index([entry(test="t.py::test_ok")]), str(link) + "/")
+            self.assertEqual(code, 5)
+            self.assertEqual(parsed((code, raw))["result"], "INPUT_ERROR")
+            code, raw = r.assess_registry_table(
+                table(COLUMNS, [valid_row(test="t.py::test_ok")]),
+                str(link) + "/",
+            )
+            self.assertEqual(code, 5)
+            self.assertEqual(parsed((code, raw))["result"], "INPUT_ERROR")
             target = root / "target.py"
             target.write_text("def test_ok(self):\n    assert result == 1\n", encoding="utf-8")
             os.symlink(target, root / "t.py")
@@ -288,6 +300,47 @@ class IndexTests(unittest.TestCase):
             self.assertEqual(parsed((code, out))["result"], "INPUT_ERROR")
             self.assertEqual(parsed((code, out))["old_impl_red_green"], "NOT_TESTED")
             self.assertNotEqual(code, 1)
+
+    def test_repeated_paths_are_read_once_and_limits_exit_5(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "old.py").write_text("def changed():\n    return 1\n", encoding="utf-8")
+            (root / "new.py").write_text("def changed():\n    return 2\n", encoding="utf-8")
+            (root / "t.py").write_text("def test_ok(self):\n    assert result == 1\n", encoding="utf-8")
+            old = f"old.py {hashlib.sha256((root / 'old.py').read_bytes()).hexdigest()}"
+            new = f"new.py {hashlib.sha256((root / 'new.py').read_bytes()).hexdigest()}"
+            rows = [
+                entry(
+                    test="t.py::test_ok", old=old, new=new, eid=f"C-{index + 1}",
+                    ts=f"2026-11-02T{9 + index // 60:02d}:{index % 60:02d}+08:00",
+                )
+                for index in range(80)
+            ]
+            code, raw = r.assess_index(index(rows), root)
+            self.assertEqual(code, 0)
+            self.assertEqual(parsed((code, raw))["old_impl_red_green"], "NOT_TESTED")
+            too_many = [
+                entry(
+                    test="t.py::test_ok", old=old, new=new, eid=f"C-{index + 1}",
+                    ts=f"2026-11-03T{index // 60:02d}:{index % 60:02d}+08:00",
+                )
+                for index in range(r.MAX_ENTRIES + 1)
+            ]
+            code, raw = r.assess_index(index(too_many), root)
+            self.assertEqual(code, 5)
+            self.assertEqual(parsed((code, raw))["reason"], "too many correction entries")
+            previous = r.MAX_SCAN_BYTES
+            r.MAX_SCAN_BYTES = 16
+            try:
+                code, raw = r.assess_index(index([entry(test="t.py::test_ok", old=old, new=new)]), root)
+            finally:
+                r.MAX_SCAN_BYTES = previous
+            self.assertEqual(code, 5)
+            self.assertEqual(parsed((code, raw))["reason"], "registry scan exceeds byte limit")
+        huge = table(COLUMNS, [valid_row()]) + ("x" * (r.MAX_TABLE_BYTES))
+        code, raw = r.assess_registry_table(huge, REPO)
+        self.assertEqual(code, 5)
+        self.assertEqual(parsed((code, raw))["reason"], "registry table exceeds byte limit")
 
 
 class TableTests(unittest.TestCase):
