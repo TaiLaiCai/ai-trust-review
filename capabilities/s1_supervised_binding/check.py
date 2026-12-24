@@ -19,11 +19,15 @@ import os
 import re
 import stat
 import sys
+import unicodedata
 
 SCHEMA = "s1-05-binding/v1"
 MAX_BYTES = 16 * 1024 * 1024
 MAX_DEPTH = 64
 SHA_HEX = set("0123456789abcdef")
+# Default-ignorable code points outside category Cf; they render as nothing.
+INVISIBLE = {0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x3164, 0xFFA0,
+             *range(0x180B, 0x1810), *range(0xFE00, 0xFE10), *range(0xE0100, 0xE01F0)}
 
 
 class ContractError(Exception):
@@ -154,8 +158,32 @@ def nonempty_str(value):
     return isinstance(value, str) and value.strip() != ""
 
 
-def same_name(left, right):
-    return nonempty_str(left) and nonempty_str(right) and left.strip() == right.strip()
+def name_key(value):
+    """Comparison key for a name; "" when there is no visible name."""
+    if not isinstance(value, str):
+        return ""
+    # Folding can undo normalisation, so normalise on both sides of it.
+    folded = unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", value).casefold())
+    return "".join(c for c in folded
+                   if not c.isspace() and unicodedata.category(c) not in ("Cc", "Cf")
+                   and ord(c) not in INVISIBLE)
+
+
+def shared_material(items, binding):
+    """Files, by declared SHA-256, that fill more than one role. Reported, never judged."""
+    uses = {}
+    refs = []
+    for item in items:
+        item_id = item.get("id") if isinstance(item, dict) else None
+        if isinstance(item_id, str):
+            refs.append((f"{item_id}:artifact", as_object(item.get("artifact")).get("sha256")))
+            refs.append((f"{item_id}:supervision_record", as_object(item.get("supervision")).get("record_sha256")))
+    refs.append(("recount_output", as_object(binding.get("recount")).get("output_sha256")))
+    refs.append(("delivery", as_object(binding.get("delivery")).get("sha256")))
+    for role, digest in refs:
+        if is_sha(digest):
+            uses.setdefault(digest, []).append(role)
+    return [{"sha256": digest, "used_by": roles} for digest, roles in sorted(uses.items()) if len(roles) > 1]
 
 
 def as_object(value):
@@ -233,9 +261,9 @@ def check_item(root_fd, item, expected_source, producer, not_before, window):
         problems.append("supervision_absent")
     else:
         supervisor = sup.get("supervisor")
-        if not nonempty_str(supervisor):
+        if not name_key(supervisor):
             problems.append("supervisor_absent")
-        elif same_name(supervisor, producer):
+        elif name_key(supervisor) == name_key(producer):
             problems.append("supervisor_is_producer")
         steps = sup.get("step_ids")
         if not isinstance(steps, list) or not steps or not all(nonempty_str(s) for s in steps):
@@ -264,7 +292,7 @@ def check(binding, expected_items, excluded_items, root_fd, not_before):
     if not isinstance(binding, dict) or binding.get("schema_version") != SCHEMA:
         raise ContractError(f"binding: schema_version must be {SCHEMA}")
     producer = binding.get("producer")
-    if not nonempty_str(producer):
+    if not name_key(producer):
         top.append("producer_absent")
     start = parse_time(as_object(binding.get("window")).get("start"))
     end = parse_time(as_object(binding.get("window")).get("end"))
@@ -314,14 +342,12 @@ def check(binding, expected_items, excluded_items, root_fd, not_before):
         for entry in items:
             if not isinstance(entry, dict):
                 continue
-            supervision = entry.get("supervision")
-            if isinstance(supervision, dict) and nonempty_str(supervision.get("supervisor")):
-                supervisors.add(supervision["supervisor"].strip())
-        if not nonempty_str(verifier):
+            supervisors.add(name_key(as_object(entry.get("supervision")).get("supervisor")))
+        if not name_key(verifier):
             top.append("recount_verifier_absent")
-        elif same_name(verifier, producer):
+        elif name_key(verifier) == name_key(producer):
             top.append("recount_verifier_is_producer")
-        elif verifier.strip() in supervisors:
+        elif name_key(verifier) in supervisors:
             top.append("recount_verifier_is_supervisor")
         if not nonempty_str(recount.get("command")):
             top.append("recount_command_absent")
@@ -358,6 +384,7 @@ def check(binding, expected_items, excluded_items, root_fd, not_before):
 
     bound = not top and all(not p for p in findings["items"].values())
     findings["binding"] = "BOUND" if bound else "INCOMPLETE"
+    findings["shared_material"] = shared_material(items, binding)
     findings["recorded_commands_executed"] = False
     findings["identity_authenticated"] = False
     findings["s1_05"] = "NOT_TESTED"

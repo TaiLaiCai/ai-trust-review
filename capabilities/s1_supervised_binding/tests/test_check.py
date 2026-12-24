@@ -120,6 +120,19 @@ class TestComplete(BindingCase):
         self.assertFalse(out["recorded_commands_executed"])
         self.assertEqual(sorted(out["items"]), sorted(self.ids))
 
+    def test_shared_material_is_reported_not_judged(self):
+        _, out = self.run_cli()
+        self.assertEqual(out["shared_material"], [])
+        ref = self.put("one.txt", ("\n".join(self.ids) + "\n").encode())
+        for item in self.binding["items"]:
+            item["artifact"] = ref
+            item["supervision"].update(record_path=ref["path"], record_sha256=ref["sha256"])
+        self.binding["delivery"] = ref
+        code, out = self.run_cli(self.refinal(self.binding))
+        self.assertEqual((code, out["binding"]), (0, "BOUND"), out)
+        roles = [f"{i}:{role}" for i in self.ids for role in ("artifact", "supervision_record")]
+        self.assertEqual(out["shared_material"], [{"sha256": ref["sha256"], "used_by": roles + ["delivery"]}])
+
     def test_recorded_command_is_not_executed(self):
         cwd = os.getcwd()
         os.chdir(self.root)
@@ -343,6 +356,31 @@ class TestIncomplete(BindingCase):
                 b = copy.deepcopy(self.binding)
                 b["recount"]["verifier"] = name
                 self.assert_top_problem(b, problem)
+
+    def test_respelling_does_not_make_a_name_independent(self):
+        spellings = ("Synthetic-Producer", "synthetic-\u200bproducer", "synthetic-\u00a0producer",
+                     "\uff53ynthetic-producer", "synthetic-producer\ufe0f", "synthetic-\u3164producer")
+        for name in spellings:
+            with self.subTest(name=ascii(name)):
+                b = copy.deepcopy(self.binding)
+                b["items"][1]["supervision"]["supervisor"] = name
+                self.assert_item_problem(b, "pr-83", "supervisor_is_producer")
+                b = copy.deepcopy(self.binding)
+                b["recount"]["verifier"] = name
+                self.assert_top_problem(b, "recount_verifier_is_producer")
+        b = copy.deepcopy(self.binding)
+        b["recount"]["verifier"] = "SYNTHETIC-Supervisor"
+        self.assert_top_problem(b, "recount_verifier_is_supervisor")
+
+    def test_invisible_name_is_absent(self):
+        for name in ("\u200b", " \ufe0f", "\u3164", 7):
+            with self.subTest(name=ascii(name)):
+                b = copy.deepcopy(self.binding)
+                b["producer"] = b["recount"]["verifier"] = name
+                b["items"][1]["supervision"]["supervisor"] = name
+                self.assert_top_problem(b, "producer_absent")
+                self.assert_top_problem(b, "recount_verifier_absent")
+                self.assert_item_problem(b, "pr-83", "supervisor_absent")
 
     def test_recount_count_must_be_an_integer(self):
         b = copy.deepcopy(self.binding)
