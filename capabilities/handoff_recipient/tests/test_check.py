@@ -197,6 +197,40 @@ class Cli(unittest.TestCase):
             self.assertEqual((code, json.loads(out)["verdict"]), (3, "AMBIGUOUS"), extra)
             self.assertNotEqual(code, 0)
 
+    def test_symlink_card_or_aliases_are_input_errors(self):
+        aliases = str(FIX / "aliases.json")
+        card = FIX / "r2-card-a.txt"
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            outside_card = base / "outside-card.txt"
+            outside_card.write_bytes(card.read_bytes())
+            card_link = base / "card-link.txt"
+            card_link.symlink_to(outside_card)
+            code, out = self.cli("--self", "市场情报", "--aliases", aliases, str(card_link))
+            self.assertEqual((code, json.loads(out)["verdict"]), (5, "INPUT_ERROR"))
+            self.assertIn("symlink", json.loads(out)["reason"])
+            self.assertEqual(outside_card.read_bytes(), card.read_bytes())
+            outside_aliases = base / "outside-aliases.json"
+            outside_aliases.write_bytes((FIX / "aliases.json").read_bytes())
+            aliases_link = base / "aliases-link.json"
+            aliases_link.symlink_to(outside_aliases)
+            code, out = self.cli("--self", "市场情报", "--aliases", str(aliases_link), str(card))
+            self.assertEqual((code, json.loads(out)["verdict"]), (5, "INPUT_ERROR"))
+            self.assertIn("symlink", json.loads(out)["reason"])
+            self.assertEqual(outside_aliases.read_bytes(), (FIX / "aliases.json").read_bytes())
+            code, out = self.cli("--self", "市场情报", "--aliases", aliases, str(card))
+            self.assertEqual((code, json.loads(out)["verdict"]), (0, "ACCEPT"))
+
+    def test_deeply_nested_aliases_are_input_errors(self):
+        card = str(FIX / "r2-card-a.txt")
+        with tempfile.TemporaryDirectory() as d:
+            deep = Path(d) / "deep.json"
+            deep.write_text("[" * 65 + "]" * 65, encoding="utf-8")
+            code, out = self.cli("--self", "市场情报", "--aliases", str(deep), card)
+            self.assertEqual((code, json.loads(out)["verdict"]), (5, "INPUT_ERROR"))
+            self.assertIn("nested too deeply", json.loads(out)["reason"])
+            self.assertNotIn(b"Traceback", out)
+
     def test_v11_probes_have_nonzero_cli_exits(self):
         a = str(FIX / "aliases.json")
         for text in (FULL.format(to="内容") + "\nTo：",
