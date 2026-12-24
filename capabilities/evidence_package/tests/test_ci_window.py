@@ -60,6 +60,14 @@ class WindowRules(unittest.TestCase):
         self.assertNotIn("evidence_stage", report)
         self.assertNotIn("effective_stage", report)
 
+    def test_shanghai_midnight_splits_one_utc_day(self):
+        # 15:00Z and 16:00Z are the same UTC date and two Asia/Shanghai dates.
+        runs = [run(4, 15, "success", "before"), run(4, 16, "success", "after")]
+        code, report = window.assess(document(runs))
+        self.assertEqual(code, 1)
+        self.assertEqual(report["healthy_streak_days"], 2)
+        self.assertFalse(report["m2_granted"])
+
     def test_a_red_day_ends_the_streak_and_stays_listed(self):
         runs = [run(day, 1, "success", f"s{day}") for day in range(1, 8)]
         runs.append(run(4, 2, "failure", "red"))
@@ -123,6 +131,16 @@ class WindowRules(unittest.TestCase):
         self.assertIn("runs_not_observed", report["findings"])
         self.assertEqual(report["candidate_red_run_ids"], ["pr-red"])
         self.assertIn("pr-red", report["red_run_ids"])
+
+    def test_a_later_success_on_the_same_sha_keeps_the_candidate_red(self):
+        runs = [run(day, 16, "success", f"g{day}", event="schedule", branch="main") for day in range(3, 10)]
+        runs.append(run(6, 2, "failure", "same-red", event="pull_request", branch="topic", pull=100))
+        runs.append(run(7, 2, "success", "same-green", event="pull_request", branch="topic", pull=100))
+        code, report = window.assess(document(runs))
+        self.assertEqual(code, 1)
+        self.assertIn("same-red", report["candidate_red_run_ids"])
+        self.assertIn("same-red", report["red_run_ids"])
+        self.assertFalse(report["m2_granted"])
         self.assertEqual(report["business_pass_count"], 0)
         self.assertEqual(report["stage4_credit"], 0)
         self.assertEqual(report["candidates_seen"], 1)
@@ -180,6 +198,28 @@ class WindowCli(unittest.TestCase):
         report = json.loads(done.stdout)
         self.assertEqual(report["result"], "INPUT_ERROR")
         self.assertFalse(report["m2_granted"])
+
+    def test_unreadable_logs_exit_five(self):
+        missing = Path(tempfile.mkdtemp()) / "missing.json"
+        done = subprocess.run([sys.executable, str(ROOT / "ci_window.py"), str(missing)],
+                              capture_output=True, timeout=20)
+        self.assertEqual(done.returncode, 5)
+        self.assertEqual(json.loads(done.stdout)["result"], "INPUT_ERROR")
+        bad = Path(tempfile.mkdtemp()) / "bad.json"
+        bad.write_text("{", encoding="utf-8")
+        done = subprocess.run([sys.executable, str(ROOT / "ci_window.py"), str(bad)],
+                              capture_output=True, timeout=20)
+        self.assertEqual(done.returncode, 5)
+        self.assertEqual(json.loads(done.stdout)["result"], "INPUT_ERROR")
+        payload = json.loads(document([run(1, 1, "success", "only")]))
+        payload["runs"][0]["id"] = 1
+        numbered = Path(tempfile.mkdtemp()) / "id.json"
+        numbered.write_text(json.dumps(payload), encoding="utf-8")
+        done = subprocess.run([sys.executable, str(ROOT / "ci_window.py"), str(numbered)],
+                              capture_output=True, timeout=20)
+        self.assertEqual(done.returncode, 5)
+        self.assertEqual(json.loads(done.stdout)["result"], "INPUT_ERROR")
+        self.assertFalse(json.loads(done.stdout)["m2_granted"])
 
     def test_a_log_over_the_limit_is_an_input_error(self):
         path = Path(tempfile.mkdtemp()) / "log.json"
