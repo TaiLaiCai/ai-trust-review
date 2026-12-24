@@ -88,26 +88,44 @@ class BusinessHandoffTests(unittest.TestCase):
     def test_a_noop_source_is_not_a_delivery(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            artifact = root / "const.py"
-            artifact.write_text("def main():\n    return 1\n", encoding="utf-8")
-            digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
-            text = (
-                "From：甲 To：乙 目标：a 输入：b 约束：c 验收标准：d "
-                f"交付：const.py {digest} 待确认：f"
+            samples = (
+                ("const.py", "def main():\n    return 1\n"),
+                ("noop.js", "function main() { return 1; }\n"),
+                ("noop.c", "int main(void) { return 1; }\n"),
+                ("noop.go", "package main\nfunc main() {}\n"),
             )
-            code, report = business.assess(text, root=root)
-            self.assertEqual(code, 1)
-            self.assertEqual(report["finding"], "delivery_noop")
-            self.assertIsNone(report["artifact_sha256"])
-            self.assertEqual(report["s1_05"], "NOT_TESTED")
-            self.assertFalse(report["executed"])
-            self.assertNotIn("evidence_stage", report)
+            for name, body in samples:
+                artifact = root / name
+                artifact.write_text(body, encoding="utf-8")
+                digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+                text = (
+                    "From：甲 To：乙 目标：a 输入：b 约束：c 验收标准：d "
+                    f"交付：{name} {digest} 待确认：f"
+                )
+                code, report = business.assess(text, root=root)
+                self.assertEqual(code, 1, name)
+                self.assertEqual(report["finding"], "delivery_noop")
+                self.assertIsNone(report["artifact_sha256"])
+                self.assertEqual(report["s1_05"], "NOT_TESTED")
+                self.assertFalse(report["executed"])
+                self.assertNotIn("evidence_stage", report)
+            real = root / "work.js"
+            real.write_text("function main() { return work(); }\n", encoding="utf-8")
+            digest = hashlib.sha256(real.read_bytes()).hexdigest()
+            code, report = business.assess(
+                "From：甲 To：乙 目标：a 输入：b 约束：c 验收标准：d "
+                f"交付：work.js {digest} 待确认：f",
+                root=root,
+            )
+            self.assertEqual(code, 0, report)
+            self.assertIsNone(report["finding"])
+            self.assertEqual(report["artifact_sha256"], digest)
 
     def test_a_blank_delivery_file_is_not_a_product(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             marker = root / "ran"
-            for name, body in (("empty.md", ""), ("space.md", " \n\t")):
+            for name, body in (("empty.md", ""), ("space.md", " \n\t"), ("cf.md", "\u200b")):
                 artifact = root / name
                 artifact.write_text(body, encoding="utf-8")
                 digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
@@ -259,6 +277,39 @@ class BusinessHandoffTests(unittest.TestCase):
             )
             self.assertEqual(blocked.returncode, 5)
             self.assertEqual(json.loads(blocked.stdout)["result"], "INPUT_ERROR")
+            nul = root / "nul.txt"
+            nul.write_bytes(
+                (
+                    "From：甲 To：乙 目标：a 输入：b 约束：c 验收标准：d "
+                    f"交付：intro.md\0x {digest} 待确认：f\n"
+                ).encode()
+            )
+            broken = subprocess.run(
+                [sys.executable, str(SCRIPT), "--root", str(root), str(nul)],
+                capture_output=True, timeout=20,
+            )
+            self.assertEqual(broken.returncode, 5)
+            self.assertEqual(json.loads(broken.stdout)["result"], "INPUT_ERROR")
+            self.assertEqual(json.loads(broken.stdout)["s1_05"], "NOT_TESTED")
+
+    def test_a_fullwidth_delivery_name_is_the_file_that_was_named(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            wide = root / "ｒｅｐｏｒｔ.md"
+            wide.write_text("全角。\n", encoding="utf-8")
+            digest = hashlib.sha256(wide.read_bytes()).hexdigest()
+            text = (
+                "From：甲 To：乙 目标：a 输入：b 约束：c 验收标准：d "
+                f"交付：ｒｅｐｏｒｔ.md {digest} 待确认：f"
+            )
+            code, report = business.assess(text, root=root)
+            self.assertEqual(code, 0, report)
+            self.assertEqual(report["artifact_sha256"], digest)
+            (root / "report.md").write_text("半角。\n", encoding="utf-8")
+            code, report = business.assess(text, root=root)
+            self.assertEqual(code, 0, report)
+            self.assertEqual(report["artifact_sha256"], digest)
+            self.assertEqual(report["s1_05"], "NOT_TESTED")
 
 
 if __name__ == "__main__":

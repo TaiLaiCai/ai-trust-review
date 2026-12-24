@@ -64,8 +64,8 @@ def read_handoff(path):
     else:
         try:
             fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        except OSError as error:
-            raise InputError(f"unreadable {path}: {error.strerror}") from None
+        except (OSError, ValueError) as error:
+            raise InputError(f"unreadable {path}: {error}") from None
         try:
             info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode):
@@ -171,18 +171,104 @@ def _shell_noop(raw):
     return True
 
 
-def _brace_noop(raw):
+def _strip_block_comments(text):
+    """Remove /* */ comments in one scan. An unterminated opener drops the rest."""
+    parts = []
+    start = 0
+    while True:
+        opened = text.find("/*", start)
+        if opened < 0:
+            parts.append(text[start:])
+            return "".join(parts)
+        parts.append(text[start:opened])
+        closed = text.find("*/", opened + 2)
+        if closed < 0:
+            return "".join(parts)
+        start = closed + 2
+
+
+def _without_line_comments(text):
+    return "\n".join(line.split("//", 1)[0] for line in text.splitlines())
+
+
+def _constant_piece(piece):
+    compact = " ".join(piece.split())
+    return (
+        not compact
+        or CONSTANT_RETURN.fullmatch(compact) is not None
+        or compact in {"true", "false", "null", "undefined", "void 0"}
+    )
+
+
+def _brace_statements_noop(text):
+    """True when every brace body is empty or a constant return. Headers are not statements."""
+    buf = []
+    depth = 0
+    saw_brace = False
+
+    def flush(header):
+        pieces = "".join(buf).split(";")
+        if header:
+            body = pieces[:-1]
+            return all(_constant_piece(piece) for piece in body)
+        return all(_constant_piece(piece) for piece in pieces)
+
+    for char in text:
+        if char == "{":
+            if not flush(True):
+                return False
+            buf = []
+            depth += 1
+            saw_brace = True
+        elif char == "}":
+            if depth == 0 or not flush(False):
+                return False
+            buf = []
+            depth -= 1
+        else:
+            buf.append(char)
+    if depth != 0 or not saw_brace:
+        return False
+    return flush(False)
+
+
+def _prepared_source(raw):
     try:
         text = raw.decode("utf-8")
     except UnicodeError:
+        return None
+    return _without_line_comments(_strip_block_comments(text))
+
+
+def _js_noop(raw):
+    text = _prepared_source(raw)
+    if text is None:
         return True
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    text = "\n".join(line.split("//", 1)[0] for line in text.splitlines())
-    body = " ".join(text.split())
-    if not body:
+    if "{" in text:
+        return _brace_statements_noop(text)
+    body = " ".join(text.split()).strip()
+    return body in ("", ";", "true;", "false;", "null;", "undefined;", "void 0;")
+
+
+def _go_noop(raw):
+    text = _prepared_source(raw)
+    if text is None:
         return True
-    pieces = [piece.strip() for piece in re.split(r"[{};]", body) if piece.strip()]
-    return all(CONSTANT_RETURN.fullmatch(piece) or piece in {"true", "false", "null"} for piece in pieces)
+    text = re.sub(r"package\s+[A-Za-z0-9_]+", "", text)
+    text = re.sub(r"import\s+(?:\([^)]*\)|\"[^\"]*\")", "", text)
+    if "{" in text:
+        return _brace_statements_noop(text)
+    return not text.strip()
+
+
+def _brace_noop(raw):
+    text = _prepared_source(raw)
+    if text is None:
+        return True
+    text = re.sub(r'"(?:\\.|[^"\\])*"', '""', text)
+    if "{" not in text:
+        return not text.strip()
+    return _brace_statements_noop(text)
 
 
 def file_is_noop(relative, raw):
@@ -194,14 +280,24 @@ def file_is_noop(relative, raw):
         return _python_noop(raw)
     if lowered.endswith(".sh"):
         return _shell_noop(raw)
-    if lowered.endswith((".js", ".go")) or lowered.endswith(BRACE_SUFFIX):
+    if lowered.endswith(".js"):
+        return _js_noop(raw)
+    if lowered.endswith(".go"):
+        return _go_noop(raw)
+    if lowered.endswith(BRACE_SUFFIX):
         return _brace_noop(raw)
     return False
 
 
 def observe(root, relative):
     """Return (kind, sha256 or None, raw or None). Symlinks are not followed."""
-    if not isinstance(relative, str) or not relative or relative.startswith(("/", "\\")) or "\\" in relative:
+    if (
+        not isinstance(relative, str)
+        or not relative
+        or "\0" in relative
+        or relative.startswith(("/", "\\"))
+        or "\\" in relative
+    ):
         return "not_relative", None, None
     parts = relative.split("/")
     if any(part in ("", ".", "..") for part in parts):
@@ -211,6 +307,8 @@ def observe(root, relative):
         current = current / part
         try:
             info = current.lstat()
+        except ValueError as error:
+            raise InputError(str(error)) from None
         except OSError:
             return "absent", None, None
         if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
@@ -219,6 +317,8 @@ def observe(root, relative):
         fd = os.open(current / parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
         return "absent", None, None
+    except ValueError as error:
+        raise InputError(str(error)) from None
     except OSError:
         return "not_regular", None, None
     try:
@@ -268,12 +368,16 @@ def assess(text, root=None):
     finding = "incomplete_labels" if missing else None
     if finding is None:
         base = Path.cwd() if root is None else Path(root)
-        for value in got.get("交付", []):
+        literal = check.fields(text).get("交付") or got.get("交付", [])
+        for value in literal:
             match = CITE.fullmatch(value.strip())
             if match is None:
                 finding = "delivery_not_file"
                 break
-            kind, digest, raw = observe(base, match.group(1))
+            relative = match.group(1)
+            if "\0" in relative:
+                raise InputError("delivery path contains a null byte")
+            kind, digest, raw = observe(base, relative)
             if kind == "blank":
                 finding = "delivery_blank" if digest == match.group(2) else "delivery_sha_mismatch"
                 artifact = None
@@ -316,7 +420,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         code, report = assess(read_handoff(args.handoff), root=args.root)
-    except (InputError, OSError) as error:
+    except (InputError, OSError, ValueError) as error:
         report, code = {
             "schema_version": "business-handoff/v1",
             "result": "INPUT_ERROR",
