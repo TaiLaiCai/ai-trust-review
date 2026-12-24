@@ -64,6 +64,19 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
+def caller_root(path):
+    """Drop trailing slashes and dot segments before a symlink check.
+
+    os.path.islink("link/") and os.open("link/", O_NOFOLLOW) follow the link.
+    Ancestors stay readable. The path is not resolved through the link.
+    """
+    text = os.fspath(path)
+    stripped = os.path.normpath(text)
+    if not stripped:
+        return "/" if text.startswith("/") else text
+    return stripped
+
+
 def remove_tree(path):
     """Remove a tree the probe itself locked down.
 
@@ -79,6 +92,7 @@ def remove_tree(path):
     loosen the permissions of whatever tree it points at, before any check
     could run.
     """
+    path = caller_root(path)
     if not os.path.lexists(path):
         return
     if os.path.islink(path):
@@ -280,10 +294,11 @@ def probe_write(args):
     if backend == "seatbelt" and not seatbelt_available():
         raise ProbeError("sandbox-exec is not available on this host")
 
-    root = args.root
+    root = caller_root(args.root)
     # A symlink root must be refused before anything is chmod-ed or walked:
     # os.chmod follows links, so --fresh would first loosen the permissions
-    # of whatever the link points at.
+    # of whatever the link points at. link/ and link/. follow the same way
+    # unless the trailing slash and dot segment are removed first.
     if os.path.islink(root):
         raise ProbeError(f"root must not be a symlink: {root}")
     layout = Layout(root)
