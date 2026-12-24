@@ -90,18 +90,34 @@ class Contract(unittest.TestCase):
     def test_an_encoded_term_is_still_undefined(self):
         import base64
         import urllib.parse
+        terms = json.loads((ROOT / "terms.json").read_text())
+        for term in terms:
+            raw = term.encode()
+            forms = (
+                urllib.parse.quote(term),
+                base64.b64encode(raw).decode("ascii"),
+                base64.urlsafe_b64encode(raw).decode("ascii"),
+                raw.hex(),
+            )
+            for form in forms:
+                out = self.assert_verdict("请按" + form + "归档。", 3, "NEEDS_CLARIFICATION")
+                self.assertEqual(out["undefined"], [term])
+                self.assertNotIn(form, json.dumps(out, ensure_ascii=False))
         term = "老规矩"
-        forms = (
-            "老\u200b规矩",
-            "&#32769;&#35268;&#30697;",
-            urllib.parse.quote(term),
-            base64.b64encode(term.encode()).decode("ascii"),
-            term.encode().hex(),
-        )
-        for form in forms:
+        for form in ("老\u200b规矩", "&#32769;&#35268;&#30697;"):
             out = self.assert_verdict("请按" + form + "归档。", 3, "NEEDS_CLARIFICATION")
             self.assertEqual(out["undefined"], ["老规矩"])
-            self.assertNotIn(form, json.dumps(out, ensure_ascii=False))
+        padded = base64.b64encode("X老规矩".encode()).decode("ascii")
+        self.assertTrue(padded.endswith("="))
+        out = self.assert_verdict("请按" + padded + "归档。", 3, "NEEDS_CLARIFICATION")
+        self.assertEqual(out["undefined"], ["老规矩"])
+        short = base64.b64encode("照旧".encode()).decode("ascii")
+        recursive_short = (
+            "照旧\n约定定义："
+            + json.dumps({"照旧": "这里" + short + "执行"}, ensure_ascii=False)
+        )
+        out = self.assert_verdict(recursive_short, 3, "NEEDS_CLARIFICATION")
+        self.assertIn("照旧", out["undefined"])
         defined = (
             "请按" + base64.b64encode(term.encode()).decode("ascii")
             + '归档。\n约定定义：{"老规矩":"将结果写入当前任务的 summary.md"}'

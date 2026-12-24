@@ -57,8 +57,12 @@ def load_terms(raw):
     return terms
 
 
-_B64 = re.compile(r"(?:[A-Za-z0-9+/]{4}){3,}(?:={1,2})?")
-_HEX = re.compile(r"(?i)(?<![0-9A-F])(?:[0-9A-F]{2}){8,}(?![0-9A-F])")
+# Shortest default term is 照旧: 6 UTF-8 bytes, 8 base64 characters, 12 hex digits.
+# The alphabet includes URL-safe '-' and '_'. Padding is part of the token.
+_B64 = re.compile(
+    r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{8,}={0,2}(?![A-Za-z0-9+/_=-])"
+)
+_HEX = re.compile(r"(?i)(?<![0-9A-F])(?:[0-9A-F]{2}){6,}(?![0-9A-F])")
 
 
 def _utf8(raw):
@@ -86,10 +90,15 @@ def expand(text):
     add(normalize(html.unescape(text)))
     add(normalize(urllib.parse.unquote(urllib.parse.unquote(text))))
     for token in _B64.findall(text):
-        try:
-            decoded = _utf8(base64.b64decode(token, validate=True))
-        except (ValueError, TypeError):
-            decoded = None
+        body = token.rstrip("=")
+        decoded = None
+        if len(body) >= 8 and len(token) - len(body) <= 2:
+            standard = body.replace("-", "+").replace("_", "/")
+            padded = standard + "=" * ((4 - len(standard) % 4) % 4)
+            try:
+                decoded = _utf8(base64.b64decode(padded, validate=True))
+            except (ValueError, TypeError):
+                decoded = None
         if decoded:
             add(normalize(decoded))
     for match in _HEX.finditer(text):
