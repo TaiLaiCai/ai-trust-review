@@ -25,6 +25,7 @@ import argparse
 import hashlib
 import json
 import os
+import stat
 import sys
 import urllib.error
 import urllib.request
@@ -32,6 +33,8 @@ import urllib.request
 VERSION = "v1"
 EXPORT_SCHEMA = "message-export/v1"
 MAX_BODY_BYTES = 256 * 1024
+MAX_RESULT_BYTES = 256 * 1024
+MAX_JSON_DEPTH = 64
 DEFAULT_BASE_URL = "http://127.0.0.1:3100/api"
 TIMEOUT_SECONDS = 30
 
@@ -43,6 +46,90 @@ REQUIRED_ISSUE_FIELDS = ("id", "identifier", "assigneeAgentId", "responsibleUser
 
 class PlatformError(RuntimeError):
     pass
+
+
+def json_depth_exceeds(value, limit=MAX_JSON_DEPTH):
+    stack = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > limit:
+            return True
+        if isinstance(current, dict):
+            stack.extend((item, depth + 1) for item in current.values())
+        elif isinstance(current, list):
+            stack.extend((item, depth + 1) for item in current)
+    return False
+
+
+def read_regular_bytes(path, label):
+    """Read one caller-named file. The last component must be a regular file.
+
+    Parent directories stay caller-selected: on some hosts /tmp and /var are
+    symlinks, so refusing every ancestor would reject ordinary paths.
+    """
+    path = os.fspath(path)
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        raise PlatformError(f"{label} not found") from None
+    except OSError as error:
+        raise PlatformError(f"cannot read {label}: {error.strerror}") from None
+    if stat.S_ISLNK(mode):
+        raise PlatformError(f"refusing symlink {label} path")
+    if not stat.S_ISREG(mode):
+        raise PlatformError(f"{label} path must be a regular file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as error:
+        raise PlatformError(f"cannot read {label}: {error.strerror}") from None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise PlatformError(f"{label} path must be a regular file")
+        chunks = []
+        remaining = MAX_RESULT_BYTES + 1
+        while remaining > 0:
+            chunk = os.read(fd, min(65536, remaining))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        raw = b"".join(chunks)
+    finally:
+        os.close(fd)
+    if len(raw) > MAX_RESULT_BYTES:
+        raise PlatformError(f"{label} exceeds 256 KiB")
+    return raw
+
+
+def write_regular_bytes(path, payload):
+    """Write one caller-named file. The last component must be absent or a regular file."""
+    path = os.fspath(path)
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        mode = None
+    except OSError as error:
+        raise PlatformError(f"cannot write output: {error.strerror}") from None
+    if mode is not None:
+        if stat.S_ISLNK(mode):
+            raise PlatformError("refusing symlink output path")
+        if not stat.S_ISREG(mode):
+            raise PlatformError("output path must be a regular file")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(path, flags, 0o644)
+    except OSError as error:
+        raise PlatformError(f"cannot write output: {error.strerror}") from None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise PlatformError("output path must be a regular file")
+        view = memoryview(payload)
+        while view:
+            written = os.write(fd, view)
+            view = view[written:]
+    finally:
+        os.close(fd)
 
 
 def _get(url, api_key, timeout=TIMEOUT_SECONDS):
@@ -196,18 +283,22 @@ def main(argv=None):
         comment = fetch_comment(base_url, api_key, args.issue_id, args.comment_id)
         result = None
         if args.result:
-            with open(args.result, "rb") as handle:
-                result = json.loads(handle.read().decode("utf-8"))
+            raw = read_regular_bytes(args.result, "result")
+            try:
+                result = json.loads(raw.decode("utf-8"))
+            except RecursionError:
+                raise PlatformError("result JSON is nested too deeply") from None
+            if json_depth_exceeds(result):
+                raise PlatformError("result JSON is nested too deeply")
         export = build_export(issue, comment, args.adapter, args.instance_id,
                               platform_build, args.company_id, result)
         payload = (json.dumps(export, ensure_ascii=False, sort_keys=True, indent=2)
                    + "\n").encode("utf-8")
-        with open(args.out, "wb") as handle:
-            handle.write(payload)
+        write_regular_bytes(args.out, payload)
     except PlatformError as error:
         print(json.dumps({"result": "INPUT_ERROR", "reason": str(error)}, ensure_ascii=False))
         return 5
-    except (OSError, ValueError, UnicodeDecodeError) as error:
+    except (OSError, ValueError, UnicodeDecodeError, RecursionError) as error:
         print(json.dumps({"result": "INPUT_ERROR", "reason": f"{type(error).__name__}: {error}"},
                          ensure_ascii=False))
         return 5
