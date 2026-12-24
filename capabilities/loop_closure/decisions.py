@@ -28,7 +28,7 @@ from pathlib import Path
 
 RESULTS = frozenset({"pass", "fail", "hold"})
 EVIDENCE = re.compile(r"^\S+ [0-9a-f]{64}$")
-STATUS_WORDS = frozenset({"PASS", "exit 0"})
+STATUS_WORDS = frozenset(word.casefold() for word in ("PASS", "exit 0"))
 MAX_BYTES = 1024 * 1024
 NULL_STAGE = frozenset({"null", "none", "false", "not_tested"})
 SCOPE = (

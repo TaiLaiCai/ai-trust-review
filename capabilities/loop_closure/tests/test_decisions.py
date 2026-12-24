@@ -170,7 +170,7 @@ class DecisionLogTest(unittest.TestCase):
     def test_a_pass_whose_evidence_is_only_a_status_is_not_a_success(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for name, body in (("status.txt", "PASS\n"), ("hidden.txt", "PASS\u200b"), ("wide.txt", "ＰＡＳＳ")):
+            for name, body in (("status.txt", "PASS\n"), ("lower.txt", "pass\n"), ("hidden.txt", "PASS\u200b"), ("wide.txt", "ＰＡＳＳ")):
                 path = root / name
                 path.write_text(body, encoding="utf-8")
                 digest = hashlib.sha256(path.read_bytes()).hexdigest()
