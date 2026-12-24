@@ -65,9 +65,11 @@ def text_surfaces(text):
     if not isinstance(text, str) or not text:
         return []
     surfaces = []
+    seen = set()
 
     def add(value):
-        if value and value not in surfaces:
+        if value and value not in seen:
+            seen.add(value)
             surfaces.append(value)
 
     visible = check.normalize(text)
