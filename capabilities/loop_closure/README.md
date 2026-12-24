@@ -90,6 +90,14 @@ python3 capabilities/loop_closure/embedded.py --record record.json
 python3 capabilities/loop_closure/install_source.py --record record.json
 ```
 
+## 工具与 CLI 分开 · tool-split/v2
+
+[tool_split.py](tool_split.py) 核对阶段 1 的 T0-C。`cli_name` 只能是一个 PATH 段。程序只看 PATH 上第一个带执行位的普通文件。后面目录里的同名文件不能补上前面的空文件或空操作脚本。该文件非空且不是空操作脚本时，`observed_on_path` 为 true。找不到则记 `cli_missing`。第一个可执行文件是空文件，或字节去掉空白后为空，记 `cli_empty`，`observed_on_path` 为 false。带执行位但只是 `:`、`true` 或 `return 1` 的脚本记 `cli_noop`，`observed_on_path` 为 false；没有 shebang、名字也不是 `.sh` 时同样算。分号隔开的同样算，例如 `true;` 或 `true; true`。PATH 里的空段按当前目录查找。技能说明写成已安装（`skill_claims_installed`）记 `skill_claim_is_not_path`。技能说明写成可执行（`claimed_executable`）记 `skill_text_is_not_executable`。这两条在 PATH 上已经找到该文件时也同样记。调用方自填的 `cli_probe: present` 属于 `tool-split/v1`，现在是输入错误，不能代替这次查找。文件不会被执行。`side_effect_probe` 恒为 `NOT_TESTED`。找到非空且非空操作的文件、并且没有任何 finding 时，`capability_executable` 仍是 `NOT_TESTED`。有 finding 时它是 false。退出 0 不是阶段变化，也不是 S1-04 通过。
+
+```bash
+python3 capabilities/loop_closure/tool_split.py --capability code-graph --cli-name codegraph --skill-claims-installed
+```
+
 ## 验证
 
 ```bash
@@ -105,6 +113,6 @@ python3 capabilities/loop_closure/detect.py --version
 
 ## 当前验收状态
 
-名字比较前去 Cf 再 NFKC 的回归在 `tests/test_detect.py`（仅零宽、夹零宽、ZWJ 前缀、全角、真实大小写）。地图覆盖在 `tests/test_map_coverage.py`。登记列在 `tests/test_registry.py`。标准 06 第 3 节的重放清单在 `tests/test_detector_replay.py`，一条清单项对应一个 `test_replay_*`。最终报告五栏分开在 `tests/test_final_report.py`。关闭纠正单的测试登记在 `tests/test_ticket_tree.py`。技能绑定在 `tests/test_skill_binding.py`。嵌入指令在 `tests/test_embedded.py`。安装来源在 `tests/test_install_source.py`。计数以 `python3 -m unittest discover -s capabilities/loop_closure/tests -v` 打印的 Ran 行为准，本文件不另写手写总数。
+名字比较前去 Cf 再 NFKC 的回归在 `tests/test_detect.py`（仅零宽、夹零宽、ZWJ 前缀、全角、真实大小写）。地图覆盖在 `tests/test_map_coverage.py`。登记列在 `tests/test_registry.py`。标准 06 第 3 节的重放清单在 `tests/test_detector_replay.py`，一条清单项对应一个 `test_replay_*`。最终报告五栏分开在 `tests/test_final_report.py`。关闭纠正单的测试登记在 `tests/test_ticket_tree.py`。技能绑定在 `tests/test_skill_binding.py`。嵌入指令在 `tests/test_embedded.py`。安装来源在 `tests/test_install_source.py`。工具拆分在 `tests/test_tool_split.py`。计数以 `python3 -m unittest discover -s capabilities/loop_closure/tests -v` 打印的 Ran 行为准，本文件不另写手写总数。
 
-独立主体复跑 NOT_TESTED，不能自签验收。真实闭环报告上的实测 NOT_TESTED。与 `control/loop_status` 棘轮的联合接入 NOT_TESTED（本组件不调用它）。`control/loop_status` 的身份比较与这里同一顺序。零宽那五个字符是删掉，自批仍是同一身份。`ad\u3000min` 收成 `ad min`，不等于 `admin`。作者文字里的空格不再把整张地图判成输入错误。LS-5 这里只做列结构和调用方给来的测试字节；旧实现上变红、新实现上变绿、文件在真实树上、CI 作业跑到该测试，均为 NOT_TESTED。安装来源检查不执行 argv，`b05_observed` 保持 NOT_TESTED。LS-6 信号/回滚记录、LS-9 旧检测器红证据、LS-10 真实根首次运行仍未实现。LS-1/LS-2 的 v4.1 原文不在本仓库，不在这里另造判据。
+独立主体复跑 NOT_TESTED，不能自签验收。真实闭环报告上的实测 NOT_TESTED。与 `control/loop_status` 棘轮的联合接入 NOT_TESTED（本组件不调用它）。`control/loop_status` 的身份比较与这里同一顺序。零宽那五个字符是删掉，自批仍是同一身份。`ad\u3000min` 收成 `ad min`，不等于 `admin`。作者文字里的空格不再把整张地图判成输入错误。LS-5 这里只做列结构和调用方给来的测试字节；旧实现上变红、新实现上变绿、文件在真实树上、CI 作业跑到该测试，均为 NOT_TESTED。安装来源检查不执行 argv，`b05_observed` 保持 NOT_TESTED。工具拆分只在 PATH 上查找、不启动文件，`capability_executable` 保持 false 或 NOT_TESTED。LS-6 信号/回滚记录、LS-9 旧检测器红证据、LS-10 真实根首次运行仍未实现。LS-1/LS-2 的 v4.1 原文不在本仓库，不在这里另造判据。
