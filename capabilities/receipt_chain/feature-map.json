@@ -10,7 +10,8 @@
       "tests": [
         "test_complete_without_replay",
         "test_replay_after_terminal"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/receipt_chain/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "missing",
@@ -18,7 +19,8 @@
       "expected": "缺少后续阶段时列出缺项，链状态和独立复核均为 NOT_TESTED。",
       "tests": [
         "test_every_prefix"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/receipt_chain/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "stage-evidence",
@@ -27,7 +29,8 @@
       "tests": [
         "test_processed_cannot_double_as_outcome",
         "test_authorization_cannot_double_as_outcome"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/receipt_chain/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "conflicts",
@@ -37,7 +40,8 @@
         "test_identity_checked_before_deduplication",
         "test_no_authorization_record",
         "test_conflict_cannot_be_cleared_by_replay"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/receipt_chain/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "invalid",
@@ -45,7 +49,8 @@
       "expected": "拒绝无效字段、身份和超限输入。",
       "tests": [
         "test_invalid"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/receipt_chain/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "map-coverage",
@@ -53,7 +58,8 @@
       "expected": "地图中的每个用例名与实际发现的测试一一对应，无重复、遗漏或多余项。",
       "tests": [
         "test_feature_map_matches_suite"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/receipt_chain/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "same-suite",
@@ -65,7 +71,8 @@
         "test_regression_with_missing",
         "test_swapped_or_relabelled",
         "test_strict_inputs"
-      ]
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/receipt_chain/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     }
   ],
   "independent_verification": {
