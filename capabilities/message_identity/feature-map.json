@@ -137,7 +137,9 @@
         "UnknownAndDamaged.test_config_with_another_platform_build_is_input_error",
         "UnknownAndDamaged.test_duplicate_json_key_is_input_error",
         "UnknownAndDamaged.test_bad_config_is_input_error",
-        "UnknownAndDamaged.test_ambiguous_alias_is_config_error"
+        "UnknownAndDamaged.test_ambiguous_alias_is_config_error",
+        "UnknownAndDamaged.test_symlink_export_is_input_error",
+        "UnknownAndDamaged.test_symlink_config_is_input_error"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/message_identity/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },

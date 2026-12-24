@@ -502,6 +502,45 @@ class UnknownAndDamaged(Contract):
             capture_output=True, timeout=10)
         self.assertEqual(proc.returncode, 5)
 
+    def test_symlink_export_is_input_error(self):
+        export = self.case("green-authenticated")
+        with tempfile.TemporaryDirectory() as folder:
+            outside = Path(folder) / "outside-green.json"
+            outside.write_text(json.dumps(export, ensure_ascii=False), encoding="utf-8")
+            link = Path(folder) / "export.json"
+            link.symlink_to(outside)
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPT), "verify", "--config", str(CONFIG),
+                 "--export", str(link), "--self", SELF, "--unit", UNIT],
+                capture_output=True, timeout=10)
+            self.assertEqual(proc.returncode, 5, proc.stdout + proc.stderr)
+            payload = json.loads(proc.stdout)
+            self.assertEqual(payload["verdict"], "INPUT_ERROR")
+            self.assertIn("refusing symlink input path", payload["reason"])
+            attest = subprocess.run(
+                [sys.executable, str(SCRIPT), "attest", "--config", str(CONFIG),
+                 "--export", str(link), "--self", SELF, "--unit", UNIT],
+                capture_output=True, timeout=10)
+            self.assertEqual(attest.returncode, 5)
+            self.assertEqual(attest.stdout, b"")
+            self.assertEqual(json.loads(outside.read_text(encoding="utf-8")), export)
+
+    def test_symlink_config_is_input_error(self):
+        export = self.case("green-authenticated")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "export.json"
+            path.write_text(json.dumps(export, ensure_ascii=False), encoding="utf-8")
+            link = Path(folder) / "config.json"
+            link.symlink_to(CONFIG)
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPT), "verify", "--config", str(link),
+                 "--export", str(path), "--self", SELF, "--unit", UNIT],
+                capture_output=True, timeout=10)
+            self.assertEqual(proc.returncode, 5, proc.stdout + proc.stderr)
+            payload = json.loads(proc.stdout)
+            self.assertEqual(payload["verdict"], "INPUT_ERROR")
+            self.assertIn("refusing symlink input path", payload["reason"])
+
 
 class Cli(Contract):
     def test_usage_errors_exit_two(self):
