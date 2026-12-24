@@ -957,6 +957,32 @@ class TestSymlinkLayout(Base):
         self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
         self.assertFalse(os.path.exists(outside))
 
+    def test_verify_refuses_a_fifo_queue(self):
+        self.prepare()
+        queue = os.path.join(self.root, "queue.jsonl")
+        if os.path.exists(queue):
+            os.unlink(queue)
+        os.mkfifo(queue)
+        proc = run("verify", "--root", self.root)
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("not a regular file", proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+
+    def test_enqueue_refuses_a_fifo_trigger_and_deep_json(self):
+        fifo = os.path.join(self.root, "trigger.fifo")
+        os.mkfifo(fifo)
+        proc = run("enqueue", "--root", self.root, "--trigger", fifo)
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("not a regular file", proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+        deep = os.path.join(self.root, "deep.json")
+        with open(deep, "w", encoding="utf-8") as fh:
+            fh.write("[" * 65 + "]" * 65)
+        proc = run("enqueue", "--root", self.root, "--trigger", deep)
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("nested too deeply", proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+
 
 class TestCliErrors(Base):
     def test_unknown_subcommand_is_a_usage_error(self):

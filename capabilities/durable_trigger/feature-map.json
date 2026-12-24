@@ -23,7 +23,8 @@
       "trigger: fields id/seq/version/target_bot/candidate_version only, version=durable-trigger/v1",
       "id ^[0-9a-z][0-9a-z-]{0,63}$, target_bot ^[a-z0-9][a-z0-9-]{0,63}$, candidate_version ^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$",
       "state: fixed schema durable-trigger-state/v2, unknown fields and duplicate JSON keys rejected, exit 2",
-      "queue/state/audit budgets: 4MiB each, queue <=4096 triggers, candidate and platform files <=1MiB"
+      "queue/state/audit budgets: 4MiB each, queue <=4096 triggers, candidate and platform files <=1MiB",
+      "layout files and --trigger must be regular files; FIFO or other non-regular paths exit 2; JSON nested past 64 exits 2"
     ],
     "persistent_trigger": [
       "enqueue appends canonical line to queue.jsonl with fsync, exit 0",
@@ -209,7 +210,9 @@
         "test_verify_refuses_a_symlink_platform_directory",
         "test_approve_refuses_a_symlink_candidates_directory",
         "test_baseline_does_not_write_through_a_symlink_audit",
-        "test_enqueue_does_not_create_a_dangling_queue_target"
+        "test_enqueue_does_not_create_a_dangling_queue_target",
+        "test_verify_refuses_a_fifo_queue",
+        "test_enqueue_refuses_a_fifo_trigger_and_deep_json"
       ]
     }
   ]
