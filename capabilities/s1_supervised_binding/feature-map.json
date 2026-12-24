@@ -1,0 +1,20 @@
+{
+  "capability": "s1_supervised_binding/v1",
+  "gate": "S1-05",
+  "author": "Cursor cloud agent on the shared TaiLaiCai account; took part in development, not an independent witness or verifier",
+  "steps": [
+    {"id": "LISTS", "command": "python3 check.py --expected LIST --expected-sha256 TRUSTED ...", "expected": "trusted SHA mismatch, overlapping lists or unusable JSON exit2", "actual_source": "tests/test_check.py::test_untrusted_expected_list; test_fixture_lists_are_disjoint_seven_each; test_unusable_json_is_a_contract_error_not_crash; test_nesting_limit_is_fixed_not_interpreter_dependent; test_output_does_not_depend_on_stdout_encoding"},
+    {"id": "ITEMS", "command": "python3 check.py --binding BINDING.json --root ROOT ...", "expected": "missing, duplicate, unexpected or excluded-sample item exit1", "actual_source": "tests/test_check.py::test_missing_item; test_duplicate_item; test_unexpected_item; test_source_from_excluded_sample"},
+    {"id": "SUPERVISION", "command": "same", "expected": "backfilled, offset-less, producer-as-supervisor, stepless or unrelated record exit1", "actual_source": "tests/test_check.py::test_backfilled_supervision; test_window_before_approval; test_supervision_without_offset; test_supervisor_is_producer; test_no_supervision_steps; test_supervision_record_unrelated"},
+    {"id": "BYTES", "command": "same", "expected": "SHA mismatch, empty, symlink, traversal, or NUL path, non-string id/source, or non-object artifact/supervision exit1 without crash", "actual_source": "tests/test_check.py::test_artifact_sha_mismatch; test_empty_artifact; test_artifact_symlink; test_artifact_path_traversal; test_artifact_string_is_absent_not_crash; test_supervision_string_does_not_crash_recount; test_non_string_id_is_unexpected_not_crash; test_non_string_source_is_mismatch_not_crash; test_nul_in_any_path_is_invalid_not_crash"},
+    {"id": "RECOUNT", "command": "same", "expected": "non-independent verifier, wrong count, non-zero exit, absent output, substring IDs, incomplete delivery or wrong final SHA exit1", "actual_source": "tests/test_check.py::test_recount_verifier_is_supervisor; test_recount_verifier_is_producer; test_recount_count_and_exit; test_recount_count_must_be_an_integer; test_surrounding_space_does_not_make_a_name_independent; test_recount_output_absent; test_recount_output_without_ids; test_delivery_missing_item; test_delivery_substring_ids_do_not_count; test_supervision_record_substring_id_unrelated; test_final_sha_mismatch"},
+    {"id": "NO_PASS", "command": "same", "expected": "complete binding exit0 with s1_05 NOT_TESTED, evidence_stage null; recorded command not executed; FIFO binding exit2", "actual_source": "tests/test_check.py::test_complete_binding_is_bound_but_never_a_pass; test_recorded_command_is_not_executed; test_fifo_binding_is_contract_error"}
+  ],
+  "scope": "structural binding of the candidate seven-item set to supervision, artifact bytes, independent recount and final SHA; not identity authentication, not a stage ruling",
+  "real_supervised_run": "NOT_TESTED",
+  "independent_verification": {
+    "status": "NOT_TESTED",
+    "verifier": null,
+    "head_sha": null
+  }
+}
