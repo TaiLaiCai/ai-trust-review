@@ -67,7 +67,7 @@
     {
       "id": "E02-FRESH-SYMLINK",
       "command": "python3 capabilities/isolation_probe/probe.py write --root SYMLINK --backend posix --fresh",
-      "expected": "exit 5; verdict PROBE_ERROR before any chmod runs; the symlink target's directory and file modes are untouched and nothing in it is deleted (os.chmod follows links, so a symlink root must be refused before the first permission change; in-tree chmods use follow_symlinks=False)",
+      "expected": "exit 5; verdict PROBE_ERROR before any chmod runs when --root is a symlink, including link/, link/., and link/./; the symlink target's directory and file modes are untouched and nothing in it is deleted (os.chmod follows links, so a symlink root must be refused before the first permission change; in-tree chmods use follow_symlinks=False). link/.. is the parent of the link target, not the directory beside the link; on the posix backend that parent run exits 3 with verdict WEAK, which is not a B06 pass",
       "actual_source": "tests/test_probe.py::SymlinkRootTest"
     },
     {

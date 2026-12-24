@@ -409,7 +409,9 @@ class SymlinkRootTest(unittest.TestCase):
         try:
             rc, report, out, err = run_probe(
                 "write", "--root", link + "/..", "--backend", "posix", "--fresh")
-            self.assertNotEqual(rc, 5, out + err)
+            self.assertEqual(rc, 3, out + err)
+            self.assertEqual(report["verdict"], "WEAK")
+            self.assertEqual(os.path.realpath(report["root"]), os.path.realpath(target_parent))
             self.assertEqual(os.stat(lexical).st_mode & 0o777, 0o500)
             self.assertEqual(os.stat(keep_lexical).st_mode & 0o777, 0o400)
             self.assertTrue(os.path.exists(keep_lexical))
