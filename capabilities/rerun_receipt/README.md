@@ -12,7 +12,7 @@ receipts.json 顶层只有 `schema_version="rerun-receipt/v1"`、`head_sha`、`g
 
 `verify` 只读,绝不执行任何命令:逐条核对回执与清单的 id、argv、`expect_exit`、head 绑定,拒绝清单之外的回执。清单和回执路径的最后一段必须是普通文件;最后一段是符号链接时退出 2,不跟随链接目标。带 `--evidence` 时按目录描述符、O_NOFOLLOW 打开普通文件重算 SHA256(单文件 64MiB、总计 256MiB),scope 为 `receipts-plus-evidence-bytes`;不带时 scope 为 `receipts-schema-only`,只核对结构与清单一致性。
 
-exit 0=全部一致;1=期望不符、摘要不符、证据缺失/不安全、回执与清单不匹配;2=用法与契约错误(schema、编码、重复 JSON 键、head 不符、清单或回执缺失、最后一段为符号链接或非普通文件、JSON 嵌套过深)。`--version` 打印 `v1` 与本文件完整 sha256,不读任何输入。
+exit 0=全部一致;1=期望不符、摘要不符、证据缺失/不安全、回执与清单不匹配;2=用法与契约错误(schema、编码、重复 JSON 键、head 不符、清单或回执缺失、最后一段为符号链接或非普通文件、JSON 嵌套超过 64 层或解析时 RecursionError)。`--version` 打印 `v1` 与本文件完整 sha256,不读任何输入。
 
 ```bash
 python3 capabilities/rerun_receipt/check.py --version

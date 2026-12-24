@@ -309,6 +309,13 @@ class ReRunReceiptTests(unittest.TestCase):
         self.assertIn("nested too deeply", result.stdout)
         self.assertFalse((self.dir / "deep-out.json").exists())
         self.assertFalse(marker.exists())
+        moderate = "[" * 65 + "]" * 65
+        moderate_manifest = self.dir / "moderate-manifest.json"
+        moderate_manifest.write_text(moderate)
+        result = self.cli("verify", str(moderate_manifest), str(self.receipts))
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertIn("nested too deeply", result.stdout)
 
     def test_version_fingerprint_locks_own_bytes(self):
         result = self.cli("--version")
