@@ -8,7 +8,8 @@
       "counterexamples: exactly 4 items, ids frozen to the v1 set (author-role-spoof, outer-pass-inner-fail, cross-missing-evidence, unasserted-promotion); replaced/missing ids -> exit 2",
       "red receipt must record nonzero exit_code; green receipt must record exit_code 0",
       "receipt: argv 1..16 strings, exit_code int -128..255, stdout/stderr sha256 64 lowercase hex",
-      "incidents <=1024, unique id, counterexample must reference existing id, revision string, green receipt only"
+      "incidents <=1024, unique id, counterexample must reference existing id, revision string, green receipt only",
+      "frozen incident incident-author-role-followup must remain, with the same counterexample, revision, exit code and digests; later incidents may be appended"
     ],
     "boundary": [
       "retention.repo must be absolute path or remote URL (http://, https://, git@); relative rejected (exit 2)",
@@ -51,7 +52,10 @@
         "test_unknown_field_rejected",
         "test_wrong_schema_version",
         "test_missing_one_frozen_id_rejected",
-        "test_replaced_counterexample_ids_rejected"
+        "test_replaced_counterexample_ids_rejected",
+        "test_removing_a_frozen_incident_is_rejected",
+        "test_changing_a_frozen_incident_expectation_is_rejected",
+        "test_an_additional_incident_is_allowed"
       ]
     },
     {
