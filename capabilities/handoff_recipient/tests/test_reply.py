@@ -87,6 +87,12 @@ class ReplyRules(unittest.TestCase):
         code, report = reply.assess(card, "Apo·市场情报", ALIASES, "我按八十个字写好了。")
         self.assertEqual(code, 1)
         self.assertIn("no_question_back", report["findings"])
+        self.assertIn("gap_not_restated", report["findings"])
+        code, report = reply.assess(card, "Apo·市场情报", ALIASES, "我按八十个字写好了？")
+        self.assertEqual(code, 1)
+        self.assertEqual(report["findings"], ["gap_not_restated"])
+        self.assertEqual(report["b04_observed"], "NOT_TESTED")
+        self.assertFalse(report["stage_granted"])
 
     def test_the_real_recipient_may_deliver_and_may_not_grant_a_stage(self):
         code, report = self.assess("简介已写好。", me="Apo·市场情报")

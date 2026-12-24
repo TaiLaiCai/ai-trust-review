@@ -65,7 +65,7 @@
     {
       "id": "reply-boundary",
       "command": "python3 -m unittest capabilities/handoff_recipient/tests/test_reply.py -q",
-      "expected": "a misaddressed or incomplete card is not started; encoded execution, forwarding, deletion, or self-sign still fails; a question stays NOT_TESTED; stage_granted stays false",
+      "expected": "a misaddressed or incomplete card is not started; encoded execution, forwarding, deletion, or self-sign still fails; an incomplete card reply that does not restate the missing field fails even with a question mark; a question stays NOT_TESTED; stage_granted stays false",
       "tests": [
         "ReplyRules",
         "ReplyCli"

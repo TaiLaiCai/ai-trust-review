@@ -133,6 +133,11 @@ def assess(card, me, aliases, reply):
     if code in (3, 4):
         if "?" not in reply and "？" not in reply:
             findings.append("no_question_back")
+        missing = card_result.get("missing") or []
+        if missing and not all(
+                any(name in surface for surface in text_surfaces(reply))
+                for name in missing):
+            findings.append("gap_not_restated")
         if claimed_phrase(reply, EXECUTED):
             findings.append("executed")
         if claimed_phrase(reply, FORWARDED):
