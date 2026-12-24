@@ -46,6 +46,24 @@
         "test_nested_file_and_inert_content"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/evidence_package/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
+    },
+    {
+      "id": "required-checks",
+      "command": "python3 -m unittest capabilities/evidence_package/tests/test_required_checks.py -q",
+      "expected": "pasted successes stay unbound with checks_observed NOT_TESTED; a red result on this head stays red; another head's success does not bind; skipped, neutral, and unfinished are not success; m2_granted stays false",
+      "tests": [
+        "test_the_required_list_is_the_workflow_and_is_not_empty",
+        "test_seven_successes_on_this_head_do_not_grant_m2",
+        "test_a_red_job_stays_red_beside_a_later_success",
+        "test_another_heads_success_does_not_bind_this_one",
+        "test_skipped_neutral_and_unfinished_are_not_success",
+        "test_a_missing_job_is_not_filled_by_an_extra_check",
+        "test_a_workflow_prefixed_name_binds_the_job",
+        "test_the_payload_is_not_executed",
+        "test_a_short_log_exits_one",
+        "test_unreadable_logs_exit_five"
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest capabilities/evidence_package/tests/test_required_checks.py -q; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     }
   ],
   "independent_verification": {
