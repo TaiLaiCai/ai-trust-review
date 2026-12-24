@@ -22,7 +22,9 @@ Exit codes:
 import argparse
 import hashlib
 import json
+import os
 import re
+import stat
 import sys
 import unicodedata
 
@@ -679,8 +681,32 @@ def self_fingerprint():
 def _read(path):
     if path == "-":
         return sys.stdin.buffer.read(MAX_BYTES + 1)
-    with open(path, "rb") as handle:
-        return handle.read(MAX_BYTES + 1)
+    # Last component only. Parent directories stay caller-selected, because
+    # /tmp and /var are symlinks on some hosts.
+    try:
+        mode = os.lstat(path).st_mode
+    except OSError:
+        raise
+    if stat.S_ISLNK(mode):
+        raise InputError("refusing symlink input path")
+    if not stat.S_ISREG(mode):
+        raise InputError("input path must be a regular file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise InputError("input path must be a regular file")
+        chunks = []
+        remaining = MAX_BYTES + 1
+        while remaining > 0:
+            chunk = os.read(fd, min(65536, remaining))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
 
 
 def main(argv=None):
