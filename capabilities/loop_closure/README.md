@@ -54,6 +54,16 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 python3 capabilities/loop_closure/final_report.py --report report.json
 ```
 
+## 关闭纠正单的测试登记 · ticket-tree/v1
+
+[ticket_tree.py](ticket_tree.py) 读取 `correction-ticket/v1`，并在给定根目录下打开 `test_registration` 指向的文件。登记写成 `相对路径::函数名`。只认模块级或类体里的函数定义；写在字符串、注释或另一个函数里的 `def` 不算。函数体只有 `pass`、`...`、文档字符串、空 `return`、`return None`，或只断言常量时，记 `registration_empty`。`return 1` 和 `assert result == 1` 仍算有检查。文件不执行。`executed_red_green` 与 `s2_04` 恒为 `NOT_TESTED`。
+
+`status` 为 `closed` 且函数不在该文件里，记 `registration_not_in_tree`，退出 1。`fix_kind` 为 `soft` 却标成 `closed`，记 `soft_marked_closed`，退出 1；记录里的 status 和 fix_kind 不改写。`open` 或 `fixed-soft` 即使文件还不存在，也退出 0，因为这还不是关闭登记。路径越出根目录、符号链接、缺文件、坏 JSON，退出 5。退出 0 不是 S2-04 通过。
+
+```bash
+python3 capabilities/loop_closure/ticket_tree.py --root . --ticket ticket.json
+```
+
 ## 验证
 
 ```bash
@@ -69,6 +79,6 @@ python3 capabilities/loop_closure/detect.py --version
 
 ## 当前验收状态
 
-名字比较前去 Cf 再 NFKC 的回归在 `tests/test_detect.py`（仅零宽、夹零宽、ZWJ 前缀、全角、真实大小写）。地图覆盖在 `tests/test_map_coverage.py`。登记列在 `tests/test_registry.py`。标准 06 第 3 节的重放清单在 `tests/test_detector_replay.py`，一条清单项对应一个 `test_replay_*`。最终报告五栏分开在 `tests/test_final_report.py`。计数以 `python3 -m unittest discover -s capabilities/loop_closure/tests -v` 打印的 Ran 行为准，本文件不另写手写总数。
+名字比较前去 Cf 再 NFKC 的回归在 `tests/test_detect.py`（仅零宽、夹零宽、ZWJ 前缀、全角、真实大小写）。地图覆盖在 `tests/test_map_coverage.py`。登记列在 `tests/test_registry.py`。标准 06 第 3 节的重放清单在 `tests/test_detector_replay.py`，一条清单项对应一个 `test_replay_*`。最终报告五栏分开在 `tests/test_final_report.py`。关闭纠正单的测试登记在 `tests/test_ticket_tree.py`。计数以 `python3 -m unittest discover -s capabilities/loop_closure/tests -v` 打印的 Ran 行为准，本文件不另写手写总数。
 
 独立主体复跑 NOT_TESTED，不能自签验收。真实闭环报告上的实测 NOT_TESTED。与 `control/loop_status` 棘轮的联合接入 NOT_TESTED（本组件不调用它）。`control/loop_status` 的身份比较与这里同一顺序。零宽那五个字符是删掉，自批仍是同一身份。`ad\u3000min` 收成 `ad min`，不等于 `admin`。作者文字里的空格不再把整张地图判成输入错误。LS-5 这里只做列结构和调用方给来的测试字节；旧实现上变红、新实现上变绿、文件在真实树上、CI 作业跑到该测试，均为 NOT_TESTED。LS-6 信号/回滚记录、LS-9 旧检测器红证据、LS-10 真实根首次运行仍未实现。LS-1/LS-2 的 v4.1 原文不在本仓库，不在这里另造判据。
