@@ -184,6 +184,28 @@ class Gate(unittest.TestCase):
             self.assertNotIn("INDEPENDENT_AND_HEAD_BOUND", p.stdout)
             self.assertEqual(outside.read_bytes(), (FIX / "receipt-valid.json").read_bytes())
 
+    def test_deeply_nested_receipt_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "deep-receipt.json"
+            path.write_text("[" * 100000 + "]" * 100000)
+            p = run("check", "--pr-author", AUTHOR, "--pr-head-sha", HEAD,
+                    "--receipt", str(path))
+            self.assertEqual(p.returncode, 1)
+            self.assertIn("REVIEW_INDEPENDENCE_VIOLATION", p.stdout)
+            self.assertNotIn("Traceback", p.stderr)
+            self.assertNotIn("INDEPENDENT_AND_HEAD_BOUND", p.stdout)
+
+    def test_deeply_nested_reviews_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "deep-reviews.json"
+            path.write_text("[" * 100000 + "]" * 100000)
+            p = run("reviews", "--pr-author", AUTHOR, "--pr-head-sha", HEAD,
+                    "--reviews-file", str(path))
+            self.assertEqual(p.returncode, 1)
+            self.assertIn("REVIEW_INDEPENDENCE_VIOLATION", p.stdout)
+            self.assertIn("insufficient, not PASS", p.stdout)
+            self.assertNotIn("Traceback", p.stderr)
+
     def test_symlink_reviews_file_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

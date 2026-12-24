@@ -78,7 +78,7 @@ def check(pr_author, pr_head_sha, producers, receipts):
     for path in receipts:
         try:
             data = load_receipt(path)
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError, json.JSONDecodeError, RecursionError) as exc:
             problems.append("%s: unreadable or invalid JSON (%s)" % (path, exc))
             continue
         if not isinstance(data, dict) or data.get("schema_version") != SCHEMA:
@@ -124,7 +124,7 @@ def check_reviews(pr_author, pr_head_sha, producers, path):
         return 2, "USAGE", usage
     try:
         payload = json.loads(read_regular_bytes(path).decode("utf-8"))
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError, json.JSONDecodeError, RecursionError) as exc:
         return 1, "REVIEW_INDEPENDENCE_VIOLATION", [
             "%s: reviews payload unreadable or invalid JSON (%s) (insufficient, not PASS)"
             % (path, exc)

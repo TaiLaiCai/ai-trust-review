@@ -30,6 +30,7 @@
         "test_login_compare_is_case_insensitive",
         "test_wrong_schema_receipt_fails",
         "test_symlink_receipt_fails_closed",
+        "test_deeply_nested_receipt_fails_closed",
         "test_existing_check_contract_unchanged"
       ]
     },
@@ -47,7 +48,8 @@
         "test_superseded_approval_fails",
         "test_non_list_reviews_payload_fails_closed",
         "test_unreadable_reviews_payload_fails_closed",
-        "test_symlink_reviews_file_fails_closed"
+        "test_symlink_reviews_file_fails_closed",
+        "test_deeply_nested_reviews_fails_closed"
       ]
     },
     {
