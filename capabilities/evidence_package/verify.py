@@ -83,8 +83,24 @@ def read_manifest(root_fd):
     return artifacts
 
 
+def strip_trailing_dot(text):
+    """Drop trailing slashes and trailing '.' segments. Leave '..' in place."""
+    absolute = text.startswith("/")
+    while len(text) > 1 and text.endswith("/"):
+        text = text[:-1]
+    while text.endswith("/."):
+        text = text[:-2]
+        while len(text) > 1 and text.endswith("/"):
+            text = text[:-1]
+        if not text:
+            text = "/" if absolute else "."
+    return text
+
+
 def verify(root):
-    root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    # Trailing slash or '.' makes O_NOFOLLOW follow a symlink root.
+    # '..' stays, so link/.. still opens the parent of the link target.
+    root_fd = os.open(strip_trailing_dot(os.fspath(root)), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         artifacts = read_manifest(root_fd)
         checked, total = [], 0

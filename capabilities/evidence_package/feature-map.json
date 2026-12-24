@@ -18,10 +18,12 @@
     {
       "id": "filesystem-boundary",
       "command": "python3 -m unittest discover -s capabilities/evidence_package/tests -v",
-      "expected": "traversal, file/directory/root symlinks and FIFO rejected",
+      "expected": "traversal, file/directory/root symlinks and FIFO rejected; root written as link/, link/. or link/./ rejected; link/.. reads the parent of the link target",
       "tests": [
         "test_unsafe_paths",
         "test_symlinks_in_file_directory_manifest_and_root",
+        "test_symlink_root_written_with_slash_or_dot_is_rejected",
+        "test_parent_segment_follows_the_link_target",
         "test_fifo_is_rejected_without_blocking"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/evidence_package/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
