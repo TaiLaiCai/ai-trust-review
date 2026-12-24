@@ -38,7 +38,7 @@ v2 把这件事拆成两件，并各自有明确的出口：
 
 根本身不能是符号链接。写成 `link/`、`link/.` 或 `link/./` 也拒绝，退出 2。真实目录写成 `real/` 或 `real/.` 仍可用。尚不存在的根仍可由 `enqueue` 创建。`link/..` 按链接目标的上一级打开。根的祖先目录由操作员信任，包括本机上的 `/var`。
 
-布局里的 `candidates`、`platform`、`backups` 若是符号链接，或这些目录里的文件、以及 `queue.jsonl`、`state.json`、`audit.jsonl` 是符号链接，一律退出 2，不跟随到根外。悬空的 `queue.jsonl` 符号链接不会在链接目标上新建文件。`verify` 在这种布局上不得报 PASS。这条拒绝不把模拟读回写成真实平台读回，也不改变 S2-08。
+布局里的 `candidates`、`platform`、`backups` 若是符号链接，或这些目录里的文件、以及 `queue.jsonl`、`state.json`、`audit.jsonl` 是符号链接或非普通文件，一律退出 2，不跟随到根外，也不在 FIFO 上挂住。`--trigger` 同样必须是普通文件。悬空的 `queue.jsonl` 符号链接不会在链接目标上新建文件。JSON 嵌套超过 64 层时退出 2，不打印 traceback。`verify` 在这种布局上不得报 PASS。这条拒绝不把模拟读回写成真实平台读回，也不改变 S2-08。
 
 ## 冻结契约
 

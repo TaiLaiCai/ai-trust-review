@@ -37,6 +37,7 @@ MAX_EVENTS = 4096
 MAX_AUDIT_BYTES = 4 * 1024 * 1024
 MAX_CANDIDATE_BYTES = 1024 * 1024
 MAX_PLATFORM_BYTES = 1024 * 1024
+MAX_JSON_DEPTH = 64
 
 ID_RE = re.compile(r"^[0-9a-z][0-9a-z-]{0,63}$")
 BOT_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
@@ -89,6 +90,21 @@ def no_dup_keys(pairs):
     return dict(pairs)
 
 
+def json_depth_exceeds(value, limit=MAX_JSON_DEPTH):
+    stack = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > limit:
+            return True
+        if isinstance(current, dict):
+            for child in current.values():
+                stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            for child in current:
+                stack.append((child, depth + 1))
+    return False
+
+
 def parse_json(raw, where):
     try:
         text = raw.decode("utf-8")
@@ -96,10 +112,14 @@ def parse_json(raw, where):
         raise ContractError("%s: not valid UTF-8" % where)
     try:
         obj = json.loads(text, object_pairs_hook=no_dup_keys)
+    except RecursionError:
+        raise ContractError("%s: JSON is nested too deeply" % where) from None
     except ContractError:
         raise
     except ValueError as exc:
         raise ContractError("%s: invalid JSON: %s" % (where, exc))
+    if json_depth_exceeds(obj):
+        raise ContractError("%s: JSON is nested too deeply" % where)
     return obj
 
 
@@ -132,6 +152,17 @@ def refuse_symlink(path, where):
         raise ContractError("%s: symbolic link" % where)
 
 
+def refuse_nonregular(path, where):
+    """Existing layout files must be regular. Missing files stay allowed."""
+    info = lstat_or_none(path)
+    if info is None:
+        return
+    if stat.S_ISLNK(info.st_mode):
+        raise ContractError("%s: symbolic link" % where)
+    if not stat.S_ISREG(info.st_mode):
+        raise ContractError("%s: not a regular file" % where)
+
+
 def checked_root(text):
     """Keep the operator spelling after dropping slash and '.'. Refuse a symlink root.
 
@@ -161,7 +192,7 @@ def guard_layout(root):
         if not stat.S_ISDIR(info.st_mode):
             raise ContractError("%s: not a directory" % name)
     for name in ("queue.jsonl", "state.json", "audit.jsonl", LOCK_NAME):
-        refuse_symlink(root / name, name)
+        refuse_nonregular(root / name, name)
     for directory, label in (("candidates", "candidate"), ("platform", "platform"), ("backups", "backup")):
         path = root / directory
         info = lstat_or_none(path)
@@ -172,7 +203,7 @@ def guard_layout(root):
         except OSError as exc:
             raise ContractError("%s: %s" % (directory, exc.strerror))
         for name in names:
-            refuse_symlink(path / name, "%s %s" % (label, name))
+            refuse_nonregular(path / name, "%s %s" % (label, name))
 
 
 def open_root(text):
@@ -182,10 +213,11 @@ def open_root(text):
 
 
 def read_file_bytes(path, where, max_bytes):
-    """读普通文件原始字节；拒绝符号链接与超限。"""
-    refuse_symlink(path, where)
+    """读普通文件原始字节；拒绝符号链接、非普通文件与超限。"""
+    refuse_nonregular(path, where)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        fd = os.open(str(path), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        fd = os.open(str(path), flags)
     except FileNotFoundError:
         raise ContractError("%s: not found: %s" % (where, path))
     except OSError as exc:
@@ -503,8 +535,10 @@ def expected_state(state):
 
 def audit(root, entry):
     line = canonical(entry) + "\n"
-    refuse_symlink(root / "audit.jsonl", "audit.jsonl")
-    fd = os.open(str(root / "audit.jsonl"), os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+    refuse_nonregular(root / "audit.jsonl", "audit.jsonl")
+    fd = os.open(str(root / "audit.jsonl"),
+                 os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0),
+                 0o600)
     try:
         os.write(fd, line.encode("utf-8"))
         os.fsync(fd)
@@ -558,8 +592,10 @@ def cmd_enqueue(args):
                             "reason": "seq %d is already bound to id %s"
                                       % (trigger["seq"], existing["id"])})
     line = (canonical(trigger) + "\n").encode("utf-8")
-    refuse_symlink(root / "queue.jsonl", "queue.jsonl")
-    fd = os.open(str(root / "queue.jsonl"), os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+    refuse_nonregular(root / "queue.jsonl", "queue.jsonl")
+    fd = os.open(str(root / "queue.jsonl"),
+                 os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0),
+                 0o600)
     try:
         os.write(fd, line)
         os.fsync(fd)
