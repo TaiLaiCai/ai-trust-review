@@ -189,6 +189,23 @@ class TicketTreeTests(unittest.TestCase):
             capture_output=True, timeout=20)
         self.assertEqual(followed.returncode, 5)
         self.assertEqual(json.loads(followed.stdout)["result"], "INPUT_ERROR")
+        ticket_dir = self.root / "tickets"
+        ticket_dir.mkdir()
+        (ticket_dir / "ticket.json").write_bytes(self.ticket())
+        linked_ticket = self.root / "linked-ticket"
+        os.symlink(ticket_dir, linked_ticket)
+        redirected_ticket = subprocess.run(
+            [sys.executable, str(SCRIPT), "--root", str(self.root), "--ticket", str(linked_ticket / "ticket.json")],
+            capture_output=True, timeout=20)
+        self.assertEqual(redirected_ticket.returncode, 5)
+        self.assertEqual(json.loads(redirected_ticket.stdout)["result"], "INPUT_ERROR")
+        linked_root = self.root / "linked-root"
+        os.symlink(self.root, linked_root)
+        redirected_root = subprocess.run(
+            [sys.executable, str(SCRIPT), "--root", str(linked_root / "capabilities"), "--ticket", str(ticket)],
+            capture_output=True, timeout=20)
+        self.assertEqual(redirected_root.returncode, 5)
+        self.assertEqual(json.loads(redirected_root.stdout)["result"], "INPUT_ERROR")
         bad = self.root / "bad.json"
         bad.write_bytes(b"{")
         broken = subprocess.run(

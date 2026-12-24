@@ -53,11 +53,82 @@ def _identifier(name):
     return name.isidentifier() and name.isascii()
 
 
-def read_regular(path):
+def _system_directory_link(parent_fd, name):
+    info = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+    parent = os.fstat(parent_fd)
+    return (
+        stat.S_ISLNK(info.st_mode)
+        and info.st_uid == 0
+        and parent.st_uid == 0
+        and parent.st_mode & 0o022 == 0
+    )
+
+
+def _open_walk(path, directory):
+    text = os.fspath(path)
+    if not text or "\x00" in text:
+        raise InputError("path is not readable")
+    pending = [part for part in text.split(os.sep) if part not in ("", ".")]
+    if not pending or pending[-1] == "..":
+        raise InputError(f"not a readable path: {path}")
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        fd = os.open("/" if os.path.isabs(text) else ".", os.O_RDONLY | os.O_DIRECTORY)
     except OSError as error:
         raise InputError(f"unreadable {path}: {error.strerror}") from None
+    opened = -1
+    follows = 0
+    try:
+        while pending:
+            part = pending.pop(0)
+            last = not pending
+            if part == "..":
+                if last:
+                    raise InputError(f"not a readable path: {path}")
+                child = os.open("..", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                os.close(fd)
+                fd = child
+                continue
+            info = os.stat(part, dir_fd=fd, follow_symlinks=False)
+            if stat.S_ISLNK(info.st_mode):
+                if last or not _system_directory_link(fd, part):
+                    raise InputError(f"unreadable {path}: symbolic link")
+                follows += 1
+                if follows > 40:
+                    raise InputError("path has too many symbolic links")
+                target = os.readlink(part, dir_fd=fd)
+                pending = [item for item in target.split(os.sep) if item not in ("", ".")] + pending
+                if os.path.isabs(target):
+                    os.close(fd)
+                    fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
+                continue
+            if last:
+                if directory and not stat.S_ISDIR(info.st_mode):
+                    raise InputError(f"not a directory: {path}")
+                if not directory and not stat.S_ISREG(info.st_mode):
+                    raise InputError(f"not a regular file: {path}")
+                flags = os.O_RDONLY | os.O_NOFOLLOW | (os.O_DIRECTORY if directory else os.O_NONBLOCK)
+                opened = os.open(part, flags, dir_fd=fd)
+                break
+            if not stat.S_ISDIR(info.st_mode):
+                raise InputError(f"not a directory: {path}")
+            child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = child
+    except InputError:
+        if opened >= 0:
+            os.close(opened)
+        raise
+    except OSError as error:
+        if opened >= 0:
+            os.close(opened)
+        raise InputError(f"unreadable {path}: {error.strerror}") from None
+    finally:
+        os.close(fd)
+    return opened
+
+
+def read_regular(path):
+    fd = _open_walk(path, False)
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
@@ -80,9 +151,9 @@ def read_registration_file(root, relative):
     if relative.startswith("/") or any(part in ("", ".", "..") for part in parts):
         raise InputError("registration path must stay inside the root")
     try:
-        root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    except OSError as error:
-        raise InputError(f"root is not a directory: {error.strerror}") from None
+        root_fd = _open_walk(root, True)
+    except InputError as error:
+        raise InputError(f"root is not a directory: {error}") from None
     parent = root_fd
     try:
         for part in parts[:-1]:
