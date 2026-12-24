@@ -16,11 +16,14 @@
     {
       "id": "duplicate-and-concurrency",
       "command": "python3 -m unittest discover -s capabilities/bounded_advance/tests -v",
-      "expected": "duplicate delivery does not execute again; concurrent deliveries run each unit once",
+      "expected": "duplicate delivery does not execute again; concurrent deliveries run each unit once; a symlink ledger or lock is refused and does not write through",
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/bounded_advance/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned",
       "tests": [
         "test_duplicate_delivery_does_not_execute_again",
-        "test_concurrent_deliveries_run_each_unit_once"
+        "test_concurrent_deliveries_run_each_unit_once",
+        "test_symlink_ledger_is_refused_and_does_not_write_through",
+        "test_symlink_alias_does_not_bypass_the_ledger_lock",
+        "test_symlink_ledger_lock_is_refused"
       ]
     },
     {

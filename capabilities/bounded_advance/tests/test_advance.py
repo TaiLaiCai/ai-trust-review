@@ -200,6 +200,67 @@ class Verdict6744651431Tests(unittest.TestCase):
         ok_rows = [r for r in advance.read_ledger(self.ledger) if r["status"] == "ok"]
         self.assertEqual(len(ok_rows), 1)
 
+    def test_symlink_ledger_is_refused_and_does_not_write_through(self):
+        outside = self.dir / "outside-ledger.jsonl"
+        alias = self.dir / "alias-ledger.jsonl"
+        alias.symlink_to(outside)
+        raw = plan_for(self.bound, [unit("U1", 0, 0)])
+        plan_path = self.dir / "plan.json"
+        input_path = self.dir / "input.bin"
+        plan_path.write_bytes(raw)
+        input_path.write_bytes(self.bound)
+        proc = subprocess.run(
+            [sys.executable, str(ADVANCE), "--plan", str(plan_path), "--input", str(input_path),
+             "--ledger", str(alias), "--delivery", "d1", "--cwd", str(self.cwd)],
+            capture_output=True, text=True, timeout=20,
+        )
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("symbolic link", proc.stdout)
+        self.assertFalse(outside.exists())
+        self.assertFalse((self.cwd / "marker").exists())
+
+    def test_symlink_alias_does_not_bypass_the_ledger_lock(self):
+        raw = plan_for(self.bound, [unit("U1", 0, 0)])
+        plan_path = self.dir / "plan.json"
+        input_path = self.dir / "input.bin"
+        plan_path.write_bytes(raw)
+        input_path.write_bytes(self.bound)
+        alias = self.dir / "alias-ledger.jsonl"
+        alias.symlink_to(self.ledger)
+        procs = [
+            subprocess.Popen(
+                [sys.executable, str(ADVANCE), "--plan", str(plan_path), "--input", str(input_path),
+                 "--ledger", str(ledger), "--delivery", delivery, "--cwd", str(self.cwd)],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            for ledger, delivery in ((self.ledger, "d1"), (alias, "d2"))
+        ]
+        outs = [proc.communicate(timeout=20) for proc in procs]
+        codes = sorted(proc.returncode for proc in procs)
+        self.assertEqual(codes, [0, 2])
+        self.assertEqual((self.cwd / "marker").read_text(), "U1\n")
+        self.assertTrue(any("symbolic link" in out for out, _err in outs))
+
+    def test_symlink_ledger_lock_is_refused(self):
+        outside = self.dir / "outside.lock"
+        outside.write_bytes(b"")
+        lock = Path(str(self.ledger) + ".lock")
+        lock.symlink_to(outside)
+        raw = plan_for(self.bound, [unit("U1", 0, 0)])
+        plan_path = self.dir / "plan.json"
+        input_path = self.dir / "input.bin"
+        plan_path.write_bytes(raw)
+        input_path.write_bytes(self.bound)
+        proc = subprocess.run(
+            [sys.executable, str(ADVANCE), "--plan", str(plan_path), "--input", str(input_path),
+             "--ledger", str(self.ledger), "--delivery", "d1", "--cwd", str(self.cwd)],
+            capture_output=True, text=True, timeout=20,
+        )
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("symbolic link", proc.stdout)
+        self.assertFalse(self.ledger.exists())
+        self.assertFalse((self.cwd / "marker").exists())
+
     def test_declared_empty_stdin_is_accepted(self):
         empty_hash = advance.sha256(b"")
         u = unit("U1", 0, 0, stdin=b"")
