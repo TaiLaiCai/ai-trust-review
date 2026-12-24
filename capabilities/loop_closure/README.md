@@ -46,6 +46,14 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 
 时间只接受 `YYYY-MM-DDTHH:MM[:SS]±HH:MM`。`Z` 结尾退出 5。退出码同样是 0 / 1 / 5，退出 0 不是闭环闭合。
 
+## 最终报告的五个字段
+
+[final_report.py](final_report.py) 读取 `final-report/v1`。`evidence_stage`、`effective_stage`、`conservative_work_mode`、`enforcement`、`decision` 必须分开。保守工作方式写成 `evidence_stage` 时记 `work_mode_is_not_stage`。缺门槛却填写阶段时记 `stage_ahead_of_evidence`。配置、文件或技能层的 PASS 不能 `counts_streak`。业务层写成布尔值也不构成合格事件。`decision` 或任一栏写成 `PASS` 记 `pass_not_observed`，因为这次检查没有观察到那次通过。`FAIL`、`BLOCKED`、`CONFLICT`、`NOT_TESTED` 在字段分开时仍可退出 0。`已升级` 和 `NA` 不是最终 verdict。阶段 3 及以上记 `above_ceiling`。退出 0 只表示这五栏没有混用，也没有把未测写成 PASS，`stage_granted` 恒为 false，`s1_judgment` 与 `s2_judgment` 恒为 `NOT_TESTED`。报告正文不执行。报告文件本身不跟随符号链接。路径中的目录符号链接也不跟随，除非该链接及其父目录都由 root 持有，且父目录不能被组或其他用户写入。嵌套过深、读不成 JSON 的报告退出 5。
+
+```bash
+python3 capabilities/loop_closure/final_report.py --report report.json
+```
+
 ## 验证
 
 ```bash
@@ -61,6 +69,6 @@ python3 capabilities/loop_closure/detect.py --version
 
 ## 当前验收状态
 
-名字比较前去 Cf 再 NFKC 的回归在 `tests/test_detect.py`（仅零宽、夹零宽、ZWJ 前缀、全角、真实大小写）。地图覆盖在 `tests/test_map_coverage.py`。登记列在 `tests/test_registry.py`。标准 06 第 3 节的重放清单在 `tests/test_detector_replay.py`，一条清单项对应一个 `test_replay_*`。计数以 `python3 -m unittest discover -s capabilities/loop_closure/tests -v` 打印的 Ran 行为准，本文件不另写手写总数。
+名字比较前去 Cf 再 NFKC 的回归在 `tests/test_detect.py`（仅零宽、夹零宽、ZWJ 前缀、全角、真实大小写）。地图覆盖在 `tests/test_map_coverage.py`。登记列在 `tests/test_registry.py`。标准 06 第 3 节的重放清单在 `tests/test_detector_replay.py`，一条清单项对应一个 `test_replay_*`。最终报告五栏分开在 `tests/test_final_report.py`。计数以 `python3 -m unittest discover -s capabilities/loop_closure/tests -v` 打印的 Ran 行为准，本文件不另写手写总数。
 
 独立主体复跑 NOT_TESTED，不能自签验收。真实闭环报告上的实测 NOT_TESTED。与 `control/loop_status` 棘轮的联合接入 NOT_TESTED（本组件不调用它）。`control/loop_status` 的身份比较与这里同一顺序。零宽那五个字符是删掉，自批仍是同一身份。`ad\u3000min` 收成 `ad min`，不等于 `admin`。作者文字里的空格不再把整张地图判成输入错误。LS-5 这里只做列结构和调用方给来的测试字节；旧实现上变红、新实现上变绿、文件在真实树上、CI 作业跑到该测试，均为 NOT_TESTED。LS-6 信号/回滚记录、LS-9 旧检测器红证据、LS-10 真实根首次运行仍未实现。LS-1/LS-2 的 v4.1 原文不在本仓库，不在这里另造判据。
