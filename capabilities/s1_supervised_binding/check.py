@@ -22,6 +22,7 @@ import sys
 
 SCHEMA = "s1-05-binding/v1"
 MAX_BYTES = 16 * 1024 * 1024
+MAX_DEPTH = 64
 SHA_HEX = set("0123456789abcdef")
 
 
@@ -46,9 +47,23 @@ def unique_object(pairs):
     return out
 
 
+def too_deep(data):
+    level, depth = [data], 0
+    while level:
+        containers = [v for v in level if isinstance(v, (dict, list))]
+        depth += bool(containers)
+        if depth > MAX_DEPTH:
+            return True
+        level = [child for v in containers for child in (v.values() if isinstance(v, dict) else v)]
+    return False
+
+
 def load_json(raw, label):
     try:
         data = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
+        # The interpreter's own limits differ by version and between json and repr.
+        if too_deep(data):
+            raise ContractError(f"{label}: nested deeper than {MAX_DEPTH} levels")
         # An escaped lone surrogate parses but cannot be hashed, opened or printed.
         json.dumps(data, ensure_ascii=False).encode("utf-8")
     except (ValueError, RecursionError) as exc:
@@ -397,12 +412,12 @@ def main(argv=None):
     except ContractError as exc:
         print(json.dumps({"schema_version": SCHEMA, "contract_error": str(exc),
                           "recorded_commands_executed": False, "identity_authenticated": False,
-                          "s1_05": "NOT_TESTED", "evidence_stage": None}, ensure_ascii=False))
+                          "s1_05": "NOT_TESTED", "evidence_stage": None}))
         return 2
     finally:
         if root_fd is not None:
             os.close(root_fd)
-    print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+    print(json.dumps(result, sort_keys=True))
     return 0 if result["binding"] == "BOUND" else 1
 
 

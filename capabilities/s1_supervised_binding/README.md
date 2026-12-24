@@ -43,9 +43,9 @@ python3 capabilities/s1_supervised_binding/check.py \
 |---|---|
 | 0 | `binding=BOUND`：七项材料齐全、字节一致 |
 | 1 | `binding=INCOMPLETE`：列出每项与整批的缺口 |
-| 2 | 契约错误：参数、清单摘要、schema、重复 JSON 键、无法使用的 JSON（孤立代理字符、超长整数、嵌套过深）等 |
+| 2 | 契约错误：参数、清单摘要、schema、重复 JSON 键、无法使用的 JSON（孤立代理字符、超长整数、嵌套超过 64 层）等 |
 
-只要参数能解析，任何退出码下输出都固定写 `s1_05: NOT_TESTED`、`evidence_stage: null`、`identity_authenticated: false`、`recorded_commands_executed: false`。缺少必需参数时由 argparse 退出 2，只有用法说明，没有 JSON。`BOUND` 只说明材料齐了，S1-05 的书面裁定仍归人工审查者。
+只要参数能解析，任何退出码下输出都固定写 `s1_05: NOT_TESTED`、`evidence_stage: null`、`identity_authenticated: false`、`recorded_commands_executed: false`。缺少必需参数时由 argparse 退出 2，只有用法说明，没有 JSON。输出里的非 ASCII 字符写成 `\uXXXX`，不受终端编码影响。`BOUND` 只说明材料齐了，S1-05 的书面裁定仍归人工审查者。
 
 ## 边界
 

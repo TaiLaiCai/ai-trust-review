@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -385,6 +386,43 @@ class TestContract(BindingCase):
                     ])
                 self.assertEqual(code, 2)
                 self.assertEqual(json.loads(buf.getvalue())["s1_05"], "NOT_TESTED")
+
+    def test_nesting_limit_is_fixed_not_interpreter_dependent(self):
+        def nested(depth):
+            return ("[" * depth + "]" * depth).encode()
+
+        check.load_json(nested(check.MAX_DEPTH), "x")
+        check.load_json(b'{"a":' * check.MAX_DEPTH + b"1" + b"}" * check.MAX_DEPTH, "x")
+        self.binding["items"][0]["id"] = "NESTED"
+        text = json.dumps(self.binding)
+        # The id sits three containers deep: binding, items, item.
+        for depth in (check.MAX_DEPTH - 2, 990, 9990, 74600, 74627, 74628):
+            with self.subTest(depth=depth):
+                path = Path(self.tmp.name) / "deep.json"
+                path.write_text(text.replace('"NESTED"', nested(depth).decode()))
+                proc = self.run_process(path)
+                self.assertEqual(proc.returncode, 2, proc.stderr[-300:])
+                self.assertEqual(json.loads(proc.stdout)["s1_05"], "NOT_TESTED")
+
+    def test_output_does_not_depend_on_stdout_encoding(self):
+        self.binding["items"][0]["id"] = "编号"
+        path = Path(self.tmp.name) / "binding.json"
+        path.write_text(json.dumps(self.binding))
+        cases = {"unexpected id": (EXPECTED, 1), "missing list": (Path(self.tmp.name) / "清单.json", 2)}
+        for name, (expected, code) in cases.items():
+            with self.subTest(name=name):
+                proc = self.run_process(path, expected, {"PYTHONIOENCODING": "ascii", "PYTHONUTF8": "0"})
+                self.assertEqual(proc.returncode, code, proc.stderr[-300:])
+                self.assertEqual(json.loads(proc.stdout)["s1_05"], "NOT_TESTED")
+
+    def run_process(self, binding, expected=EXPECTED, env=None):
+        return subprocess.run([
+            sys.executable, "-B", str(CAP / "check.py"),
+            "--binding", str(binding), "--root", str(self.root),
+            "--expected", str(expected), "--expected-sha256", file_sha(EXPECTED),
+            "--excluded", str(EXCLUDED), "--excluded-sha256", file_sha(EXCLUDED),
+            "--not-before", NOT_BEFORE,
+        ], capture_output=True, text=True, env={**os.environ, **(env or {})})
 
     def test_wrong_schema(self):
         b = copy.deepcopy(self.binding)
