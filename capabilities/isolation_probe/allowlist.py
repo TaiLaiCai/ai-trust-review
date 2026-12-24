@@ -3,8 +3,9 @@
 
 Compares two policy files. The baseline must be the pinned example bytes.
 A wider file passed as both sides is not a new baseline. Adding a tool,
-raising max_stage, dropping a reserved tool, adding a sender, adding a stage
-that grants tools, or removing an expiry is a widening. Narrowing is not.
+raising max_stage, dropping a reserved tool, adding a sender, rebinding a
+sender's uid or gid, adding a stage that grants tools, or removing or
+extending an expiry is a widening. Narrowing is not.
 This does not apply the policy and does not write a stage. enforcement
 stays text_only.
 
@@ -92,6 +93,11 @@ def compare(baseline, candidate):
         if before is None:
             findings.append({"finding": "sender_added", "detail": name})
             continue
+        # The probe finds a sender by uid/gid, so a new binding hands the grant
+        # to a different process even when the tool list is unchanged.
+        for key in ("uid", "gid"):
+            if sender.get(key) != before.get(key):
+                findings.append({"finding": "sender_identity_changed", "detail": f"{name} {key}"})
         if sender.get("max_stage", 0) > before.get("max_stage", 0):
             findings.append({"finding": "max_stage_raised", "detail": name})
         added = sorted(set(sender.get("tools", [])) - set(before.get("tools", [])))

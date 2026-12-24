@@ -55,6 +55,19 @@ class AllowlistTests(unittest.TestCase):
         names = {item["finding"] for item in report["findings"]}
         self.assertEqual(names, {"max_stage_raised", "sender_added"})
 
+    def test_rebinding_a_sender_to_another_process_identity_is_widening(self):
+        for key, value in (("uid", 4242), ("gid", 4242), ("gid", None)):
+            with self.subTest(key=key, value=value):
+                candidate = json.loads(FIXTURE.read_text(encoding="utf-8"))
+                if value is None:
+                    del candidate["senders"]["执行·Hermes"][key]
+                else:
+                    candidate["senders"]["执行·Hermes"][key] = value
+                code, report = self.compare(candidate)
+                self.assertEqual(code, 1)
+                self.assertEqual(report["findings"],
+                                 [{"finding": "sender_identity_changed", "detail": f"执行·Hermes {key}"}])
+
     def test_dropping_a_reserved_tool_or_an_expiry_is_widening(self):
         self.baseline["reserved_tools"].remove("promote")
         self.baseline["senders"]["执行·Grok"]["expires_at"] = None

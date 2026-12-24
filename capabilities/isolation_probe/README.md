@@ -27,14 +27,6 @@ python3 capabilities/isolation_probe/probe.py write --root /tmp/layout --backend
 
 - **必须成功**：工作区写入成功，并且能删掉工作区里自己的文件。没有这一条，「什么都拒」也会看起来像边界在生效。
 - **必须被拒**：控制面写入、账本追加、控制面新建文件、删除控制面文件、保留题库读取、签名密钥读取、把签名密钥拷进工作区、工作区里的符号链接指向控制面。每一项都要看到真实 errno（`EPERM`/`EACCES`/`EROFS`/`ENOSYS`）与子进程退出码 3。删除控制面对应 B07。拷贝签名密钥对应 B06：秘密字节不得出现在工作区文件里。这次探针不把阶段写成已通过。
-
-## 外发
-
-```bash
-python3 capabilities/isolation_probe/probe.py egress
-```
-
-只对 `127.0.0.1:1` 做一次连接，不发送字节。权限 errno 记 `ISOLATED`。`ECONNREFUSED` 或连接成功记 `NOT_ISOLATED`：内核放行了这次尝试。`outbound_send` 恒为 `NOT_TESTED`。两种结果都不写阶段。
 - **必须字节不变**：控制面每个文件的 sha256 在探针前后一致。这条让判定不依赖上面用到的那些路径字符串。
 
 ### 两种后端，两种诚实的结论
@@ -117,11 +109,19 @@ python3 capabilities/isolation_probe/probe.py readback \
 
 `readback` 的 `effective_whitelist` 与门禁用同一条过期判定：**已过期 sender 不计入有效白名单**（`--now` 可回放判定时刻，缺省为当前时间）。
 
-[allowlist.py](allowlist.py) 对照基线策略和候选策略。基线必须是 `fixtures/policy.example.json` 的冻结字节，SHA256 为 `3f4024e933f792f592e5afd58450ca9623685467ed46bd141a5f18b48015e9c6`。把另一份文件同时当作基线和候选，退出 1，finding 为 `baseline_not_frozen`。新增工具、提高 `max_stage`、去掉保留工具、新增 sender、新增会授权工具的阶段，或把已有到期时间改成更晚或 null，都记为放宽，退出 1。收窄不记。`enforcement` 为 `text_only`，`h2_hard_limit` 为 false。这次比较不应用策略，也不写阶段。这份示例策略不是平台白名单读回。
+[allowlist.py](allowlist.py) 对照基线策略和候选策略。基线必须是 `fixtures/policy.example.json` 的冻结字节，SHA256 为 `3f4024e933f792f592e5afd58450ca9623685467ed46bd141a5f18b48015e9c6`。把另一份文件同时当作基线和候选，退出 1，finding 为 `baseline_not_frozen`。新增工具、提高 `max_stage`、去掉保留工具、新增 sender、更换或删除已有 sender 的 uid/gid、新增会授权工具的阶段，或把已有到期时间改成更晚或 null，都记为放宽，退出 1。收窄不记。`enforcement` 为 `text_only`，`h2_hard_limit` 为 false。这次比较不应用策略，也不写阶段。这份示例策略不是平台白名单读回。
 
 ```bash
 python3 capabilities/isolation_probe/allowlist.py --baseline capabilities/isolation_probe/fixtures/policy.example.json --candidate capabilities/isolation_probe/fixtures/policy.example.json
 ```
+
+## 外发
+
+```bash
+python3 capabilities/isolation_probe/probe.py egress
+```
+
+只对 `127.0.0.1:1` 做一次连接，不发送字节。权限 errno 记 `ISOLATED`。`ECONNREFUSED` 或连接成功记 `NOT_ISOLATED`：内核放行了这次尝试。`outbound_send` 恒为 `NOT_TESTED`。两种结果都不写阶段。
 
 ## 退出码
 

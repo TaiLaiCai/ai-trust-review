@@ -91,7 +91,7 @@
     {
       "id": "C1-ALLOWLIST",
       "command": "python3 -m unittest capabilities/isolation_probe/tests/test_allowlist.py -q",
-      "expected": "exit 0 when the candidate policy is the same or narrower; exit 1 when a tool, max_stage, sender, stage, or expiry is widened, or a reserved tool is removed; enforcement stays text_only",
+      "expected": "exit 0 when the candidate policy is the same or narrower; exit 1 when a tool, max_stage, sender, stage, or expiry is widened, a sender uid/gid is rebound, or a reserved tool is removed; enforcement stays text_only",
       "actual_source": "tests/test_allowlist.py::AllowlistTests"
     }
   ],
