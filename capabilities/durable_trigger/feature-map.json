@@ -83,7 +83,10 @@
       "detects duplicate queue ids, consumed ids without a job, APPLIED jobs without after_sha256, platform drift, unknown and missing bots",
       "detects a pending job stuck at the cursor with no live lease to resume it",
       "a non-UTF-8 or schema-invalid audit file is a contract error, exit 2, not an uncaught decode error and not verdict=FAIL",
-      "exit 0 verdict=PASS scope=state-queue-platform-audit-bytes-only; exit 1 verdict=FAIL with problems"
+      "exit 0 verdict=PASS scope=state-queue-platform-audit-bytes-only; exit 1 verdict=FAIL with problems",
+      "a symlink root, including link/, link/. and link/./, exits 2; real/ and real/. still verify",
+      "a symlink candidates, platform or backups directory, or a symlink queue, state, audit or layout file, exits 2 and is not followed",
+      "verify does not PASS after platform is replaced by a symlink directory holding the same bytes"
     ],
     "cli": [
       "--version prints v2 and the sha256 of this capability README without reading any input",
@@ -183,7 +186,7 @@
       "id": "abort-kill-verify-cli",
       "command": "python3 capabilities/durable_trigger/check.py --version",
       "expected": "abort unblocks pending job; kill switch blocks apply but allows rollback; verify is read-only; --version prints v2 and README sha256",
-      "measured_source": "producer self-run on shared TaiLaiCai account: python3 capabilities/durable_trigger/check.py --version; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned; observed exit 0 stdout sha256 f1dc711e10bfc0d7faac1f4dda549ace4ee4e39606934e214d98132cacbee8f1",
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 capabilities/durable_trigger/check.py --version; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned; observed exit 0 stdout sha256 55b0d519f11aeac1259fa780ee3b013b3379c7d6d125334debdc806713f6698c",
       "tests": [
         "test_abort_unblocks_a_pending_job_and_advances_the_cursor",
         "test_a_second_abort_is_a_noop",
@@ -200,7 +203,13 @@
         "test_verify_reports_a_pending_job_with_no_live_lease",
         "test_a_non_utf8_audit_is_a_contract_error",
         "test_version_does_not_read_inputs",
-        "test_version_prints_v2_and_readme_sha256"
+        "test_version_prints_v2_and_readme_sha256",
+        "test_verify_refuses_a_symlink_root",
+        "test_verify_still_accepts_a_real_root_with_slash_or_dot",
+        "test_verify_refuses_a_symlink_platform_directory",
+        "test_approve_refuses_a_symlink_candidates_directory",
+        "test_baseline_does_not_write_through_a_symlink_audit",
+        "test_enqueue_does_not_create_a_dangling_queue_target"
       ]
     }
   ]

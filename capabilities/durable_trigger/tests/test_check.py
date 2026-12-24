@@ -886,6 +886,78 @@ class TestVerify(Base):
                              os.stat(os.path.join(self.root, name)).st_mtime)
 
 
+class TestSymlinkLayout(Base):
+    def _link_root(self):
+        link = self.root + "-link"
+        os.symlink(self.root, link)
+        self.addCleanup(lambda: os.path.lexists(link) and os.unlink(link))
+        return link
+
+    def test_verify_refuses_a_symlink_root(self):
+        self.prepare()
+        link = self._link_root()
+        for spelling in (link, link + "/", link + "/.", link + "/./"):
+            proc = run("verify", "--root", spelling)
+            self.assertEqual(proc.returncode, 2, spelling + proc.stdout + proc.stderr)
+            self.assertIn("symbolic link", proc.stderr)
+
+    def test_verify_still_accepts_a_real_root_with_slash_or_dot(self):
+        self.prepare()
+        for spelling in (self.root + "/", self.root + "/."):
+            proc = run("verify", "--root", spelling)
+            self.assertEqual(proc.returncode, 0, spelling + proc.stdout + proc.stderr)
+            self.assertEqual(payload(proc)["verdict"], "PASS")
+
+    def test_verify_refuses_a_symlink_platform_directory(self):
+        self.prepare()
+        outside = tempfile.mkdtemp(prefix="durable-trigger-outside-")
+        self.addCleanup(shutil.rmtree, outside, True)
+        shutil.copy(os.path.join(self.platform_dir, "bot-a.json"),
+                    os.path.join(outside, "bot-a.json"))
+        shutil.copy(os.path.join(self.platform_dir, "bot-b.json"),
+                    os.path.join(outside, "bot-b.json"))
+        shutil.copy(os.path.join(self.platform_dir, "bot-c.json"),
+                    os.path.join(outside, "bot-c.json"))
+        shutil.rmtree(self.platform_dir)
+        os.symlink(outside, self.platform_dir)
+        proc = run("verify", "--root", self.root)
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("symbolic link", proc.stderr)
+        self.assertNotIn("PASS", proc.stdout)
+
+    def test_approve_refuses_a_symlink_candidates_directory(self):
+        outside = tempfile.mkdtemp(prefix="durable-trigger-cand-")
+        self.addCleanup(shutil.rmtree, outside, True)
+        with open(os.path.join(outside, "v1.json"), "w", encoding="utf-8") as fh:
+            json.dump({"candidate_version": "v1", "bot": "bot-a", "stage": 2}, fh)
+            fh.write("\n")
+        os.symlink(outside, os.path.join(self.root, "candidates"))
+        proc = run("approve", "--root", self.root, "--candidate-version", "v1",
+                   "--approver", "op")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("symbolic link", proc.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.root, "state.json")))
+
+    def test_baseline_does_not_write_through_a_symlink_audit(self):
+        outside = os.path.join(tempfile.mkdtemp(prefix="durable-trigger-audit-"), "audit.jsonl")
+        self.addCleanup(shutil.rmtree, os.path.dirname(outside), True)
+        with open(outside, "w", encoding="utf-8") as fh:
+            fh.write("")
+        os.symlink(outside, os.path.join(self.root, "audit.jsonl"))
+        proc = run("baseline", "--root", self.root)
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        with open(outside, "rb") as fh:
+            self.assertEqual(fh.read(), b"")
+
+    def test_enqueue_does_not_create_a_dangling_queue_target(self):
+        outside = os.path.join(tempfile.mkdtemp(prefix="durable-trigger-queue-"), "queue.jsonl")
+        self.addCleanup(shutil.rmtree, os.path.dirname(outside), True)
+        os.symlink(outside, os.path.join(self.root, "queue.jsonl"))
+        proc = self.enqueue("t1", 0, "bot-a", "v1")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertFalse(os.path.exists(outside))
+
+
 class TestCliErrors(Base):
     def test_unknown_subcommand_is_a_usage_error(self):
         proc = run("nope", "--root", self.root)
