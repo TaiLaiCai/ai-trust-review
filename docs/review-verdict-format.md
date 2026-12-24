@@ -61,7 +61,7 @@ VERDICT: 建议合并
 
 另两档写成 `VERDICT: 需修改` 或 `VERDICT: 阻塞`。规格里的 `VERDICT: 建议合并|需修改|阻塞` 表示三选一；竖线不是裁决行里的字符。
 
-[../scripts/parse_verdict.py](../scripts/parse_verdict.py) 从一段评论文本里抽出这一行。标准输出只有该中文词。没有以 `VERDICT:` 开头的行、有多行、或唯一一行的值不是这三档之一，进程退出码为 1，标准错误分别是 `error: no verdict line`、`error: multiple verdict lines`、`error: invalid verdict`。用法错误退出码为 2。该脚本只提取标签，不判定能否合并。
+[../scripts/parse_verdict.py](../scripts/parse_verdict.py) 从一段评论文本里抽出这一行。标准输出只有该中文词。没有以 `VERDICT:` 开头的行、有多行、或唯一一行的值不是这三档之一，进程退出码为 1，标准错误分别是 `error: no verdict line`、`error: multiple verdict lines`、`error: invalid verdict`。用法错误退出码为 2。调用方点名的文件路径最后一段必须是普通文件；最后一段是符号链接时不跟随，退出 2。父目录符号链接仍由调用方选择。该脚本只提取标签，不判定能否合并。
 
 下面是一份与「没有高严重级别发现则建议合并」一致的空白例子。其中的「待填写」不是某次预审的结论。
 
