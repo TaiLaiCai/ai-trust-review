@@ -209,17 +209,31 @@ def function_node(source, name):
     return None
 
 
+def _constant_expr(node):
+    """True when an expression is built only from constants. The file is not run."""
+    if isinstance(node, ast.Constant):
+        return True
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub, ast.Invert, ast.Not)):
+        return _constant_expr(node.operand)
+    if isinstance(node, ast.BinOp):
+        return _constant_expr(node.left) and _constant_expr(node.right)
+    if isinstance(node, ast.BoolOp):
+        return all(_constant_expr(value) for value in node.values)
+    if isinstance(node, ast.Compare):
+        return _constant_expr(node.left) and all(_constant_expr(item) for item in node.comparators)
+    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        return all(_constant_expr(item) for item in node.elts)
+    if isinstance(node, ast.Dict):
+        return all(
+            key is not None and _constant_expr(key) and _constant_expr(value)
+            for key, value in zip(node.keys, node.values)
+        )
+    return False
+
+
 def _constant_assert(test):
     """True when an assert's condition is only constants. The file is not run."""
-    if isinstance(test, ast.Constant):
-        return True
-    if isinstance(test, ast.Compare) and isinstance(test.left, ast.Constant):
-        return all(isinstance(item, ast.Constant) for item in test.comparators)
-    if isinstance(test, ast.BoolOp):
-        return all(_constant_assert(value) for value in test.values)
-    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
-        return _constant_assert(test.operand)
-    return False
+    return _constant_expr(test)
 
 
 def _stmt_is_placeholder(stmt):
@@ -247,13 +261,13 @@ def assess(root, ticket_raw):
     if document.get("schema_version") != "correction-ticket/v1":
         raise InputError("unsupported ticket schema_version")
     status = document.get("status")
-    if status not in STATUSES:
+    if not isinstance(status, str) or status not in STATUSES:
         raise InputError("status must be open, fixed-soft, or closed")
     registration = document.get("test_registration")
     if registration is not None and not isinstance(registration, str):
         raise InputError("invalid test_registration")
     fix_kind = document.get("fix_kind")
-    if fix_kind is not None and fix_kind not in {"hard", "soft"}:
+    if fix_kind is not None and (not isinstance(fix_kind, str) or fix_kind not in {"hard", "soft"}):
         raise InputError("fix_kind must be hard or soft")
     found = False
     findings = []

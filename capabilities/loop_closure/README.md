@@ -56,7 +56,7 @@ python3 capabilities/loop_closure/final_report.py --report report.json
 
 ## 关闭纠正单的测试登记 · ticket-tree/v1
 
-[ticket_tree.py](ticket_tree.py) 读取 `correction-ticket/v1`，并在给定根目录下打开 `test_registration` 指向的文件。登记写成 `相对路径::函数名`。只认模块级或类体里的函数定义；写在字符串、注释或另一个函数里的 `def` 不算。函数体只有 `pass`、`...`、文档字符串、空 `return`、`return None`，或只断言常量时，记 `registration_empty`。`return 1` 和 `assert result == 1` 仍算有检查。文件不执行。`executed_red_green` 与 `s2_04` 恒为 `NOT_TESTED`。
+[ticket_tree.py](ticket_tree.py) 读取 `correction-ticket/v1`，并在给定根目录下打开 `test_registration` 指向的文件。登记写成 `相对路径::函数名`。只认模块级或类体里的函数定义；写在字符串、注释或另一个函数里的 `def` 不算。函数体只有 `pass`、`...`、文档字符串、空 `return`、`return None`，或只断言常量及常量运算时，记 `registration_empty`。`status` 或 `fix_kind` 不是允许的字符串时退出 5。`return 1` 和 `assert result == 1` 仍算有检查。文件不执行。`executed_red_green` 与 `s2_04` 恒为 `NOT_TESTED`。
 
 `status` 为 `closed` 且函数不在该文件里，记 `registration_not_in_tree`，退出 1。`fix_kind` 为 `soft` 却标成 `closed`，记 `soft_marked_closed`，退出 1；记录里的 status 和 fix_kind 不改写。`open` 或 `fixed-soft` 即使文件还不存在，也退出 0，因为这还不是关闭登记。路径越出根目录、缺文件、坏 JSON，退出 5。纠正单文件和根目录本身不跟随符号链接。这两条路径中的目录符号链接也不跟随，除非该链接及其父目录都由 root 持有，且父目录不能被组或其他用户写入。退出 0 不是 S2-04 通过。
 

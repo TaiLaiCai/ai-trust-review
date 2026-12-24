@@ -136,7 +136,7 @@
     {
       "id": "ticket-tree",
       "command": "python3 -m unittest capabilities.loop_closure.tests.test_ticket_tree -q",
-      "expected": "a closed ticket whose registered function is in the named file exits 0; a missing or placeholder function, or a soft fix marked closed, exits 1; unreadable tickets, ancestor symlinks, and paths exit 5; the file is not executed; s2_04 stays NOT_TESTED",
+      "expected": "a closed ticket whose registered function is in the named file exits 0; a missing or placeholder function, including constant-expression asserts, or a soft fix marked closed, exits 1; unreadable tickets, non-string status or fix_kind, ancestor symlinks, and paths exit 5; the file is not executed; s2_04 stays NOT_TESTED",
       "tests": [
         "test_real_function_is_found_and_not_a_stage",
         "test_a_def_inside_another_function_is_not_collected",

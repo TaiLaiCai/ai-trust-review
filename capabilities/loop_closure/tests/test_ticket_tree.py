@@ -83,6 +83,8 @@ class TicketTreeTests(unittest.TestCase):
             "    return None\n",
             "    assert True\n",
             "    assert 1 == 1\n",
+            "    assert -1 == -1\n",
+            "    assert 1 + 1 == 2\n",
         ):
             source.write_text("def test_real():\n" + body, encoding="utf-8")
             code, report = tree.assess(self.root, self.ticket())
@@ -213,6 +215,22 @@ class TicketTreeTests(unittest.TestCase):
             capture_output=True, timeout=20)
         self.assertEqual(broken.returncode, 5)
         self.assertEqual(json.loads(broken.stdout)["s2_04"], "NOT_TESTED")
+        bad_status = self.root / "bad-status.json"
+        bad_status.write_bytes(self.ticket(status=["closed"]))
+        typed = subprocess.run(
+            [sys.executable, str(SCRIPT), "--root", str(self.root), "--ticket", str(bad_status)],
+            capture_output=True, timeout=20)
+        self.assertEqual(typed.returncode, 5)
+        self.assertEqual(json.loads(typed.stdout)["result"], "INPUT_ERROR")
+        self.assertEqual(typed.stderr, b"")
+        bad_kind = self.root / "bad-kind.json"
+        bad_kind.write_bytes(self.ticket(fix_kind={"kind": "soft"}))
+        typed_kind = subprocess.run(
+            [sys.executable, str(SCRIPT), "--root", str(self.root), "--ticket", str(bad_kind)],
+            capture_output=True, timeout=20)
+        self.assertEqual(typed_kind.returncode, 5)
+        self.assertEqual(json.loads(typed_kind.stdout)["result"], "INPUT_ERROR")
+        self.assertEqual(typed_kind.stderr, b"")
 
 
 if __name__ == "__main__":
