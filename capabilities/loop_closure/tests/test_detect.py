@@ -380,6 +380,17 @@ class DetectTests(unittest.TestCase):
                 parsed = json.loads(raw)
                 self.assertEqual(parsed["result"], "INPUT_ERROR")
                 self.assertEqual(parsed["reason"], "citation root is not a directory")
+            parent = os.path.join(directory, "parent")
+            os.mkdir(parent)
+            child = os.path.join(parent, "child")
+            os.mkdir(child)
+            alias = os.path.join(real, "alias")
+            os.symlink(child, alias)
+            Path(parent, "a.txt").write_bytes(b"hello\n")
+            code, raw = d.assess(payload, alias + "/..", outputs, HEAD, [])
+            self.assertEqual(code, 1)
+            self.assertNotIn("missing_cited_file", findings((code, raw)))
+            self.assertNotIn("misquoted_line", findings((code, raw)))
 
     def test_version_fingerprint(self):
         proc = subprocess.run([sys.executable, str(ROOT / "detect.py"), "--version"],

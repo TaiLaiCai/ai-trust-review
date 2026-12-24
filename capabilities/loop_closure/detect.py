@@ -229,6 +229,20 @@ def file_lines(raw, path):
     return lines
 
 
+def strip_trailing_dot(text):
+    """Drop trailing slashes and trailing '.' segments. Leave '..' in place."""
+    absolute = text.startswith("/")
+    while len(text) > 1 and text.endswith("/"):
+        text = text[:-1]
+    while text.endswith("/."):
+        text = text[:-2]
+        while len(text) > 1 and text.endswith("/"):
+            text = text[:-1]
+        if not text:
+            text = "/" if absolute else "."
+    return text
+
+
 def citation_root(value):
     """Return the citation directory. A symlink root is refused, including a trailing slash or a dot segment."""
     if isinstance(value, dict) or isinstance(value, (bytes, bytearray)):
@@ -239,11 +253,10 @@ def citation_root(value):
         raise InputError("citation root is not a directory") from None
     if not isinstance(text, str) or not text:
         raise InputError("citation root is not a directory")
-    # lstat("link/") and lstat("link/.") follow the symlink. Normalize . and
-    # trailing slashes first so the link itself is inspected. Ancestors stay readable.
-    stripped = os.path.normpath(text)
-    if not stripped:
-        stripped = "/" if text.startswith("/") else text
+    # lstat("link/") and lstat("link/.") follow the symlink. Strip only a
+    # trailing slash or a trailing "." segment. Do not collapse ".." across
+    # an ancestor symlink: "link/.." is the parent of the link target.
+    stripped = strip_trailing_dot(text)
     try:
         info = os.lstat(stripped)
     except (OSError, TypeError, ValueError):
