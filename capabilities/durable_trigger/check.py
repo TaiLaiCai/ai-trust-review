@@ -103,8 +103,87 @@ def parse_json(raw, where):
     return obj
 
 
+def strip_trailing_dot(text):
+    """Drop trailing slashes and trailing '.' segments. Leave '..' in place."""
+    absolute = text.startswith("/")
+    while len(text) > 1 and text.endswith("/"):
+        text = text[:-1]
+    while text.endswith("/."):
+        text = text[:-2]
+        while len(text) > 1 and text.endswith("/"):
+            text = text[:-1]
+        if not text:
+            text = "/" if absolute else "."
+    return text
+
+
+def lstat_or_none(path):
+    try:
+        return os.lstat(path)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise ContractError("%s: %s" % (path, exc.strerror))
+
+
+def refuse_symlink(path, where):
+    info = lstat_or_none(path)
+    if info is not None and stat.S_ISLNK(info.st_mode):
+        raise ContractError("%s: symbolic link" % where)
+
+
+def checked_root(text):
+    """Keep the operator spelling after dropping slash and '.'. Refuse a symlink root.
+
+    A missing root is still allowed so enqueue can create it. '..' stays in the
+    path and is opened by the kernel. Ancestor symlinks, including /var, stay trusted.
+    """
+    text = strip_trailing_dot(os.fspath(text))
+    info = lstat_or_none(text)
+    if info is None:
+        return Path(text)
+    if stat.S_ISLNK(info.st_mode):
+        raise ContractError("--root: symbolic link")
+    if not stat.S_ISDIR(info.st_mode):
+        raise ContractError("--root: not a directory")
+    return Path(text)
+
+
+def guard_layout(root):
+    """Refuse a symlink in the fixed layout before any read or write follows it."""
+    for name in ("candidates", "platform", "backups"):
+        path = root / name
+        info = lstat_or_none(path)
+        if info is None:
+            continue
+        if stat.S_ISLNK(info.st_mode):
+            raise ContractError("%s: symbolic link" % name)
+        if not stat.S_ISDIR(info.st_mode):
+            raise ContractError("%s: not a directory" % name)
+    for name in ("queue.jsonl", "state.json", "audit.jsonl", LOCK_NAME):
+        refuse_symlink(root / name, name)
+    for directory, label in (("candidates", "candidate"), ("platform", "platform"), ("backups", "backup")):
+        path = root / directory
+        info = lstat_or_none(path)
+        if info is None or not stat.S_ISDIR(info.st_mode):
+            continue
+        try:
+            names = os.listdir(path)
+        except OSError as exc:
+            raise ContractError("%s: %s" % (directory, exc.strerror))
+        for name in names:
+            refuse_symlink(path / name, "%s %s" % (label, name))
+
+
+def open_root(text):
+    root = checked_root(text)
+    guard_layout(root)
+    return root
+
+
 def read_file_bytes(path, where, max_bytes):
     """读普通文件原始字节；拒绝符号链接与超限。"""
+    refuse_symlink(path, where)
     try:
         fd = os.open(str(path), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
     except FileNotFoundError:
@@ -135,16 +214,19 @@ def read_file_bytes(path, where, max_bytes):
 def write_atomic(path, data, mode=0o600):
     """写临时文件 → fsync → rename → fsync 目录。"""
     path = str(path)
+    refuse_symlink(path, path)
     directory = os.path.dirname(path) or "."
+    refuse_symlink(directory, directory)
     tmp = os.path.join(directory, "." + os.path.basename(path) + ".durable-trigger.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    refuse_symlink(tmp, tmp)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, mode)
     try:
         os.write(fd, data)
         os.fsync(fd)
     finally:
         os.close(fd)
     os.replace(tmp, path)
-    dir_fd = os.open(directory, os.O_RDONLY)
+    dir_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         os.fsync(dir_fd)
     finally:
@@ -152,7 +234,7 @@ def write_atomic(path, data, mode=0o600):
 
 
 def fsync_dir(path):
-    dir_fd = os.open(str(path), os.O_RDONLY)
+    dir_fd = os.open(str(path), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         os.fsync(dir_fd)
     finally:
@@ -174,11 +256,13 @@ def emit(payload):
 # --------------------------------------------------------------------------
 
 def ensure_layout(root):
+    guard_layout(root)
     for directory in (root, root / "candidates", root / "platform", root / "backups"):
         try:
             os.makedirs(str(directory), mode=0o700, exist_ok=True)
         except OSError as exc:
             raise ContractError("cannot create %s: %s" % (directory, exc.strerror))
+    guard_layout(root)
 
 
 def acquire_lock(root):
@@ -186,7 +270,7 @@ def acquire_lock(root):
     path = root / LOCK_NAME
     for _ in range(2):
         try:
-            fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         except FileExistsError:
             try:
                 age = time.time() - path.stat().st_mtime
@@ -419,7 +503,8 @@ def expected_state(state):
 
 def audit(root, entry):
     line = canonical(entry) + "\n"
-    fd = os.open(str(root / "audit.jsonl"), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    refuse_symlink(root / "audit.jsonl", "audit.jsonl")
+    fd = os.open(str(root / "audit.jsonl"), os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
     try:
         os.write(fd, line.encode("utf-8"))
         os.fsync(fd)
@@ -454,7 +539,7 @@ def load_audit(root):
 # --------------------------------------------------------------------------
 
 def cmd_enqueue(args):
-    root = Path(args.root).resolve()
+    root = open_root(args.root)
     ensure_layout(root)
     raw = read_file_bytes(args.trigger, "trigger", MAX_CANDIDATE_BYTES)
     trigger = validate_trigger(parse_json(raw, "trigger"), "trigger")
@@ -473,7 +558,8 @@ def cmd_enqueue(args):
                             "reason": "seq %d is already bound to id %s"
                                       % (trigger["seq"], existing["id"])})
     line = (canonical(trigger) + "\n").encode("utf-8")
-    fd = os.open(str(root / "queue.jsonl"), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    refuse_symlink(root / "queue.jsonl", "queue.jsonl")
+    fd = os.open(str(root / "queue.jsonl"), os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
     try:
         os.write(fd, line)
         os.fsync(fd)
@@ -486,7 +572,7 @@ def cmd_enqueue(args):
 
 
 def cmd_approve(args):
-    root = Path(args.root).resolve()
+    root = open_root(args.root)
     ensure_layout(root)
     version = args.candidate_version
     raw, _obj = load_candidate(root, version)
@@ -511,7 +597,7 @@ def _approve_locked(root, version, digest, approver):
 
 
 def cmd_baseline(args):
-    root = Path(args.root).resolve()
+    root = open_root(args.root)
     ensure_layout(root)
     bots = platform_bots(root)
     if not bots:
@@ -544,7 +630,7 @@ def with_lock(root, fn):
 
 
 def cmd_trigger(args):
-    root = Path(args.root).resolve()
+    root = open_root(args.root)
     ensure_layout(root)
     with_lock(root, lambda: _trigger_locked(root, args))
     return EXIT_OK
@@ -1002,7 +1088,7 @@ def cmd_abort(args):
     这是「租约过期后作业无人续作」的最后一道人工出口：没有它，一个失败的
     作业会把游标永久钉在它那一格，后面所有触发都出不来。
     """
-    root = Path(args.root).resolve()
+    root = open_root(args.root)
     ensure_layout(root)
     with_lock(root, lambda: _abort_locked(root, args))
     return EXIT_OK
@@ -1051,7 +1137,7 @@ def _abort_locked(root, args):
 
 
 def cmd_rollback(args):
-    root = Path(args.root).resolve()
+    root = open_root(args.root)
     ensure_layout(root)
     with_lock(root, lambda: _rollback_locked(root, args))
     return EXIT_OK
@@ -1115,7 +1201,7 @@ def _rollback_locked(root, args):
 
 
 def cmd_kill_switch(args):
-    root = Path(args.root).resolve()
+    root = open_root(args.root)
     ensure_layout(root)
     with_lock(root, lambda: _kill_switch_locked(root, args))
     return EXIT_OK
@@ -1136,7 +1222,7 @@ def _kill_switch_locked(root, args):
 
 
 def cmd_status(args):
-    root = Path(args.root).resolve()
+    root = open_root(args.root)
     state = load_state(root)
     emit({
         "action": "status",
@@ -1153,7 +1239,7 @@ def cmd_status(args):
 
 
 def cmd_verify(args):
-    root = Path(args.root).resolve()
+    root = open_root(args.root)
     state = load_state(root)
     problems = []
     triggers = load_queue(root)
