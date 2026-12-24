@@ -118,7 +118,7 @@
     {
       "id": "final-report-fields",
       "command": "python3 -m unittest capabilities.loop_closure.tests.test_final_report -q",
-      "expected": "separate final-report fields with NOT_TESTED exit 0; PASS, a filled evidence_stage, or a counted streak exit 1; unreadable reports exit 5; stage_granted stays false; s1_judgment and s2_judgment stay NOT_TESTED",
+      "expected": "separate final-report fields with NOT_TESTED exit 0; PASS, a filled evidence_stage, or a counted streak exit 1; unreadable reports, ancestor symlinks, and deeply nested JSON exit 5; stage_granted stays false; s1_judgment and s2_judgment stay NOT_TESTED",
       "tests": [
         "test_separate_fields_do_not_grant_a_stage",
         "test_work_mode_does_not_fill_evidence_stage",

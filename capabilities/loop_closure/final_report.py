@@ -53,8 +53,8 @@ def load_report(raw):
         raise InputError("report exceeds size limit")
     try:
         document = json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs)
-    except (UnicodeError, json.JSONDecodeError) as error:
-        raise InputError(f"report is not JSON: {error}") from None
+    except (UnicodeError, json.JSONDecodeError, RecursionError) as error:
+        raise InputError(f"report is not JSON: {type(error).__name__}") from None
     if not isinstance(document, dict) or set(document) != KEYS:
         raise InputError("report keys must be the final-report/v1 set")
     if document["schema_version"] != "final-report/v1":
@@ -130,21 +130,82 @@ def assess(raw):
     return (1 if report["findings"] else 0), report
 
 
+def _system_directory_link(parent_fd, name):
+    info = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+    parent = os.fstat(parent_fd)
+    return (
+        stat.S_ISLNK(info.st_mode)
+        and info.st_uid == 0
+        and parent.st_uid == 0
+        and parent.st_mode & 0o022 == 0
+    )
+
+
 def read_regular(path):
+    text = os.fspath(path)
+    if not text or "\x00" in text:
+        raise InputError("report path is not a file")
+    pending = [part for part in text.split(os.sep) if part not in ("", ".")]
+    if not pending or pending[-1] == "..":
+        raise InputError(f"not a regular file: {path}")
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        fd = os.open("/" if os.path.isabs(text) else ".", os.O_RDONLY | os.O_DIRECTORY)
     except OSError as error:
         raise InputError(f"unreadable {path}: {error.strerror}") from None
+    leaf = -1
+    follows = 0
     try:
-        info = os.fstat(fd)
+        while pending:
+            part = pending.pop(0)
+            last = not pending
+            if part == "..":
+                if last:
+                    raise InputError(f"not a regular file: {path}")
+                child = os.open("..", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                os.close(fd)
+                fd = child
+                continue
+            info = os.stat(part, dir_fd=fd, follow_symlinks=False)
+            if stat.S_ISLNK(info.st_mode):
+                if last or not _system_directory_link(fd, part):
+                    raise InputError(f"unreadable {path}: symbolic link")
+                follows += 1
+                if follows > 40:
+                    raise InputError("report path has too many symbolic links")
+                target = os.readlink(part, dir_fd=fd)
+                pending = [item for item in target.split(os.sep) if item not in ("", ".")] + pending
+                if os.path.isabs(target):
+                    os.close(fd)
+                    fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
+                continue
+            if last:
+                if not stat.S_ISREG(info.st_mode):
+                    raise InputError(f"not a regular file: {path}")
+                leaf = os.open(part, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+                break
+            if not stat.S_ISDIR(info.st_mode):
+                raise InputError(f"not a directory: {path}")
+            child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = child
+    except InputError:
+        raise
+    except OSError as error:
+        raise InputError(f"unreadable {path}: {error.strerror}") from None
+    finally:
+        os.close(fd)
+    try:
+        info = os.fstat(leaf)
         if not stat.S_ISREG(info.st_mode):
             raise InputError(f"not a regular file: {path}")
-        with os.fdopen(fd, "rb") as stream:
-            fd = -1
+        with os.fdopen(leaf, "rb") as stream:
+            leaf = -1
             raw = stream.read(MAX_BYTES + 1)
     finally:
-        if fd >= 0:
-            os.close(fd)
+        if leaf >= 0:
+            os.close(leaf)
+    if len(raw) > MAX_BYTES:
+        raise InputError("report exceeds size limit")
     return raw
 
 
