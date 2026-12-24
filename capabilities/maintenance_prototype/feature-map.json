@@ -13,7 +13,7 @@
     "boundary": [
       "retention.repo must be absolute path or remote URL (http://, https://, git@); relative rejected (exit 2)",
       "absolute retention.repo inside this repository -> exit 1",
-      "no directory named retention anywhere in the working repo tree (excluding .git) -> else exit 1"
+      "no directory named retention anywhere in the working repo tree (excluding .git), including names reached through a directory symlink -> else exit 1; scan reads directory names only"
     ],
     "read_only": [
       "check never executes argv recorded in the document",
@@ -61,7 +61,9 @@
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/maintenance_prototype/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned",
       "tests": [
         "test_no_retention_directory_in_repo",
+        "test_retention_dir_behind_symlink_rejected_by_check",
         "test_retention_dir_inside_repo_rejected_by_check",
+        "test_symlink_without_retention_still_passes",
         "test_retention_repo_inside_working_repo_rejected",
         "test_retention_repo_outside_repo_passes",
         "test_retention_repo_sibling_of_repo_root_passes",

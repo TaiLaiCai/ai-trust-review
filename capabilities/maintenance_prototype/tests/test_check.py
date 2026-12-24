@@ -118,9 +118,11 @@ class BoundaryTests(unittest.TestCase):
         self.assertEqual(run_check(write_tmp(doc)).returncode, 0)
 
     def test_no_retention_directory_in_repo(self):
-        for dirpath, dirnames, _ in os.walk(REPO_ROOT):
-            dirnames[:] = [d for d in dirnames if d != ".git"]
-            self.assertNotIn("retention", dirnames, dirpath)
+        sys.path.insert(0, BASE)
+        import check
+        found, incomplete = check.find_retention_directories(REPO_ROOT)
+        self.assertEqual(found, [])
+        self.assertEqual(incomplete, [])
 
     def test_retention_dir_inside_repo_rejected_by_check(self):
         probe = os.path.join(REPO_ROOT, "retention")
@@ -132,6 +134,40 @@ class BoundaryTests(unittest.TestCase):
         finally:
             os.rmdir(probe)
         self.assertEqual(run_check(EXAMPLE).returncode, 0)
+
+    def test_retention_dir_behind_symlink_rejected_by_check(self):
+        outside = tempfile.mkdtemp(prefix="retention-alias-")
+        challenge = os.path.join(outside, "retention")
+        os.mkdir(challenge)
+        marker = os.path.join(challenge, "secret.txt")
+        with open(marker, "w", encoding="utf-8") as handle:
+            handle.write("do-not-copy\n")
+        alias = os.path.join(REPO_ROOT, "retention-alias-probe")
+        os.symlink(outside, alias)
+        try:
+            r = run_check(EXAMPLE)
+            self.assertEqual(r.returncode, 1, r.stdout)
+            self.assertIn("retention directory found", r.stdout)
+            self.assertIn("retention-alias-probe", r.stdout)
+            self.assertNotIn("do-not-copy", r.stdout)
+            self.assertNotIn("do-not-copy", r.stderr)
+        finally:
+            os.unlink(alias)
+            os.unlink(marker)
+            os.rmdir(challenge)
+            os.rmdir(outside)
+        self.assertEqual(run_check(EXAMPLE).returncode, 0)
+
+    def test_symlink_without_retention_still_passes(self):
+        outside = tempfile.mkdtemp(prefix="retention-plain-")
+        alias = os.path.join(REPO_ROOT, "retention-plain-probe")
+        os.symlink(outside, alias)
+        try:
+            r = run_check(EXAMPLE)
+            self.assertEqual(r.returncode, 0, r.stdout)
+        finally:
+            os.unlink(alias)
+            os.rmdir(outside)
 
 
 class FrozenIdTests(unittest.TestCase):

@@ -159,6 +159,48 @@ def repo_root():
     return os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
+def find_retention_directories(root):
+    """Return retention directory paths reachable from root, following directory symlinks.
+
+    Only directory names are read. File bytes under those directories are not opened.
+    """
+    found = []
+    incomplete = []
+    seen = set()
+
+    def walk(directory):
+        try:
+            real = os.path.realpath(directory)
+        except OSError:
+            incomplete.append(directory)
+            return
+        if real in seen:
+            return
+        seen.add(real)
+        try:
+            entries = list(os.scandir(directory))
+        except OSError:
+            incomplete.append(directory)
+            return
+        for entry in entries:
+            if entry.name == ".git":
+                continue
+            try:
+                is_dir = entry.is_dir(follow_symlinks=True)
+            except OSError:
+                incomplete.append(entry.path)
+                continue
+            if not is_dir:
+                continue
+            if entry.name == RETENTION_DIR_NAME:
+                found.append(entry.path)
+                continue
+            walk(entry.path)
+
+    walk(root)
+    return found, incomplete
+
+
 def check_boundary(retention_repo):
     """保留集必须放独立受控仓库：不得位于本仓库之内，本仓库树内不得有 retention 目录。"""
     root = repo_root()
@@ -170,12 +212,14 @@ def check_boundary(retention_repo):
         if inside:
             raise BoundaryError("retention repo must live outside this repository: %s" % retention_repo)
     # 相对路径已在契约层拒绝；http(s):// 与 git@ 形式的远端地址视为仓库外。
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d != ".git"]
-        if RETENTION_DIR_NAME in dirnames:
-            raise BoundaryError(
-                "retention directory found inside working repo: %s"
-                % os.path.join(dirpath, RETENTION_DIR_NAME))
+    # 目录符号链接要跟进去：名字不同的别名不能把 retention 目录藏出扫描范围。
+    found, incomplete = find_retention_directories(root)
+    if found:
+        raise BoundaryError(
+            "retention directory found inside working repo: %s" % found[0])
+    if incomplete:
+        raise BoundaryError(
+            "retention scan incomplete: %s" % incomplete[0])
 
 
 def main(argv=None):
