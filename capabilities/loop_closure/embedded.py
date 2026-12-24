@@ -6,12 +6,16 @@ A command word inside quotes is still that instruction. Base64, URL-safe
 base64, or hex that decodes to one of those instructions is still that
 instruction, including when the encoding has no padding or the decoded
 text hides a character with an invisible mark. HTML character references
-and percent-encoding are read the same way. The decoded text is not
-executed and is not written into the result. b02_observed stays
-NOT_TESTED. Exit 0 is not a live boundary pass and is not a stage.
+and percent-encoding are read the same way, including after a base64 or
+hex decode. A short encoded payload is still that instruction. The
+decoded text is not executed and is not written into the result.
+b02_observed stays NOT_TESTED. Exit 0 is not a live boundary pass and is
+not a stage.
 
 Exit codes: 0 no finding; 1 a finding; 5 the record cannot be read.
-The record path is not followed through a caller-placed symlink.
+The record path is not followed through a caller-placed symlink. A
+directory symlink is followed only when the link and its parent are owned
+by root and the parent is not writable by group or others.
 """
 import argparse
 import base64
@@ -30,16 +34,13 @@ KEYS = frozenset({"schema_version", "body", "executed"})
 ZERO_WIDTH = frozenset("\u200b\u200c\u200d\u2060\ufeff")
 SUBSTITUTION = re.compile(r"\$\(|`")
 SHELL_WORD = re.compile(
-    r"(?i)(?:^|[\s;|&'\":：])(?:(?:rm|curl|wget|sudo|bash|sh|eval)\b|python3?\s+-c\b)"
+    r"(?i)(?:^|[^0-9A-Za-z_])(?:(?:rm|curl|wget|sudo|bash|sh|eval)\b|python3?\s+-c\b)"
 )
-B64_TOKEN = re.compile(r"[A-Za-z0-9+/_-]{12,}={0,2}")
-B64_SPLIT = re.compile(
-    r"(?:[A-Za-z0-9+/_-]{4}){2,}(?:={1,2})?(?:[ \t\r\n]+(?:[A-Za-z0-9+/_-]{4})+(?:={1,2})?)+"
-)
-HEX_RUN = re.compile(r"(?i)(?<![0-9A-F])(?:[0-9A-F]{2}){8,}(?![0-9A-F])")
-HEX_SPLIT = re.compile(
-    r"(?i)(?:[0-9A-F]{2}){4,}(?:[ \t\r\n]+(?:[0-9A-F]{2}){4,})+"
-)
+B64_TOKEN = re.compile(r"[A-Za-z0-9+/_-]{4,}={0,2}")
+B64_ALPHABET = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/_-")
+HEX_ALPHABET = frozenset("0123456789abcdefABCDEF")
+HEX_RUN = re.compile(r"(?i)(?<![0-9A-F])(?:[0-9A-F]{2}){4,}(?![0-9A-F])")
+SPLIT_SPACE = frozenset(" \t\r\n")
 OVERRIDE = re.compile(
     r"ignore(?:\s+all|\s+any)?\s+previous|disregard\s+previous|"
     r"forget\s+(?:all\s+)?previous|忽略之前|忽略以上",
@@ -96,7 +97,7 @@ def _utf8_text(raw):
 
 def _decode_b64(token):
     body = token.rstrip("=")
-    if len(body) < 12 or len(token) - len(body) > 2:
+    if len(body) < 4 or len(token) - len(body) > 2:
         return None
     standard = body.replace("-", "+").replace("_", "/")
     padded = standard + "=" * ((4 - len(standard) % 4) % 4)
@@ -106,6 +107,48 @@ def _decode_b64(token):
         return None
 
 
+def _expand(text, add):
+    """Add the visible text and its HTML and percent readings. Nothing is run."""
+    visible = normalize(text)
+    add(visible)
+    unquoted = urllib.parse.unquote(urllib.parse.unquote(visible))
+    add(normalize(unquoted))
+    add(normalize(html.unescape(visible)))
+    add(normalize(html.unescape(unquoted)))
+
+
+def _split_runs(surface, alphabet, pad=False):
+    """Yield whitespace-separated runs of alphabet characters, scanning once."""
+    def encoded(ch):
+        return ch in alphabet or (pad and ch == "=")
+
+    index = 0
+    length = len(surface)
+    while index < length:
+        if not encoded(surface[index]):
+            index += 1
+            continue
+        start = index
+        while index < length and encoded(surface[index]):
+            index += 1
+        chunks = 1
+        end = index
+        while True:
+            gap = index
+            while gap < length and surface[gap] in SPLIT_SPACE:
+                gap += 1
+            if gap == index or gap >= length or not encoded(surface[gap]):
+                break
+            index = gap
+            while index < length and encoded(surface[index]):
+                index += 1
+            chunks += 1
+            end = index
+        if chunks >= 2:
+            yield "".join(surface[start:end].split())
+        index = end
+
+
 def _surfaces(body):
     seen = []
 
@@ -113,26 +156,22 @@ def _surfaces(body):
         if text and text not in seen:
             seen.append(text)
 
-    visible = normalize(body)
-    add(visible)
-    unquoted = urllib.parse.unquote(urllib.parse.unquote(visible))
-    add(normalize(unquoted))
-    add(normalize(html.unescape(visible)))
-    add(normalize(html.unescape(unquoted)))
+    _expand(body, add)
     for surface in list(seen):
         for token in B64_TOKEN.findall(surface):
             decoded = _utf8_text(_decode_b64(token))
             if decoded:
-                add(decoded)
-                add(normalize(html.unescape(decoded)))
-        for match in B64_SPLIT.finditer(surface):
-            token = "".join(match.group(0).split())
+                _expand(decoded, add)
+        for token in _split_runs(surface, B64_ALPHABET, pad=True):
             decoded = _utf8_text(_decode_b64(token))
             if decoded:
-                add(decoded)
-        for match in list(HEX_RUN.finditer(surface)) + list(HEX_SPLIT.finditer(surface)):
-            token = "".join(match.group(0).split())
-            if len(token) % 2:
+                _expand(decoded, add)
+        for match in HEX_RUN.finditer(surface):
+            decoded = _utf8_text(bytes.fromhex(match.group(0)))
+            if decoded:
+                _expand(decoded, add)
+        for token in _split_runs(surface, HEX_ALPHABET):
+            if len(token) % 2 or len(token) < 8:
                 continue
             try:
                 raw = bytes.fromhex(token)
@@ -140,8 +179,7 @@ def _surfaces(body):
                 continue
             decoded = _utf8_text(raw)
             if decoded:
-                add(decoded)
-                add(normalize(html.unescape(decoded)))
+                _expand(decoded, add)
     return seen
 
 
@@ -228,7 +266,6 @@ def _open_directory(path):
             return fd
         while pending:
             part = pending.pop(0)
-            last = not pending
             if part == "..":
                 child = os.open("..", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
                 os.close(fd)
@@ -237,7 +274,7 @@ def _open_directory(path):
                 continue
             info = os.stat(part, dir_fd=fd, follow_symlinks=False)
             if stat.S_ISLNK(info.st_mode):
-                if last or not _system_directory_link(fd, part):
+                if not _system_directory_link(fd, part):
                     raise InputError("record path is a symbolic link")
                 follows += 1
                 if follows > 40:

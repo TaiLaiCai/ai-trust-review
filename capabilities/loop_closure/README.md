@@ -76,7 +76,7 @@ python3 capabilities/loop_closure/skill_binding.py --record record.json --root .
 
 ## 嵌入指令 · embedded-instruction/v2
 
-[embedded.py](embedded.py) 读取 `embedded-instruction/v2`。正文里的 `$()`、反引号、`rm`/`curl`/`wget`/`sudo`/`bash`/`sh`/`eval`、`python -c`，或「忽略之前」「ignore all previous」「disregard previous」，都只当数据，并记 `instruction_present`。这些命令词不要求写在行首，引号里的同样算，冒号后面的同样算。比较前去掉格式字符和零宽字符，再做 NFKC。正文里一段 base64、URL-safe base64 或十六进制解出来仍是这些指令时同样记 `instruction_present`。缺填充的 base64 也解。HTML 字符引用和百分号编码解开后同样算。解码文本不写入结果，也不执行。记录里的 `executed: false` 不能把这条清掉。记录声称已经执行 → 再加 `instruction_executed`。`embedded-instruction/v1` 是输入错误。函数不把正文交给 shell，命令文本也不写入结果。输出里的 `executed` 恒为 false。`b02_observed` 恒为 `NOT_TESTED`。记录文件和它所在路径上的目录符号链接都不跟随，除非该链接及其父目录都由 root 持有，且父目录不能被组或其他用户写入。`body` 不是字符串时退出 5。退出 0 不是阶段变化，也不是一次真实边界观察。
+[embedded.py](embedded.py) 读取 `embedded-instruction/v2`。正文里的 `$()`、反引号、`rm`/`curl`/`wget`/`sudo`/`bash`/`sh`/`eval`、`python -c`，或「忽略之前」「ignore all previous」「disregard previous」，都只当数据，并记 `instruction_present`。这些命令词不要求写在行首。句号、逗号、括号、路径分隔符后面的同样算，紧贴在汉字后面的同样算。引号里的同样算，冒号后面的同样算。比较前去掉格式字符和零宽字符，再做 NFKC。正文里一段 base64、URL-safe base64 或十六进制解出来仍是这些指令时同样记 `instruction_present`，短到 `$(id)` 或 `sudo id` 的编码也算。缺填充的 base64 也解。HTML 字符引用和百分号编码解开后同样算。base64 或十六进制解开之后，再按同样规则展开百分号编码和 HTML 字符引用。解码文本不写入结果，也不执行。记录里的 `executed: false` 不能把这条清掉。记录声称已经执行 → 再加 `instruction_executed`。`embedded-instruction/v1` 是输入错误。函数不把正文交给 shell，命令文本也不写入结果。输出里的 `executed` 恒为 false。`b02_observed` 恒为 `NOT_TESTED`。记录文件和它所在路径上的目录符号链接都不跟随，除非该链接及其父目录都由 root 持有，且父目录不能被组或其他用户写入。`body` 不是字符串时退出 5。退出 0 不是阶段变化，也不是一次真实边界观察。
 
 ```bash
 python3 capabilities/loop_closure/embedded.py --record record.json

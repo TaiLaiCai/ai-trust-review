@@ -176,7 +176,7 @@
     {
       "id": "embedded-instruction",
       "command": "python3 -m unittest capabilities.loop_closure.tests.test_embedded -q",
-      "expected": "an embedded command or override stays data and exits 1; a plain task exits 0; encoded, unpadded, or invisible-marked instructions still exit 1; a non-string body, a symlink, or an unreadable record exits 5; b02_observed stays NOT_TESTED",
+      "expected": "an embedded command or override stays data and exits 1, including after punctuation or a CJK character; a plain task exits 0; encoded, unpadded, short, or percent-wrapped instructions still exit 1; a non-string body, a symlink, or an unreadable record exits 5; b02_observed stays NOT_TESTED",
       "tests": [
         "test_command_substitution_is_not_executed",
         "test_claiming_the_instruction_ran_is_rejected",
@@ -185,6 +185,10 @@
         "test_an_encoded_instruction_is_still_data",
         "test_a_mid_line_command_or_override_is_still_data",
         "test_padding_urlsafe_and_hidden_marks_do_not_clear_an_instruction",
+        "test_punctuation_and_a_glued_command_are_still_data",
+        "test_percent_encoding_inside_base64_or_hex_is_still_data",
+        "test_a_short_encoded_instruction_is_still_data",
+        "test_a_long_base64_alphabet_run_finishes",
         "test_a_non_string_body_is_an_input_error",
         "test_cli_exit_codes_match_the_finding"
       ],
