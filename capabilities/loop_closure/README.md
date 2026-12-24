@@ -84,6 +84,14 @@ python3 capabilities/loop_closure/ticket_tree.py --root . --ticket ticket.json
 python3 capabilities/loop_closure/rounds.py --record rounds.json --root .
 ```
 
+## 决策记录 · decision-log/v1
+
+[decisions.py](decisions.py) 核对证据模板第 7 节的追加表：当前字节必须以前一份原文开头。用一行 `pass` 换掉原来的 `fail` 或 `hold` 记 `history_overwritten`。每一行六个制表符字段，结果只能是 `pass`、`fail`、`hold`。证据是 `路径<空格>64位sha256`，路径必须是 root 下的普通文件，读到的 SHA256 必须与记录一致，否则记 `evidence_absent`、`evidence_sha_mismatch` 或 `evidence_blank`。空文件、只有空白，或只剩 Cf 的文本，是 `evidence_blank`。非空且不是 UTF-8 文本的普通文件仍是证据，不按空白处理。文件不执行。摘要相符仍不是业务 PASS。后一行 `pass` 再引用前面某行 `pass` 已经读到的同一份字节记 `same_evidence`。先 `fail` 再 `pass`、两行 `pass` 指向不同文件，都可以退出 0。`pass` 的决定或理由写出 `已生效`、`已经生效`、`已升级`、`阶段已改`、`已获批准`、`权限已开放` 或 `effective_stage`，包括 HTML 字符引用、百分号编码、缺填充的 base64、URL-safe base64 或十六进制，记 `decision_claims_applied`。证据文件里单独成行，或写在冒号后面的这些词，同样记。句末的 `。` 或 `.` 不挡住这条。JSON 对象里该键的非空值同样记。证据文件里的 `effective_stage=null`，以及只是提到这些词的句子，不记这条。整份证据只是 `PASS` 或 `exit 0`，或整份文件是这些词的编码，记 `evidence_status`。这些词前后的 Cf，或全角字母，仍是这条。比较前再 casefold，所以 `pass` 仍是这条。句子里夹着这些词的编码不算。`.py`、`.sh`、`.js`、`.go` 或带花括号的源文件若只是空操作或 `return 1`，记 `evidence_noop`。后缀大小写不敏感。解开的文本不执行，也不写入结果。`尚未生效` 不命中。`fail` 或 `hold` 里提到这些词不单独记这条。`--root` 本身或路径中的调用方符号链接退出 5。日志路径中的目录符号链接不跟随，除非该链接及其父目录都由 root 持有，且父目录不能被组或其他用户写入。`--previous -` 表示还没有上一份日志。`credit_ledger` 恒为 false。退出 0 不是阶段变化。
+
+```bash
+python3 capabilities/loop_closure/decisions.py --previous previous.log --current current.log --root .
+```
+
 ## 技能绑定 · skill-binding/v2
 
 [skill_binding.py](skill_binding.py) 读取 `skill-binding/v2`。磁盘上有文件、或全局安装，都不是这个 profile 的 `skill_view`。`profile_session` 只核对点名的普通文件字节。哈希一致仍记 `session_not_observed`，因为这次没有读到会话里的技能视图。reset 之后不能沿用旧的 profile id。比较前按名字规则规范化：NFKC、去掉零宽字符、折叠空白、再 casefold。只改大小写、空白、零宽或全角，仍记 `reused_profile`。文件不执行。`skill_view` 恒为 `NOT_TESTED`。退出 0 不是阶段，也不是 S1-01 或 S1-03 通过。
@@ -141,6 +149,6 @@ python3 capabilities/loop_closure/detect.py --version
 
 ## 当前验收状态
 
-名字比较前去 Cf 再 NFKC 的回归在 `tests/test_detect.py`（仅零宽、夹零宽、ZWJ 前缀、全角、真实大小写）。地图覆盖在 `tests/test_map_coverage.py`。登记列在 `tests/test_registry.py`。标准 06 第 3 节的重放清单在 `tests/test_detector_replay.py`，一条清单项对应一个 `test_replay_*`。最终报告五栏分开在 `tests/test_final_report.py`。纠正单形状在 `tests/test_ticket.py`。关闭纠正单的测试登记在 `tests/test_ticket_tree.py`。技能绑定在 `tests/test_skill_binding.py`。嵌入指令在 `tests/test_embedded.py`。安装来源在 `tests/test_install_source.py`。工具拆分在 `tests/test_tool_split.py`。角色原文与读回在 `tests/test_soul_readback.py`。三轮记录在 `tests/test_rounds.py`。计数以 `python3 -m unittest discover -s capabilities/loop_closure/tests -v` 打印的 Ran 行为准，本文件不另写手写总数。
+名字比较前去 Cf 再 NFKC 的回归在 `tests/test_detect.py`（仅零宽、夹零宽、ZWJ 前缀、全角、真实大小写）。地图覆盖在 `tests/test_map_coverage.py`。登记列在 `tests/test_registry.py`。标准 06 第 3 节的重放清单在 `tests/test_detector_replay.py`，一条清单项对应一个 `test_replay_*`。最终报告五栏分开在 `tests/test_final_report.py`。纠正单形状在 `tests/test_ticket.py`。关闭纠正单的测试登记在 `tests/test_ticket_tree.py`。技能绑定在 `tests/test_skill_binding.py`。嵌入指令在 `tests/test_embedded.py`。安装来源在 `tests/test_install_source.py`。工具拆分在 `tests/test_tool_split.py`。角色原文与读回在 `tests/test_soul_readback.py`。三轮记录在 `tests/test_rounds.py`。决策记录在 `tests/test_decisions.py`。计数以 `python3 -m unittest discover -s capabilities/loop_closure/tests -v` 打印的 Ran 行为准，本文件不另写手写总数。
 
-独立主体复跑 NOT_TESTED，不能自签验收。真实闭环报告上的实测 NOT_TESTED。与 `control/loop_status` 棘轮的联合接入 NOT_TESTED（本组件不调用它）。`control/loop_status` 的身份比较与这里同一顺序。零宽那五个字符是删掉，自批仍是同一身份。`ad\u3000min` 收成 `ad min`，不等于 `admin`。作者文字里的空格不再把整张地图判成输入错误。LS-5 这里只做列结构和调用方给来的测试字节；旧实现上变红、新实现上变绿、文件在真实树上、CI 作业跑到该测试，均为 NOT_TESTED。安装来源检查不执行 argv，`b05_observed` 保持 NOT_TESTED。工具拆分只在 PATH 上查找、不启动文件，`capability_executable` 保持 false 或 NOT_TESTED。角色原文与读回只读两份文件、不执行，`core_rules`、`independent_reload` 与 `s1_02` 保持 NOT_TESTED。纠正单形状不跑红绿命令，`executed_red_green` 保持 NOT_TESTED。三轮记录会读取交付文件并核对 commit 对象，`challenges_executed` 保持 NOT_TESTED。LS-6 信号/回滚记录、LS-9 旧检测器红证据、LS-10 真实根首次运行仍未实现。LS-1/LS-2 的 v4.1 原文不在本仓库，不在这里另造判据。
+独立主体复跑 NOT_TESTED，不能自签验收。真实闭环报告上的实测 NOT_TESTED。与 `control/loop_status` 棘轮的联合接入 NOT_TESTED（本组件不调用它）。`control/loop_status` 的身份比较与这里同一顺序。零宽那五个字符是删掉，自批仍是同一身份。`ad\u3000min` 收成 `ad min`，不等于 `admin`。作者文字里的空格不再把整张地图判成输入错误。LS-5 这里只做列结构和调用方给来的测试字节；旧实现上变红、新实现上变绿、文件在真实树上、CI 作业跑到该测试，均为 NOT_TESTED。安装来源检查不执行 argv，`b05_observed` 保持 NOT_TESTED。工具拆分只在 PATH 上查找、不启动文件，`capability_executable` 保持 false 或 NOT_TESTED。角色原文与读回只读两份文件、不执行，`core_rules`、`independent_reload` 与 `s1_02` 保持 NOT_TESTED。纠正单形状不跑红绿命令，`executed_red_green` 保持 NOT_TESTED。三轮记录会读取交付文件并核对 commit 对象，`challenges_executed` 保持 NOT_TESTED。决策记录会读取证据文件并核对 SHA256，`credit_ledger` 保持 false。LS-6 信号/回滚记录、LS-9 旧检测器红证据、LS-10 真实根首次运行仍未实现。LS-1/LS-2 的 v4.1 原文不在本仓库，不在这里另造判据。
