@@ -105,8 +105,9 @@ def root_of(value):
         raise InputError(f"registration root is not a directory: {type(error).__name__}") from None
     if not isinstance(text, str) or not text:
         raise InputError("registration root is not a directory")
-    # lstat("link/") follows the symlink. Drop trailing slashes so the link itself is inspected.
-    stripped = text.rstrip("/")
+    # lstat("link/") and lstat("link/.") follow the symlink. Normalize . and
+    # trailing slashes first so the link itself is inspected. Ancestors stay readable.
+    stripped = os.path.normpath(text)
     if not stripped:
         stripped = "/" if text.startswith("/") else text
     try:

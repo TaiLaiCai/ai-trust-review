@@ -89,7 +89,7 @@
     {
       "id": "registry-columns",
       "command": "python3 -m unittest discover -s capabilities/loop_closure/tests -v",
-      "expected": "correction-index/v1 and markdown registry columns: registration and implementation files are read from a directory root; caller source bytes, a symlink root including a trailing slash, more than 256 entries or rows, a table over 1MiB, or more than 64MiB of file bytes exit 5; a bare implementation digest, a blank or status implementation file, a placeholder test body including a constant arithmetic assert, hidden columns, missing or reordered columns, and empty or unknown test names are exit 1; soft stays soft and soft marked closed is exit 1; old_impl_red_green stays NOT_TESTED; exit 0 is not loop closure",
+      "expected": "correction-index/v1 and markdown registry columns: registration and implementation files are read from a directory root; caller source bytes, a symlink root including a trailing slash or a trailing . segment, more than 256 entries or rows, a table over 1MiB, or more than 64MiB of file bytes exit 5; a bare implementation digest, a blank or status implementation file, a placeholder test body including a constant arithmetic assert, hidden columns, missing or reordered columns, and empty or unknown test names are exit 1; soft stays soft and soft marked closed is exit 1; old_impl_red_green stays NOT_TESTED; exit 0 is not loop closure",
       "tests": [
         "test_caller_bytes_are_not_the_registration_file",
         "test_index_clear_keeps_red_green_not_tested",

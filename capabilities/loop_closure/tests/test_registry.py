@@ -235,15 +235,16 @@ class IndexTests(unittest.TestCase):
             code, raw = r.assess_index(index([entry(test="t.py::test_ok")]), link)
             self.assertEqual(code, 5)
             self.assertEqual(parsed((code, raw))["result"], "INPUT_ERROR")
-            code, raw = r.assess_index(index([entry(test="t.py::test_ok")]), str(link) + "/")
-            self.assertEqual(code, 5)
-            self.assertEqual(parsed((code, raw))["result"], "INPUT_ERROR")
-            code, raw = r.assess_registry_table(
-                table(COLUMNS, [valid_row(test="t.py::test_ok")]),
-                str(link) + "/",
-            )
-            self.assertEqual(code, 5)
-            self.assertEqual(parsed((code, raw))["result"], "INPUT_ERROR")
+            for suffix in ("/", "/.", "/./"):
+                code, raw = r.assess_index(index([entry(test="t.py::test_ok")]), str(link) + suffix)
+                self.assertEqual(code, 5, suffix)
+                self.assertEqual(parsed((code, raw))["result"], "INPUT_ERROR")
+                code, raw = r.assess_registry_table(
+                    table(COLUMNS, [valid_row(test="t.py::test_ok")]),
+                    str(link) + suffix,
+                )
+                self.assertEqual(code, 5, suffix)
+                self.assertEqual(parsed((code, raw))["result"], "INPUT_ERROR")
             target = root / "target.py"
             target.write_text("def test_ok(self):\n    assert result == 1\n", encoding="utf-8")
             os.symlink(target, root / "t.py")
