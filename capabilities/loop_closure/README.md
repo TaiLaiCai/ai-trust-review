@@ -62,7 +62,7 @@ python3 capabilities/loop_closure/final_report.py --report report.json
 
 `status` 只允许 `open`、`fixed-soft`、`closed`。不是这三个字符串时退出 5。`fix_kind=soft` 且 `status=closed` 记 `soft_marked_closed`，不改写成 hard 或 closed。`closed` 还要求三问都非空、红样本退出码非 0、绿样本退出码为 0、两份输出摘要不同、测试登记能在根目录的普通文件里找到模块级或类体里的函数、`independent_acceptance.status` 为 `reproduced`（大小写不敏感）且 verifier 非空。函数体只有占位语句时记 `registration_empty`。登记路径上的符号链接不跟随。40 位 `head_sha` 必须是该根目录里的 commit，否则记 `head_not_in_repo`。红绿退出码是记录字段，没有执行，所以闭合的单一律记 `samples_not_executed`，退出码 1。未闭合的单如果仍带红样本或绿样本，也记 `samples_not_executed`，状态不改写成 closed。红绿都是 null 的未闭合单仍可退出 0。现象、原因、修复或三问里写出阶段已经生效的说法，包括缺填充的编码形式，记 `ticket_claims_applied`，状态不改写。`尚未生效` 不命中。解开的文本不写入结果。未闭合的单若写成已复跑验收，记 `acceptance_on_unclosed`。
 
-输出里 `executed_red_green` 恒为 `NOT_TESTED`。未闭合且形状没有别的 finding 时可以退出 0。那不是闭环闭合，也不是阶段变化。
+调用方传入的根目录本身是符号链接时退出 5，写成 `link/`、`link/.` 或 `link/./` 也一样。真实目录写成 `real/` 或 `real/.` 仍可读。`link/..` 不先按字面收成链接旁边的目录，而是按链接目标的上一级读取。输出里 `executed_red_green` 恒为 `NOT_TESTED`。未闭合且形状没有别的 finding 时可以退出 0。那不是闭环闭合，也不是阶段变化。
 
 ```bash
 python3 capabilities/loop_closure/ticket.py --ticket ticket.json --root .

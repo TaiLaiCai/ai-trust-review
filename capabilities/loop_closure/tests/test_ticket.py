@@ -210,6 +210,55 @@ class CorrectionTicketTest(unittest.TestCase):
             "detail": "check.py::test_open_ticket_is_not_a_stage_change",
         }, loaded["findings"])
 
+    def test_a_symlink_root_is_an_input_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            real = os.path.join(directory, "real")
+            os.mkdir(real)
+            link = os.path.join(directory, "link")
+            os.symlink(real, link)
+            code, loaded = parsed(run(open_body(), root=real))
+            self.assertEqual(code, 0)
+            self.assertEqual(loaded["executed_red_green"], "NOT_TESTED")
+            code, loaded = parsed(run(open_body(), root=real + "/."))
+            self.assertEqual(code, 0)
+            code, loaded = parsed(run(open_body(), root=real + "/"))
+            self.assertEqual(code, 0)
+            ticket_path = os.path.join(directory, "ticket.json")
+            with open(ticket_path, "wb") as handle:
+                handle.write(encode(open_body()))
+            for value, expected in ((real + "/", 0), (link + "/", 5), (link + "/.", 5)):
+                cli = subprocess.run(
+                    [sys.executable, str(SCRIPT), "--ticket", ticket_path, "--root", value],
+                    capture_output=True, timeout=20)
+                self.assertEqual(cli.returncode, expected, value)
+                report = json.loads(cli.stdout)
+                self.assertEqual(report["executed_red_green"], "NOT_TESTED")
+                if expected == 5:
+                    self.assertEqual(report["reason"], "ticket root is not a directory")
+            for value in (link, link + "/", link + "/.", link + "/./"):
+                code, loaded = parsed(run(open_body(), root=value))
+                self.assertEqual(code, 5, value)
+                self.assertEqual(loaded["result"], "INPUT_ERROR")
+                self.assertEqual(loaded["reason"], "ticket root is not a directory")
+                self.assertEqual(loaded["executed_red_green"], "NOT_TESTED")
+            parent = os.path.join(directory, "parent")
+            os.mkdir(parent)
+            child = os.path.join(parent, "child")
+            os.mkdir(child)
+            alias = os.path.join(real, "alias")
+            os.symlink(child, alias)
+            with open(os.path.join(parent, "only_parent.py"), "w", encoding="utf-8") as handle:
+                handle.write("def test_ok():\n    assert result == 1\n")
+            code, loaded = parsed(run(body(
+                test_registration="only_parent.py::test_ok",
+            ), root=alias + "/.."))
+            self.assertNotEqual(code, 5)
+            self.assertNotIn("missing_test_name", [item["finding"] for item in loaded["findings"]])
+            code, loaded = parsed(run(body(
+                test_registration="only_parent.py::test_ok",
+            ), root=real))
+            self.assertIn("missing_test_name", [item["finding"] for item in loaded["findings"]])
+
     def test_a_registration_symlink_is_not_followed(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
