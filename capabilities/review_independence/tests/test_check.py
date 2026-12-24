@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -168,6 +169,65 @@ class Gate(unittest.TestCase):
         p = run("--version")
         self.assertEqual(p.returncode, 0)
         self.assertIn("review-independence/v1", p.stdout)
+
+    def test_symlink_receipt_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            outside = base / "outside-valid.json"
+            outside.write_bytes((FIX / "receipt-valid.json").read_bytes())
+            link = base / "receipt.json"
+            link.symlink_to(outside)
+            p = run("check", "--pr-author", AUTHOR, "--pr-head-sha", HEAD,
+                    "--receipt", str(link))
+            self.assertEqual(p.returncode, 1)
+            self.assertIn("refusing symlink path", p.stdout)
+            self.assertNotIn("INDEPENDENT_AND_HEAD_BOUND", p.stdout)
+            self.assertEqual(outside.read_bytes(), (FIX / "receipt-valid.json").read_bytes())
+
+    def test_deeply_nested_receipt_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "deep-receipt.json"
+            path.write_text("[" * 100000 + "]" * 100000)
+            p = run("check", "--pr-author", AUTHOR, "--pr-head-sha", HEAD,
+                    "--receipt", str(path))
+            self.assertEqual(p.returncode, 1)
+            self.assertIn("REVIEW_INDEPENDENCE_VIOLATION", p.stdout)
+            self.assertNotIn("Traceback", p.stderr)
+            self.assertNotIn("INDEPENDENT_AND_HEAD_BOUND", p.stdout)
+
+    def test_deeply_nested_reviews_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "deep-reviews.json"
+            path.write_text("[" * 100000 + "]" * 100000)
+            p = run("reviews", "--pr-author", AUTHOR, "--pr-head-sha", HEAD,
+                    "--reviews-file", str(path))
+            self.assertEqual(p.returncode, 1)
+            self.assertIn("REVIEW_INDEPENDENCE_VIOLATION", p.stdout)
+            self.assertIn("insufficient, not PASS", p.stdout)
+            self.assertNotIn("Traceback", p.stderr)
+            moderate = Path(tmp) / "moderate-reviews.json"
+            moderate.write_text("[" * 65 + "]" * 65)
+            p = run("reviews", "--pr-author", AUTHOR, "--pr-head-sha", HEAD,
+                    "--reviews-file", str(moderate))
+            self.assertEqual(p.returncode, 1)
+            self.assertIn("REVIEW_INDEPENDENCE_VIOLATION", p.stdout)
+            self.assertIn("insufficient, not PASS", p.stdout)
+            self.assertIn("nested too deeply", p.stdout)
+            self.assertNotIn("Traceback", p.stderr)
+
+    def test_symlink_reviews_file_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            outside = base / "outside-reviews.json"
+            outside.write_bytes((FIX / "reviews-valid.json").read_bytes())
+            link = base / "reviews.json"
+            link.symlink_to(outside)
+            p = run("reviews", "--pr-author", AUTHOR, "--pr-head-sha", HEAD,
+                    "--reviews-file", str(link))
+            self.assertEqual(p.returncode, 1)
+            self.assertIn("refusing symlink path", p.stdout)
+            self.assertIn("insufficient, not PASS", p.stdout)
+            self.assertEqual(outside.read_bytes(), (FIX / "reviews-valid.json").read_bytes())
 
     def test_existing_check_contract_unchanged(self):
         # P3: the original receipt gate keeps its red/green contract.

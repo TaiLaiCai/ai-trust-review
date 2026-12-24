@@ -15,11 +15,28 @@ cannot be written into the reviewed tree, so they do not expire themselves
 """
 import argparse
 import json
+import os
 import re
+import stat
 import sys
 
 SCHEMA = "rerun-receipt/v1"
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+MAX_JSON_DEPTH = 64
+
+
+def reject_deep_json(value):
+    stack = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > MAX_JSON_DEPTH:
+            raise ValueError("JSON nested too deeply")
+        if isinstance(current, dict):
+            for child in current.values():
+                stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            for child in current:
+                stack.append((child, depth + 1))
 
 
 def _no_duplicate_keys(pairs):
@@ -31,9 +48,43 @@ def _no_duplicate_keys(pairs):
     return dict(pairs)
 
 
+def read_regular_bytes(path):
+    """Read a regular file. A symlink last component is unreadable, never PASS.
+
+    lstat does not follow the final component. Parent directories stay
+    caller-selected.
+    """
+    try:
+        mode = os.lstat(path).st_mode
+    except OSError:
+        raise
+    if stat.S_ISLNK(mode):
+        raise ValueError("refusing symlink path")
+    if not stat.S_ISREG(mode):
+        raise ValueError("path must be a regular file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("path must be a regular file")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
 def load_receipt(path):
-    with open(path, "rb") as handle:
-        return json.loads(handle.read().decode("utf-8"), object_pairs_hook=_no_duplicate_keys)
+    try:
+        data = json.loads(read_regular_bytes(path).decode("utf-8"), object_pairs_hook=_no_duplicate_keys)
+    except RecursionError as error:
+        raise ValueError("JSON nested too deeply") from error
+    reject_deep_json(data)
+    return data
 
 
 def check(pr_author, pr_head_sha, producers, receipts):
@@ -47,7 +98,7 @@ def check(pr_author, pr_head_sha, producers, receipts):
     for path in receipts:
         try:
             data = load_receipt(path)
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError, json.JSONDecodeError, RecursionError) as exc:
             problems.append("%s: unreadable or invalid JSON (%s)" % (path, exc))
             continue
         if not isinstance(data, dict) or data.get("schema_version") != SCHEMA:
@@ -92,9 +143,9 @@ def check_reviews(pr_author, pr_head_sha, producers, path):
     if usage:
         return 2, "USAGE", usage
     try:
-        with open(path, "rb") as handle:
-            payload = json.loads(handle.read().decode("utf-8"))
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        payload = json.loads(read_regular_bytes(path).decode("utf-8"))
+        reject_deep_json(payload)
+    except (OSError, ValueError, json.JSONDecodeError, RecursionError) as exc:
         return 1, "REVIEW_INDEPENDENCE_VIOLATION", [
             "%s: reviews payload unreadable or invalid JSON (%s) (insufficient, not PASS)"
             % (path, exc)
