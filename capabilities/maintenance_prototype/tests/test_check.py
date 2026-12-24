@@ -303,6 +303,48 @@ class RealAssertionTests(unittest.TestCase):
         # 文档自恰：example 原样可再通过检查（防止手改文档后未复跑）
         self.assertEqual(run_check(EXAMPLE).returncode, 0)
 
+    def test_symlink_prototype_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, "prototype.json")
+            with open(EXAMPLE, "rb") as src, open(target, "wb") as dst:
+                dst.write(src.read())
+            with open(target, "rb") as handle:
+                before = handle.read()
+            link = os.path.join(tmp, "proto-link.json")
+            os.symlink(target, link)
+            r = run_check(link)
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+            out = json.loads(r.stdout)
+            self.assertEqual(out["verdict"], "FAIL")
+            self.assertIn("symbolic link", out["reason"])
+            with open(target, "rb") as handle:
+                self.assertEqual(handle.read(), before)
+            parent = os.path.join(tmp, "parent-real")
+            os.makedirs(parent)
+            nested = os.path.join(parent, "prototype.json")
+            with open(EXAMPLE, "rb") as src, open(nested, "wb") as dst:
+                dst.write(src.read())
+            alias = os.path.join(tmp, "parent-link")
+            os.symlink(parent, alias)
+            r = run_check(os.path.join(alias, "prototype.json"))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_fifo_and_deep_prototype_are_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fifo = os.path.join(tmp, "proto.fifo")
+            os.mkfifo(fifo)
+            r = run_check(fifo)
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+            self.assertNotIn("Traceback", r.stderr)
+            deep = os.path.join(tmp, "deep.json")
+            with open(deep, "w", encoding="utf-8") as handle:
+                handle.write("[" * 65 + "]" * 65)
+            r = run_check(deep)
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+            out = json.loads(r.stdout)
+            self.assertIn("nested too deeply", out["reason"])
+            self.assertNotIn("Traceback", r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

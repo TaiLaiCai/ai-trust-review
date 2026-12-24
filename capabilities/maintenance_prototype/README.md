@@ -4,7 +4,7 @@ Issue APO-4（C3）的最小原子能力：只读校验一份「独立维护原�
 
 ## 冻结契约
 
-输入是操作员选定的现有 `prototype.json`（≤1MiB、UTF-8、重复 JSON 键拒绝）。顶层仅允许 `schema_version="maintenance-prototype/v1"`、`retention`、`counterexamples`、`incidents`。
+输入是操作员选定的现有 `prototype.json`（≤1MiB、UTF-8、重复 JSON 键拒绝）。调用方点名的路径最后一段必须是普通文件；最后一段是符号链接或非普通文件时退出 2，不跟随链接。父目录符号链接仍由调用方选择。JSON 嵌套超过 64 层时退出 2，不打印 traceback。顶层仅允许 `schema_version="maintenance-prototype/v1"`、`retention`、`counterexamples`、`incidents`。
 
 - `retention`：仅 `repo` 与 `ref`。`repo` 必须是绝对路径或远端 URL（`http(s)://`、`git@`），相对路径拒绝（exit 2）；绝对路径若落在本仓库之内 → 边界违反（exit 1）。
 - `counterexamples`：恰好 4 项，且 id 集合冻结为 v1 四项：`author-role-spoof`、`outer-pass-inner-fail`、`cross-missing-evidence`、`unasserted-promotion`（替换或缺失任一 → exit 2）。每项仅 `id`（`^[0-9a-z][0-9a-z-]{0,63}$`，全局唯一）、`hazard`（非空 ≤256 字节）、`red`、`green` 回执。`red.exit_code` 必须非零，`green.exit_code` 必须为 0——红绿两端都要有真实断言记录。

@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import sys
 
 SCHEMA = "maintenance-prototype/v1"
@@ -34,6 +35,7 @@ RETENTION_DIR_NAME = "retention"
 # 跟随目录符号链接后必须有上限，避免别名指向宿主大树时扫描停不下来。
 MAX_RETENTION_SCAN_DIRS = 4096
 MAX_RETENTION_SCAN_ENTRIES = 65536
+MAX_DOC_JSON_DEPTH = 64
 
 
 class ContractError(Exception):
@@ -81,17 +83,68 @@ def check_receipt(obj, where, expect_zero):
             raise ContractError("%s.%s must be 64 lowercase hex" % (where, key))
 
 
-def load_doc(path):
+def json_depth_exceeds(value, limit=MAX_DOC_JSON_DEPTH):
+    stack = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > limit:
+            return True
+        if isinstance(current, dict):
+            for child in current.values():
+                stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            for child in current:
+                stack.append((child, depth + 1))
+    return False
+
+
+def read_regular_bytes(path):
+    """Read one caller-named prototype file. The last component must be a regular file.
+
+    Parent directories stay caller-selected: on some hosts /tmp and /var are
+    symlinks, so refusing every ancestor would reject ordinary paths.
+    """
     try:
-        raw = open(path, "rb").read()
+        mode = os.lstat(path).st_mode
     except FileNotFoundError:
         raise ContractError("prototype not found: %s" % path) from None
+    except OSError as e:
+        raise ContractError("cannot read prototype: %s" % e) from None
+    if stat.S_ISLNK(mode):
+        raise ContractError("prototype must not be a symbolic link")
+    if not stat.S_ISREG(mode):
+        raise ContractError("prototype path must be a regular file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as e:
+        raise ContractError("cannot read prototype: %s" % e) from None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ContractError("prototype path must be a regular file")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
+def load_doc(path):
+    raw = read_regular_bytes(path)
     if len(raw) > MAX_DOC_BYTES:
         raise ContractError("prototype exceeds 1MiB")
     try:
         doc = json.loads(raw.decode("utf-8"), object_pairs_hook=no_dup_keys)
+    except RecursionError:
+        raise ContractError("prototype JSON is nested too deeply") from None
     except (UnicodeDecodeError, json.JSONDecodeError, ContractError) as e:
         raise ContractError("invalid prototype JSON: %s" % e)
+    if json_depth_exceeds(doc):
+        raise ContractError("prototype JSON is nested too deeply")
     if not isinstance(doc, dict):
         raise ContractError("prototype must be an object")
     return doc

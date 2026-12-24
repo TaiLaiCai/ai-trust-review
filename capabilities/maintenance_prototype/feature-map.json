@@ -3,7 +3,7 @@
   "version": "v1",
   "features": {
     "contract": [
-      "prototype.json: UTF-8, <=1MiB, no duplicate JSON keys, top-level keys exactly schema_version/retention/counterexamples/incidents",
+      "prototype.json: UTF-8, <=1MiB, no duplicate JSON keys, top-level keys exactly schema_version/retention/counterexamples/incidents; last path component must be a regular file (symlink or non-regular -> exit 2); JSON nested past 64 -> exit 2",
       "schema_version=maintenance-prototype/v1",
       "counterexamples: exactly 4 items, ids frozen to the v1 set (author-role-spoof, outer-pass-inner-fail, cross-missing-evidence, unasserted-promotion); replaced/missing ids -> exit 2",
       "red receipt must record nonzero exit_code; green receipt must record exit_code 0",
@@ -51,7 +51,9 @@
         "test_unknown_field_rejected",
         "test_wrong_schema_version",
         "test_missing_one_frozen_id_rejected",
-        "test_replaced_counterexample_ids_rejected"
+        "test_replaced_counterexample_ids_rejected",
+        "test_symlink_prototype_is_refused",
+        "test_fifo_and_deep_prototype_are_refused"
       ]
     },
     {
