@@ -46,6 +46,22 @@
         "test_nested_file_and_inert_content"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/evidence_package/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
+    },
+    {
+      "id": "ci-window",
+      "command": "python3 -m unittest capabilities/evidence_package/tests/test_ci_window.py -q",
+      "expected": "a pasted seven-day success streak stays runs_not_observed with window_met false and gate_window_met NOT_TESTED; the day count is still reported; a red day, a gap, two flips, or a green rerun keeps the red id; pull_request failures do not count as a business pass; m2_granted stays false; the payload is not executed",
+      "tests": [
+        "test_seven_shanghai_days_do_not_grant_m2",
+        "test_a_red_day_ends_the_streak_and_stays_listed",
+        "test_a_missing_day_and_an_unfinished_run_are_not_healthy",
+        "test_two_flips_in_fourteen_days_and_a_green_rerun_stay_red",
+        "test_a_pull_request_failure_does_not_restart_the_gate_window",
+        "test_pull_request_successes_are_not_the_gate_window",
+        "test_a_dispatch_or_other_branch_does_not_fill_a_gate_day",
+        "test_a_short_log_exits_one"
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest capabilities/evidence_package/tests/test_ci_window.py -q; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     }
   ],
   "independent_verification": {
