@@ -207,7 +207,7 @@ class EmbeddedInstructionTest(unittest.TestCase):
 
     def test_a_long_base64_alphabet_run_finishes(self):
         started = time.monotonic()
-        code, loaded = parsed("A" * 16000, executed=False)
+        code, loaded = parsed("A" * 200000, executed=False)
         elapsed = time.monotonic() - started
         self.assertEqual(code, 0)
         self.assertEqual(loaded["findings"], [])
