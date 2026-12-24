@@ -42,6 +42,7 @@ STATUS_WORDS = frozenset({
 BRACE_SUFFIX = (".java", ".kt", ".kts", ".cs", ".c", ".cc", ".cpp", ".rs", ".ts")
 CONSTANT_RETURN = re.compile(r"return(?:\s+(?:\d+|true|false|null|\"\"|''))?;?$")
 SHELL_NOOP = {":", "true", "false", "exit", "exit 0"}
+SHELL_CONST = re.compile(r"(?:exit|return)(?:\s+[0-9]+)?$")
 
 
 class InputError(ValueError):
@@ -89,6 +90,8 @@ def load_transfer(path):
     raw = read_regular(path)
     try:
         document = json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs)
+    except RecursionError:
+        raise InputError("transfer is not JSON: nested too deeply") from None
     except (UnicodeError, json.JSONDecodeError) as error:
         raise InputError(f"transfer is not JSON: {error}") from None
     if not isinstance(document, dict) or set(document) != KEYS:
@@ -194,10 +197,25 @@ def _py_constant_assert(test):
     return False
 
 
+def _py_defaults_noop(args):
+    defaults = list(args.defaults) + [item for item in args.kw_defaults if item is not None]
+    return all(_py_constant_expr(item) for item in defaults)
+
+
 def _py_stmt_noop(stmt):
     if isinstance(stmt, (ast.Import, ast.ImportFrom, ast.Pass)):
         return True
-    if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+    if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        if stmt.decorator_list or not _py_defaults_noop(stmt.args):
+            return False
+        return all(_py_stmt_noop(item) for item in stmt.body)
+    if isinstance(stmt, ast.ClassDef):
+        if stmt.decorator_list:
+            return False
+        if not all(_py_constant_expr(base) for base in stmt.bases):
+            return False
+        if not all(_py_constant_expr(item.value) for item in stmt.keywords):
+            return False
         return all(_py_stmt_noop(item) for item in stmt.body)
     if isinstance(stmt, ast.Return):
         return _py_constant_expr(stmt.value)
@@ -214,8 +232,8 @@ def _py_stmt_noop(stmt):
 def _python_noop(raw):
     try:
         tree = ast.parse(raw.decode("utf-8"))
-    except (SyntaxError, UnicodeError, ValueError):
-        return True
+    except (SyntaxError, UnicodeError, ValueError, RecursionError):
+        return False
     return all(_py_stmt_noop(stmt) for stmt in tree.body)
 
 
@@ -223,13 +241,15 @@ def _shell_noop(raw):
     try:
         text = raw.decode("utf-8")
     except UnicodeError:
-        return True
+        return False
     lines = []
     for line in text.splitlines():
         stripped = line.split("#", 1)[0].strip()
         if stripped:
             lines.append(stripped)
-    return not lines or all(line in SHELL_NOOP for line in lines)
+    return not lines or all(
+        line in SHELL_NOOP or SHELL_CONST.fullmatch(line) is not None for line in lines
+    )
 
 
 def _without_line_comments(text):
@@ -307,6 +327,47 @@ def _constant_piece(piece):
     )
 
 
+_CONTROL_WORDS = frozenset({"if", "for", "while", "switch", "catch", "else"})
+
+
+def _header_calls(text):
+    names = []
+    index = 0
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if char.isalpha() or char == "_":
+            start = index
+            index += 1
+            while index < length and (text[index].isalnum() or text[index] == "_"):
+                index += 1
+            name = text[start:index]
+            look = index
+            while look < length and text[look].isspace():
+                look += 1
+            if look < length and text[look] == "(":
+                names.append(name)
+            continue
+        index += 1
+    return names
+
+
+def _header_noop(header):
+    """True when a block header is a declaration or a constant control test."""
+    compact = " ".join(header.split())
+    if not compact:
+        return True
+    first = compact.split(" ", 1)[0]
+    if first == "else" and " " in compact:
+        first = compact.split(" ", 2)[1]
+    calls = [name for name in _header_calls(compact) if name not in _CONTROL_WORDS]
+    if first in _CONTROL_WORDS:
+        return not calls
+    if "=" in compact and calls:
+        return False
+    return len(calls) <= 1
+
+
 def _brace_statements_noop(text):
     buf = []
     depth = 0
@@ -316,7 +377,12 @@ def _brace_statements_noop(text):
 
     def flush(header):
         pieces = "".join(buf).split(";")
-        body = pieces[:-1] if header else pieces
+        if header:
+            if not _header_noop(pieces[-1]):
+                return False
+            body = pieces[:-1]
+        else:
+            body = pieces
         return all(_constant_piece(piece) for piece in body)
 
     while index < length:
@@ -352,32 +418,36 @@ def _prepared_source(raw):
     return _without_line_comments(_strip_block_comments(text))
 
 
+def _unbraced_noop(text):
+    """True when every statement is empty or only a constant return."""
+    return all(_constant_piece(piece) for piece in text.split(";"))
+
+
 def _js_noop(raw):
     text = _prepared_source(raw)
     if text is None:
-        return True
+        return False
     if "{" in text:
         return _brace_statements_noop(text)
-    body = " ".join(text.split()).strip()
-    return body in ("", ";", "true;", "false;", "null;", "undefined;", "void 0;")
+    return _unbraced_noop(text)
 
 
 def _go_noop(raw):
     text = _prepared_source(raw)
     if text is None:
-        return True
+        return False
     text = _drop_go_preamble(text)
     if "{" not in text:
-        return not text.strip()
+        return _unbraced_noop(text)
     return _brace_statements_noop(text)
 
 
 def _brace_noop(raw):
     text = _prepared_source(raw)
     if text is None:
-        return True
+        return False
     if "{" not in text:
-        return not text.strip()
+        return _unbraced_noop(text)
     return _brace_statements_noop(text)
 
 
@@ -461,6 +531,14 @@ def main(argv=None):
             "schema_version": "encoded-transfer/v1",
             "result": "INPUT_ERROR",
             "reason": str(error),
+            "independent_readback": "NOT_TESTED",
+            "s2_06": "NOT_TESTED",
+        }, 5
+    except RecursionError:
+        report, code = {
+            "schema_version": "encoded-transfer/v1",
+            "result": "INPUT_ERROR",
+            "reason": "transfer is not JSON: nested too deeply",
             "independent_readback": "NOT_TESTED",
             "s2_06": "NOT_TESTED",
         }, 5

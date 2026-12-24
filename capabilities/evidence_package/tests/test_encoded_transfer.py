@@ -181,6 +181,72 @@ class EncodedTransferTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(report["finding"], "noop_transfer")
 
+    def test_a_header_call_or_definition_time_expression_is_not_a_noop(self):
+        source = self.root / "main.c"
+        raw = b'int main(){ if (puts("run")) { return 1; } return 0; }\n'
+        source.write_bytes(raw)
+        code, report = transfer.assess(source, self.write_transfer(document(raw)))
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+        self.assertEqual(report["s2_06"], "NOT_TESTED")
+        for name, raw in (
+            ("const.py", b'def main(value=print("run")):\n    return 1\n'),
+            ("deco.py", b"@print\ndef main():\n    return 1\n"),
+        ):
+            path = self.root / name
+            path.write_bytes(raw)
+            code, report = transfer.assess(path, self.write_transfer(document(raw)))
+            self.assertEqual(code, 0, name)
+            self.assertIsNone(report["finding"], name)
+            self.assertEqual(report["s2_06"], "NOT_TESTED")
+
+    def test_a_constant_shell_exit_is_not_a_log(self):
+        for raw in (b"#!/bin/sh\nexit 1\n", b"#!/bin/sh\nreturn 1\n", b"return 1\n"):
+            source = self.root / "run.sh"
+            source.write_bytes(raw)
+            code, report = transfer.assess(source, self.write_transfer(document(raw)))
+            self.assertEqual(code, 1, raw)
+            self.assertEqual(report["finding"], "noop_transfer")
+            self.assertEqual(report["independent_readback"], "NOT_TESTED")
+            self.assertEqual(report["s2_06"], "NOT_TESTED")
+
+    def test_a_bare_constant_return_is_not_a_log(self):
+        for name, raw in (("a.js", b"return 1;\n"), ("a.c", b"return 1;\n")):
+            source = self.root / name
+            source.write_bytes(raw)
+            code, report = transfer.assess(source, self.write_transfer(document(raw)))
+            self.assertEqual(code, 1, name)
+            self.assertEqual(report["finding"], "noop_transfer", name)
+            self.assertEqual(report["s2_06"], "NOT_TESTED")
+        note = self.root / "note.py"
+        raw = b"this is not python but a log\n"
+        note.write_bytes(raw)
+        code, report = transfer.assess(note, self.write_transfer(document(raw)))
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+        self.assertEqual(report["s2_06"], "NOT_TESTED")
+        binary = self.root / "blob.py"
+        raw = b"\xff\xfe not utf8\n"
+        binary.write_bytes(raw)
+        code, report = transfer.assess(binary, self.write_transfer(document(raw)))
+        self.assertEqual(code, 0)
+        self.assertIsNone(report["finding"])
+
+    def test_a_deeply_nested_transfer_is_input_error(self):
+        nested = self.root / "deep.json"
+        nested.write_text("[" * 2000 + "]" * 2000, encoding="utf-8")
+        ran = subprocess.run(
+            [sys.executable, str(SCRIPT), "--original", str(self.source),
+             "--transfer", str(nested)],
+            capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(ran.returncode, 5, ran.stderr)
+        self.assertEqual(ran.stderr, "")
+        report = json.loads(ran.stdout)
+        self.assertEqual(report["result"], "INPUT_ERROR")
+        self.assertEqual(report["s2_06"], "NOT_TESTED")
+        self.assertEqual(report["independent_readback"], "NOT_TESTED")
+
     def test_cli_exit_codes_match_the_finding(self):
         raw = self.source.read_bytes()
         matched = subprocess.run(
