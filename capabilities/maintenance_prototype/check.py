@@ -31,6 +31,9 @@ MAX_INCIDENTS = 1024
 MAX_ARGV = 16
 MAX_STR = 512
 RETENTION_DIR_NAME = "retention"
+# 跟随目录符号链接后必须有上限，避免别名指向宿主大树时扫描停不下来。
+MAX_RETENTION_SCAN_DIRS = 4096
+MAX_RETENTION_SCAN_ENTRIES = 65536
 
 
 class ContractError(Exception):
@@ -159,6 +162,67 @@ def repo_root():
     return os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
+def find_retention_directories(root):
+    """Return retention directory paths reachable from root, following directory symlinks.
+
+    Only directory names are read. File bytes under those directories are not opened.
+    """
+    found = []
+    incomplete = []
+    seen = set()
+    visited_dirs = 0
+    visited_entries = 0
+    stack = [root]
+    while stack:
+        directory = stack.pop()
+        try:
+            real = os.path.realpath(directory)
+        except OSError:
+            incomplete.append(directory)
+            continue
+        if real in seen:
+            continue
+        seen.add(real)
+        visited_dirs += 1
+        if visited_dirs > MAX_RETENTION_SCAN_DIRS:
+            incomplete.append(directory)
+            break
+        try:
+            entries = list(os.scandir(directory))
+        except OSError:
+            incomplete.append(directory)
+            continue
+        stop = False
+        for entry in entries:
+            visited_entries += 1
+            if visited_entries > MAX_RETENTION_SCAN_ENTRIES:
+                incomplete.append(directory)
+                stop = True
+                break
+            if entry.name == ".git":
+                continue
+            try:
+                is_dir = entry.is_dir(follow_symlinks=True)
+            except OSError:
+                incomplete.append(entry.path)
+                continue
+            if not is_dir:
+                continue
+            try:
+                target_name = os.path.basename(os.path.realpath(entry.path))
+            except OSError:
+                incomplete.append(entry.path)
+                continue
+            # 链接自己的名字可以不是 retention；解析后的目标目录名也要核对。
+            if entry.name == RETENTION_DIR_NAME or target_name == RETENTION_DIR_NAME:
+                found.append(entry.path)
+                continue
+            stack.append(entry.path)
+        if stop:
+            break
+    return found, incomplete
+
+
 def check_boundary(retention_repo):
     """保留集必须放独立受控仓库：不得位于本仓库之内，本仓库树内不得有 retention 目录。"""
     root = repo_root()
@@ -170,12 +234,14 @@ def check_boundary(retention_repo):
         if inside:
             raise BoundaryError("retention repo must live outside this repository: %s" % retention_repo)
     # 相对路径已在契约层拒绝；http(s):// 与 git@ 形式的远端地址视为仓库外。
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d != ".git"]
-        if RETENTION_DIR_NAME in dirnames:
-            raise BoundaryError(
-                "retention directory found inside working repo: %s"
-                % os.path.join(dirpath, RETENTION_DIR_NAME))
+    # 目录符号链接要跟进去：名字不同的别名不能把 retention 目录藏出扫描范围。
+    found, incomplete = find_retention_directories(root)
+    if found:
+        raise BoundaryError(
+            "retention directory found inside working repo: %s" % found[0])
+    if incomplete:
+        raise BoundaryError(
+            "retention scan incomplete: %s" % incomplete[0])
 
 
 def main(argv=None):
