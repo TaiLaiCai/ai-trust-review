@@ -91,3 +91,31 @@ class ParseVerdictTest(unittest.TestCase):
         )
         self.assertEqual(usage.returncode, 2)
         self.assertIn("usage:", usage.stderr)
+
+    def test_symlink_file_is_refused(self):
+        comment = "## 发现\n无。\n\nVERDICT: 建议合并\n"
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "comment.md"
+            target.write_text(comment, encoding="utf-8")
+            link = Path(directory) / "comment-link.md"
+            link.symlink_to(target)
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPT), str(link)],
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+            self.assertEqual(proc.stdout, "")
+            self.assertIn("symlink", proc.stderr)
+            self.assertEqual(target.read_text(encoding="utf-8"), comment)
+            parent = Path(directory) / "parent-real"
+            parent.mkdir()
+            nested = parent / "comment.md"
+            nested.write_text(comment, encoding="utf-8")
+            alias = Path(directory) / "parent-link"
+            alias.symlink_to(parent)
+            parent_ok = subprocess.run(
+                [sys.executable, str(SCRIPT), str(alias / "comment.md")],
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(parent_ok.returncode, 0, parent_ok.stderr)
+            self.assertEqual(parent_ok.stdout, "建议合并\n")

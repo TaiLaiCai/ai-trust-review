@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Extract the single pre-review verdict line. This does not approve or grade."""
+import os
+import stat
 import sys
-from pathlib import Path
 
 VERDICTS = ("建议合并", "需修改", "阻塞")
 PREFIX = "VERDICT:"
@@ -28,13 +29,43 @@ def parse_verdict(text):
     return found[0]
 
 
+def read_regular_text(path):
+    """Read one caller-named file. The last component must be a regular file.
+
+    Parent directories stay caller-selected: on some hosts /tmp and /var are
+    symlinks, so refusing every ancestor would reject ordinary paths.
+    """
+    try:
+        mode = os.lstat(path).st_mode
+    except OSError:
+        raise
+    if stat.S_ISLNK(mode):
+        raise OSError("refusing symlink input path")
+    if not stat.S_ISREG(mode):
+        raise OSError("input path must be a regular file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("input path must be a regular file")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks).decode("utf-8")
+    finally:
+        os.close(fd)
+
+
 def main(argv):
     if len(argv) > 2:
         print("usage: parse_verdict.py [FILE]", file=sys.stderr)
         return 2
     if len(argv) == 2:
         try:
-            text = Path(argv[1]).read_text(encoding="utf-8")
+            text = read_regular_text(argv[1])
         except (OSError, UnicodeError) as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 2
