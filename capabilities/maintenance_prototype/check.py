@@ -31,6 +31,9 @@ MAX_INCIDENTS = 1024
 MAX_ARGV = 16
 MAX_STR = 512
 RETENTION_DIR_NAME = "retention"
+# 跟随目录符号链接后必须有上限，避免别名指向宿主大树时扫描停不下来。
+MAX_RETENTION_SCAN_DIRS = 4096
+MAX_RETENTION_SCAN_ENTRIES = 65536
 
 
 class ContractError(Exception):
@@ -167,6 +170,8 @@ def find_retention_directories(root):
     found = []
     incomplete = []
     seen = set()
+    visited_dirs = 0
+    visited_entries = 0
     stack = [root]
     while stack:
         directory = stack.pop()
@@ -178,12 +183,22 @@ def find_retention_directories(root):
         if real in seen:
             continue
         seen.add(real)
+        visited_dirs += 1
+        if visited_dirs > MAX_RETENTION_SCAN_DIRS:
+            incomplete.append(directory)
+            break
         try:
             entries = list(os.scandir(directory))
         except OSError:
             incomplete.append(directory)
             continue
+        stop = False
         for entry in entries:
+            visited_entries += 1
+            if visited_entries > MAX_RETENTION_SCAN_ENTRIES:
+                incomplete.append(directory)
+                stop = True
+                break
             if entry.name == ".git":
                 continue
             try:
@@ -203,6 +218,8 @@ def find_retention_directories(root):
                 found.append(entry.path)
                 continue
             stack.append(entry.path)
+        if stop:
+            break
     return found, incomplete
 
 

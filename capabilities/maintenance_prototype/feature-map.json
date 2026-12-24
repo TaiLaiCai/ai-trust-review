@@ -63,6 +63,7 @@
         "test_no_retention_directory_in_repo",
         "test_retention_dir_behind_symlink_rejected_by_check",
         "test_retention_dir_inside_repo_rejected_by_check",
+        "test_retention_scan_budget_fails_closed",
         "test_symlink_cycle_without_retention_still_passes",
         "test_symlink_to_retention_directory_itself_rejected",
         "test_symlink_without_retention_still_passes",

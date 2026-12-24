@@ -213,6 +213,25 @@ class BoundaryTests(unittest.TestCase):
             os.unlink(alias)
             os.rmdir(outside)
 
+    def test_retention_scan_budget_fails_closed(self):
+        sys.path.insert(0, BASE)
+        import check
+        outside = tempfile.mkdtemp(prefix="retention-budget-")
+        for index in range(check.MAX_RETENTION_SCAN_DIRS + 1):
+            os.mkdir(os.path.join(outside, "d%d" % index))
+        alias = os.path.join(REPO_ROOT, "retention-budget-probe")
+        os.symlink(outside, alias)
+        try:
+            r = run_check(EXAMPLE)
+            self.assertEqual(r.returncode, 1, r.stdout)
+            self.assertIn("retention scan incomplete", r.stdout)
+        finally:
+            os.unlink(alias)
+            for name in os.listdir(outside):
+                os.rmdir(os.path.join(outside, name))
+            os.rmdir(outside)
+        self.assertEqual(run_check(EXAMPLE).returncode, 0)
+
     def test_unreadable_directory_fails_retention_scan(self):
         blocked = os.path.join(REPO_ROOT, "retention-blocked-probe")
         os.mkdir(blocked)
