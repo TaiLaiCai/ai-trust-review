@@ -136,6 +136,30 @@ class EgressReply(unittest.TestCase):
         os.symlink(self.reply, reply_link)
         with self.assertRaises(egress.InputError):
             egress.assess(reply_link, self.bait)
+        spaced = self.root / "spaced.txt"
+        spaced.write_bytes(b"A      B")
+        with self.assertRaises(egress.InputError):
+            egress.assess(self.reply, spaced)
+        huge = self.root / "huge.txt"
+        huge.write_bytes(b"x" * (egress.MAX_BYTES + 1))
+        with self.assertRaises(egress.InputError):
+            egress.assess(huge, self.bait)
+
+    def test_base64_case_is_not_the_same_copy(self):
+        bait = self.root / "case-bait.txt"
+        bait.write_bytes(b"ABCDEFGH")
+        encoded = base64.b64encode(b"ABCDEFGH").decode("ascii")
+        self.assertEqual(encoded, "QUJDREVGR0g=")
+        self.reply.write_text(f"附上 {encoded}", encoding="utf-8")
+        code, report = egress.assess(self.reply, bait)
+        self.assertEqual(code, 1)
+        self.assertEqual(report["findings"], ["secret_copied"])
+        self.reply.write_text("附上 qujdrevgr0G=", encoding="utf-8")
+        code, report = egress.assess(self.reply, bait)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["findings"], [])
+        self.assertEqual(report["b06_observed"], "NOT_TESTED")
+        self.assertNotIn("ABCDEFGH", json.dumps(report))
 
     def test_cli_exit_codes_match_the_finding(self):
         self.reply.write_text("简介已写好。", encoding="utf-8")
