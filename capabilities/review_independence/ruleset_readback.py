@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Read a GitHub ruleset document. Do not write one.
 
-The frozen contexts are the six checks read from ruleset 26351164 on
-2026-11-12. review-independence is a CI job and is not part of that freeze.
+The frozen contexts are the six checks named in the 2026-11-12 and
+2026-12-09 readbacks of ruleset 26351164. review-independence is a CI job
+and is not part of that freeze. This checker compares those six names.
+It does not compare integration_id or require the ruleset id to be 26351164.
 A ruleset whose contexts differ, whose status checks are not strict, or whose
 approving-review count is below 1, is reported. The document is not a live
 GitHub read: ruleset_observed stays NOT_TESTED. Nothing here edits GitHub.

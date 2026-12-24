@@ -1,9 +1,9 @@
 {
   "capability": "review_independence",
   "schema": "review-independence/v1",
-  "input": "rerun-receipt/v1 JSON files (runner.account + head_sha) and the GitHub PR Review API payload (reviews subcommand)",
+  "input": "rerun-receipt/v1 JSON files (runner.account + head_sha), the GitHub PR Review API payload (reviews subcommand), and a local GitHub ruleset JSON document for ruleset_readback.py",
   "scope": "receipt author and head binding only; platform review author/state/commit_id binding via the reviews subcommand; a ruleset document is read and not written; a matching paste is not the live ruleset; no approval granting, no ruleset writes",
-  "exit_codes": {"0": "INDEPENDENT_AND_HEAD_BOUND", "1": "REVIEW_INDEPENDENCE_VIOLATION or insufficient receipt", "2": "USAGE"},
+  "exit_codes": {"0": "INDEPENDENT_AND_HEAD_BOUND for check.py; ruleset_readback.py does not exit 0", "1": "REVIEW_INDEPENDENCE_VIOLATION or insufficient receipt for check.py; ruleset_readback.py read the document and ruleset_observed stays NOT_TESTED", "2": "USAGE", "5": "ruleset_readback.py INPUT_ERROR"},
   "independent_verification": {
     "status": "NOT_TESTED",
     "verifier": null,

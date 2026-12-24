@@ -1,8 +1,8 @@
 """A ruleset document is read, not written.
 
-The frozen six checks are the 2026-11-12 readback. review-independence stays
-outside that freeze. A matching strict ruleset with one approving review does
-not grant a stage.
+The frozen six checks are the names in the 2026-11-12 and 2026-12-09
+readbacks. review-independence stays outside that freeze. A matching strict
+ruleset with one approving review does not grant a stage.
 """
 import importlib.util
 import json
@@ -136,9 +136,51 @@ class RulesetReadback(unittest.TestCase):
         self.assertEqual(json.loads(missing.stdout)["s2_judgment"], "NOT_TESTED")
 
     def test_a_deeply_nested_document_is_input_error(self):
-        raw = ("{\"a\":" * 2000 + "1" + "}" * 2000).encode()
+        raw = ("[" * 100000 + "1" + "]" * 100000).encode()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "deep.json"
+            path.write_bytes(raw)
+            proc = subprocess.run(
+                [sys.executable, str(HERE / "ruleset_readback.py"), str(path)],
+                capture_output=True, text=True, timeout=10,
+            )
+        self.assertEqual(proc.returncode, 5)
+        report = json.loads(proc.stdout)
+        self.assertEqual(report["result"], "INPUT_ERROR")
+        self.assertEqual(report["reason"], "ruleset is nested too deeply")
+        self.assertEqual(report["ruleset_written"], False)
+        self.assertEqual(proc.stderr, "")
+
+    def test_a_parent_symlink_still_reads_the_regular_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            real = root / "real"
+            real.mkdir()
+            target = real / "ruleset.json"
+            target.write_bytes(document())
+            parent = root / "parent"
+            os.symlink(real, parent)
+            proc = subprocess.run(
+                [sys.executable, str(HERE / "ruleset_readback.py"), str(parent / "ruleset.json")],
+                capture_output=True, text=True, timeout=10,
+            )
+        self.assertEqual(proc.returncode, 1)
+        report = json.loads(proc.stdout)
+        self.assertEqual(report["findings"], ["ruleset_not_observed"])
+        self.assertEqual(report["ruleset_observed"], "NOT_TESTED")
+
+    def test_duplicate_keys_and_a_nul_path_exit_five(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "dup.json"
+            path.write_text('{"id":26351164,"id":1,"enforcement":"active","rules":[]}', encoding="utf-8")
+            proc = subprocess.run(
+                [sys.executable, str(HERE / "ruleset_readback.py"), str(path)],
+                capture_output=True, text=True, timeout=10,
+            )
+        self.assertEqual(proc.returncode, 5)
+        self.assertEqual(json.loads(proc.stdout)["reason"], "duplicate JSON key")
         with self.assertRaises(readback.InputError):
-            readback.assess(raw)
+            readback._read("foo\x00.json")
 
 
 if __name__ == "__main__":
