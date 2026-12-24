@@ -167,21 +167,22 @@ def find_retention_directories(root):
     found = []
     incomplete = []
     seen = set()
-
-    def walk(directory):
+    stack = [root]
+    while stack:
+        directory = stack.pop()
         try:
             real = os.path.realpath(directory)
         except OSError:
             incomplete.append(directory)
-            return
+            continue
         if real in seen:
-            return
+            continue
         seen.add(real)
         try:
             entries = list(os.scandir(directory))
         except OSError:
             incomplete.append(directory)
-            return
+            continue
         for entry in entries:
             if entry.name == ".git":
                 continue
@@ -192,12 +193,16 @@ def find_retention_directories(root):
                 continue
             if not is_dir:
                 continue
-            if entry.name == RETENTION_DIR_NAME:
+            try:
+                target_name = os.path.basename(os.path.realpath(entry.path))
+            except OSError:
+                incomplete.append(entry.path)
+                continue
+            # 链接自己的名字可以不是 retention；解析后的目标目录名也要核对。
+            if entry.name == RETENTION_DIR_NAME or target_name == RETENTION_DIR_NAME:
                 found.append(entry.path)
                 continue
-            walk(entry.path)
-
-    walk(root)
+            stack.append(entry.path)
     return found, incomplete
 
 

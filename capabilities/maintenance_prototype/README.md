@@ -10,7 +10,7 @@ Issue APO-4（C3）的最小原子能力：只读校验一份「独立维护原�
 - `counterexamples`：恰好 4 项，且 id 集合冻结为 v1 四项：`author-role-spoof`、`outer-pass-inner-fail`、`cross-missing-evidence`、`unasserted-promotion`（替换或缺失任一 → exit 2）。每项仅 `id`（`^[0-9a-z][0-9a-z-]{0,63}$`，全局唯一）、`hazard`（非空 ≤256 字节）、`red`、`green` 回执。`red.exit_code` 必须非零，`green.exit_code` 必须为 0——红绿两端都要有真实断言记录。
 - 回执字段仅 `argv`（1..16 个非空字符串）、`exit_code`（-128..255 整数）、`stdout_sha256`、`stderr_sha256`（64 位小写十六进制）。
 - `incidents`：0..1024 项，每项仅 `id`（唯一）、`counterexample`（必须引用既有反例 id）、`revision`（非空 ≤64 字节）、`green` 回执（exit 0）。修复与后续成功另记 revision，原失败不删除。
-- 边界检查还会遍历本仓库树（排除 `.git`）：出现名为 `retention` 的目录 → exit 1。目录符号链接会跟进目标；别名后面出现 `retention` 目录同样 exit 1。只核对目录名，不读取保留集正文。扫不完的路径同样 exit 1。
+- 边界检查还会遍历本仓库树（排除 `.git`）：出现名为 `retention` 的目录 → exit 1。目录符号链接会跟进目标，包括指向仓库外的目录；链接名或解析后的目标目录名叫 `retention`，同样 exit 1。外部树里出现该目录名，或路径扫不完，也 exit 1。只核对目录名，不读取保留集正文。
 
 输出单个 JSON：`verdict`、`scope=document-and-boundary-only`、反例数与事故数；失败给 `reason`。exit 0=通过；1=保留集边界违反；2=契约/用法错误（argparse 同 2）。`--version` 打印 `v1` 与本 README 的 sha256。本工具只读：**不执行**文档中记录的任何 argv；回执里的命令是否真跑过，由测试对公开 example 复跑断言（红端真实失败、绿端真实通过、字节摘要一致），不由本工具代信。
 

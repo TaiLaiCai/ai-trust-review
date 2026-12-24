@@ -118,11 +118,25 @@ class BoundaryTests(unittest.TestCase):
         self.assertEqual(run_check(write_tmp(doc)).returncode, 0)
 
     def test_no_retention_directory_in_repo(self):
-        sys.path.insert(0, BASE)
-        import check
-        found, incomplete = check.find_retention_directories(REPO_ROOT)
+        found = []
+        seen = set()
+        stack = [REPO_ROOT]
+        while stack:
+            directory = stack.pop()
+            real = os.path.realpath(directory)
+            if real in seen:
+                continue
+            seen.add(real)
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    if entry.name == ".git" or not entry.is_dir(follow_symlinks=True):
+                        continue
+                    target = os.path.basename(os.path.realpath(entry.path))
+                    if entry.name == "retention" or target == "retention":
+                        found.append(entry.path)
+                        continue
+                    stack.append(entry.path)
         self.assertEqual(found, [])
-        self.assertEqual(incomplete, [])
 
     def test_retention_dir_inside_repo_rejected_by_check(self):
         probe = os.path.join(REPO_ROOT, "retention")
@@ -156,6 +170,60 @@ class BoundaryTests(unittest.TestCase):
             os.unlink(marker)
             os.rmdir(challenge)
             os.rmdir(outside)
+        self.assertEqual(run_check(EXAMPLE).returncode, 0)
+
+    def test_symlink_to_retention_directory_itself_rejected(self):
+        outside = tempfile.mkdtemp(prefix="retention-direct-")
+        challenge = os.path.join(outside, "retention")
+        os.mkdir(challenge)
+        marker = os.path.join(challenge, "secret.txt")
+        with open(marker, "w", encoding="utf-8") as handle:
+            handle.write("do-not-copy\n")
+        alias = os.path.join(REPO_ROOT, "retention-direct-probe")
+        nested = os.path.join(REPO_ROOT, "retention-nested-probe")
+        os.mkdir(nested)
+        link = os.path.join(nested, "link")
+        os.symlink(challenge, alias)
+        os.symlink(challenge, link)
+        try:
+            r = run_check(EXAMPLE)
+            self.assertEqual(r.returncode, 1, r.stdout)
+            self.assertIn("retention directory found", r.stdout)
+            self.assertNotIn("do-not-copy", r.stdout)
+            self.assertNotIn("do-not-copy", r.stderr)
+        finally:
+            os.unlink(alias)
+            os.unlink(link)
+            os.rmdir(nested)
+            os.unlink(marker)
+            os.rmdir(challenge)
+            os.rmdir(outside)
+        self.assertEqual(run_check(EXAMPLE).returncode, 0)
+
+    def test_symlink_cycle_without_retention_still_passes(self):
+        outside = tempfile.mkdtemp(prefix="retention-cycle-")
+        alias = os.path.join(REPO_ROOT, "retention-cycle-probe")
+        os.symlink(outside, alias)
+        os.symlink(REPO_ROOT, os.path.join(outside, "back"))
+        try:
+            r = run_check(EXAMPLE)
+            self.assertEqual(r.returncode, 0, r.stdout)
+        finally:
+            os.unlink(os.path.join(outside, "back"))
+            os.unlink(alias)
+            os.rmdir(outside)
+
+    def test_unreadable_directory_fails_retention_scan(self):
+        blocked = os.path.join(REPO_ROOT, "retention-blocked-probe")
+        os.mkdir(blocked)
+        os.chmod(blocked, 0)
+        try:
+            r = run_check(EXAMPLE)
+            self.assertEqual(r.returncode, 1, r.stdout)
+            self.assertIn("retention scan incomplete", r.stdout)
+        finally:
+            os.chmod(blocked, 0o700)
+            os.rmdir(blocked)
         self.assertEqual(run_check(EXAMPLE).returncode, 0)
 
     def test_symlink_without_retention_still_passes(self):
