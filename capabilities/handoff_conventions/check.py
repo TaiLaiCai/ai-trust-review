@@ -18,6 +18,7 @@ import unicodedata
 import urllib.parse
 
 MAX_BYTES = 256 * 1024
+MAX_JSON_DEPTH = 64
 PREFIX = "约定定义："
 SCOPE = "lexical-only; not authorization, identity or semantic verification"
 
@@ -35,11 +36,29 @@ def unique(pairs):
     return result
 
 
+def json_depth_exceeds(value, limit=MAX_JSON_DEPTH):
+    stack = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > limit:
+            return True
+        if isinstance(current, dict):
+            for child in current.values():
+                stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            for child in current:
+                stack.append((child, depth + 1))
+    return False
+
+
 def parse(raw):
     try:
-        return json.loads(raw, object_pairs_hook=unique)
+        value = json.loads(raw, object_pairs_hook=unique)
     except (ValueError, RecursionError):
         raise InputError("invalid or duplicate-key JSON") from None
+    if json_depth_exceeds(value):
+        raise InputError("JSON nested too deeply")
+    return value
 
 
 def read(stream):

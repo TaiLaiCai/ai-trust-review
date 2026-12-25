@@ -25,13 +25,23 @@
     {
       "id": "fail-closed",
       "command": "python3 -m unittest discover -s capabilities/handoff_conventions/tests -v",
-      "expected": "undefined, recursive, duplicate, encoded, invalid, and symlink inputs block",
+      "expected": "undefined, recursive, duplicate, encoded, invalid, nested past 64 levels, and symlink inputs block",
       "tests": [
         "Contract",
         "test_an_encoded_term_is_still_undefined",
-        "test_symlink_handoff_or_terms_are_input_errors"
+        "test_symlink_handoff_or_terms_are_input_errors",
+        "test_nested_terms_and_definition_json_fail_closed"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/handoff_conventions/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
+    },
+    {
+      "id": "json-depth-cap",
+      "command": "python3 -m unittest capabilities.handoff_conventions.tests.test_check.Contract.test_nested_terms_and_definition_json_fail_closed -v",
+      "expected": "terms or definition JSON nested 65 levels exits 5 INPUT_ERROR as nested too deeply; 64 levels still reach schema; 100000 levels stay INPUT_ERROR without traceback; defined fixture still exits 0 and undefined fixture still exits 3",
+      "tests": [
+        "test_nested_terms_and_definition_json_fail_closed"
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest capabilities.handoff_conventions.tests.test_check.Contract.test_nested_terms_and_definition_json_fail_closed -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     }
   ],
   "independent_verification": {
