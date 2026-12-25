@@ -161,6 +161,63 @@ class Contract(unittest.TestCase):
             p = self.run_check(None, str(undefined))
             self.assertEqual(p.returncode, 3)
 
+    def test_nested_terms_and_definition_json_fail_closed(self):
+        nested64 = "[" * 64 + "]" * 64
+        nested65 = "[" * 65 + "]" * 65
+        nested100000 = "[" * 100000 + "]" * 100000
+        undefined = str(ROOT / "fixtures/undefined.txt")
+        defined = str(ROOT / "fixtures/defined.txt")
+        with tempfile.TemporaryDirectory() as d:
+            config = Path(d) / "terms.json"
+            config.write_text(nested64, encoding="utf-8")
+            p = self.run_check(None, "--terms", str(config), undefined)
+            self.assertEqual(p.returncode, 5, p.stderr)
+            out = json.loads(p.stdout)
+            self.assertEqual(out["verdict"], "INPUT_ERROR")
+            self.assertIn("terms must be a non-empty list of trimmed strings", out["reason"])
+            self.assertNotIn(b"Traceback", p.stderr)
+
+            config.write_text(nested65, encoding="utf-8")
+            p = self.run_check(None, "--terms", str(config), undefined)
+            self.assertEqual(p.returncode, 5, p.stderr)
+            out = json.loads(p.stdout)
+            self.assertEqual(out["verdict"], "INPUT_ERROR")
+            self.assertIn("nested too deeply", out["reason"])
+            self.assertNotIn(b"Traceback", p.stderr)
+
+            config.write_text(nested100000, encoding="utf-8")
+            p = self.run_check(None, "--terms", str(config), undefined)
+            self.assertEqual(p.returncode, 5, p.stderr)
+            out = json.loads(p.stdout)
+            self.assertEqual(out["verdict"], "INPUT_ERROR")
+            self.assertTrue(
+                "nested too deeply" in out["reason"]
+                or "invalid or duplicate-key JSON" in out["reason"],
+                out["reason"],
+            )
+            self.assertNotIn(b"Traceback", p.stderr)
+
+        out = self.assert_verdict("老规矩\n约定定义：" + nested64, 5, "INPUT_ERROR")
+        self.assertIn("definitions must map configured terms to strings", out["reason"])
+        out = self.assert_verdict("老规矩\n约定定义：" + nested65, 5, "INPUT_ERROR")
+        self.assertIn("nested too deeply", out["reason"])
+        p = self.run_check(("老规矩\n约定定义：" + nested100000).encode())
+        self.assertEqual(p.returncode, 5, p.stderr)
+        out = json.loads(p.stdout)
+        self.assertEqual(out["verdict"], "INPUT_ERROR")
+        self.assertTrue(
+            "nested too deeply" in out["reason"]
+            or "invalid or duplicate-key JSON" in out["reason"],
+            out["reason"],
+        )
+        self.assertNotIn(b"Traceback", p.stderr)
+
+        p = self.run_check(None, defined)
+        self.assertEqual(p.returncode, 0)
+        self.assertEqual(json.loads(p.stdout)["verdict"], "LEXICAL_CLEAR")
+        p = self.run_check(None, undefined)
+        self.assertEqual(p.returncode, 3)
+
     def test_shell_content_is_never_executed(self):
         with tempfile.TemporaryDirectory() as d:
             marker = Path(d) / "marker"
