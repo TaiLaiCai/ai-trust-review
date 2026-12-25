@@ -29,7 +29,7 @@
     {
       "id": "fail-closed-inputs",
       "command": "python3 -m unittest discover -s capabilities/bounded_advance/tests -v",
-      "expected": "input mismatch executes nothing; mismatch stops the plan; input bytes are not executed; empty stdin accepted; expected exit 2 continues; symlink plan, input, or stdin exits 2 and does not execute",
+      "expected": "input mismatch executes nothing; mismatch stops the plan; input bytes are not executed; empty stdin accepted; expected exit 2 continues; symlink plan, input, stdin, or cwd exits 2 and does not execute",
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/bounded_advance/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned",
       "tests": [
         "test_input_mismatch_executes_nothing",
@@ -40,6 +40,7 @@
         "test_rejected_input_stops_the_plan",
         "test_changed_argv_is_not_reported_complete",
         "test_symlink_plan_input_or_stdin_is_refused",
+        "test_symlink_cwd_is_refused",
         "test_missing_plan_is_contract_error"
       ]
     },
