@@ -23,6 +23,7 @@ import sys
 SCHEMA = "rerun-receipt/v1"
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 MAX_JSON_DEPTH = 64
+MAX_BYTES = 256 * 1024
 
 
 def reject_deep_json(value):
@@ -68,12 +69,17 @@ def read_regular_bytes(path):
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise ValueError("path must be a regular file")
         chunks = []
-        while True:
-            chunk = os.read(fd, 65536)
+        remaining = MAX_BYTES + 1
+        while remaining > 0:
+            chunk = os.read(fd, min(65536, remaining))
             if not chunk:
                 break
             chunks.append(chunk)
-        return b"".join(chunks)
+            remaining -= len(chunk)
+        raw = b"".join(chunks)
+        if len(raw) > MAX_BYTES:
+            raise ValueError("file exceeds 256 KiB")
+        return raw
     finally:
         os.close(fd)
 

@@ -22,6 +22,7 @@
 - 任一回执 `runner.account` 等于 PR 作者/生产者 → 退出 1（自审）。
 - 任一回执 `head_sha` ≠ 当前 PR head → 退出 1（过期回执）。
 - 回执缺失/损坏 `runner.account` 或 `head_sha`，或不是 `rerun-receipt/v1`、JSON 不可读、重复键、JSON 嵌套超过 64 层或解析时 RecursionError → 退出 1（不足，非 PASS）。
+- `--receipt` 与 `--reviews-file` 超过 256 KiB 时按不可读处理，退出 1，绝不写成 PASS。恰好 256 KiB 仍按原 JSON 契约判定。
 - `--receipt` 与 `--reviews-file` 的最后一段必须是普通文件。最后一段是符号链接时不跟随，按不可读处理，退出 1，绝不写成 PASS。
 - `--pr-head-sha` 不是 40 位小写十六进制、`--pr-author` 为空或纯空白 → 退出 2（用法错误）。
 - 全部回执独立且绑定当前 head → 退出 0。
