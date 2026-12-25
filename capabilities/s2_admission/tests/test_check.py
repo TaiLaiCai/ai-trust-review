@@ -313,6 +313,149 @@ class AdmissionInventoryTest(unittest.TestCase):
                     self.assertIs(parsed["s2_admitted"], False)
                     self.assertNotIn(b"do-not-copy", out)
 
+    def test_challenge_directory_behind_symlink_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "root"
+            root.mkdir()
+            head = init_repo(root)
+            write(root / "watch" / "s1-ruling-checklist.md", "S1-01～08 仍未闭合。\n")
+            outside = base / "outside"
+            challenge = outside / "reserved-challenges"
+            challenge.mkdir(parents=True)
+            write(challenge / "secret.txt", "do-not-copy\n")
+            (root / "alias").symlink_to(outside, target_is_directory=True)
+            head = commit_all(root)
+            code, out = admission.assess(root, head)
+            parsed = json.loads(out)
+            self.assertEqual(code, 1)
+            self.assertEqual(parsed["gates"]["S2-07"]["status"], "FAIL")
+            self.assertIn("alias/reserved-challenges", parsed["gates"]["S2-07"]["evidence"]["paths"])
+            self.assertIs(parsed["s2_admitted"], False)
+            self.assertNotIn(b"do-not-copy", out)
+
+    def test_symlink_to_reserved_directory_itself_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "root"
+            root.mkdir()
+            head = init_repo(root)
+            write(root / "watch" / "s1-ruling-checklist.md", "S1-01～08 仍未闭合。\n")
+            challenge = base / "reserved-challenges"
+            challenge.mkdir()
+            write(challenge / "secret.txt", "do-not-copy\n")
+            (root / "alias").symlink_to(challenge, target_is_directory=True)
+            nested = root / "nested"
+            nested.mkdir()
+            (nested / "link").symlink_to(challenge, target_is_directory=True)
+            head = commit_all(root)
+            code, out = admission.assess(root, head)
+            parsed = json.loads(out)
+            paths = parsed["gates"]["S2-07"]["evidence"]["paths"]
+            self.assertEqual(code, 1)
+            self.assertEqual(parsed["gates"]["S2-07"]["status"], "FAIL")
+            self.assertIn("alias", paths)
+            self.assertIn("nested/link", paths)
+            self.assertIs(parsed["s2_admitted"], False)
+            self.assertNotIn(b"do-not-copy", out)
+
+    def test_challenge_scan_budget_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "root"
+            root.mkdir()
+            head = init_repo(root)
+            write(root / "watch" / "s1-ruling-checklist.md", "S1-01～08 仍未闭合。\n")
+            outside = base / "outside"
+            outside.mkdir()
+            for index in range(admission.MAX_CHALLENGE_SCAN_DIRS + 1):
+                (outside / ("d%d" % index)).mkdir()
+            (root / "alias").symlink_to(outside, target_is_directory=True)
+            head = commit_all(root)
+            code, out = admission.assess(root, head)
+            parsed = json.loads(out)
+            self.assertEqual(code, 1)
+            self.assertEqual(parsed["gates"]["S2-07"]["status"], "FAIL")
+            self.assertIn("challenge_scan_incomplete", parsed["gates"]["S2-07"]["reasons"])
+            self.assertIs(parsed["s2_admitted"], False)
+
+    def test_challenge_scan_entry_budget_stops_before_full_listing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            huge = root / "huge"
+            huge.mkdir(parents=True)
+            for index in range(40):
+                write(huge / ("f%d" % index), "x\n")
+            consumed = {"n": 0}
+            real_scandir = admission.os.scandir
+
+            class Counting:
+                def __init__(self, iterator, path):
+                    self.iterator = iterator
+                    self.path = os.fspath(path)
+
+                def __iter__(self):
+                    return self
+
+                def __next__(self):
+                    entry = next(self.iterator)
+                    if self.path == os.fspath(huge):
+                        consumed["n"] += 1
+                    return entry
+
+                def close(self):
+                    closer = getattr(self.iterator, "close", None)
+                    if closer:
+                        closer()
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    self.close()
+
+            def wrapped(path):
+                return Counting(real_scandir(path), path)
+
+            old_budget = admission.MAX_CHALLENGE_SCAN_ENTRIES
+            admission.MAX_CHALLENGE_SCAN_ENTRIES = 8
+            admission.os.scandir = wrapped
+            try:
+                result = admission.inventory_s2_07(root)
+            finally:
+                admission.MAX_CHALLENGE_SCAN_ENTRIES = old_budget
+                admission.os.scandir = real_scandir
+            self.assertEqual(result["status"], "FAIL")
+            self.assertIn("challenge_scan_incomplete", result["reasons"])
+            # root 先消耗 1 项（huge），剩余预算内只再读 huge 的前若干项。
+            self.assertEqual(consumed["n"], 8)
+            self.assertLess(consumed["n"], 40)
+
+    def test_unreadable_directory_fails_challenge_scan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            head = init_repo(root)
+            write(root / "watch" / "s1-ruling-checklist.md", "S1-01～08 仍未闭合。\n")
+            blocked = root / "blocked"
+            blocked.mkdir()
+            head = commit_all(root)
+            real_scandir = admission.os.scandir
+
+            def wrapped(path):
+                target = os.fspath(path)
+                if target == os.fspath(blocked) or os.path.realpath(target) == os.path.realpath(blocked):
+                    raise PermissionError("blocked")
+                return real_scandir(path)
+
+            admission.os.scandir = wrapped
+            try:
+                result = admission.inventory_s2_07(root)
+            finally:
+                admission.os.scandir = real_scandir
+            self.assertEqual(result["status"], "FAIL")
+            self.assertIn("challenge_scan_incomplete", result["reasons"])
+            self.assertIn("blocked", result["evidence"]["unreadable"])
+
     def test_s2_02_reads_feature_maps(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
