@@ -16,14 +16,16 @@
     {
       "id": "closure-text-is-not-admission",
       "command": "python3 -m unittest discover -s capabilities/s2_admission/tests -v",
-      "expected": "missing open-gate sentence stays NOT_TESTED; claimed closure text does not set s2_admitted or evidence_stage",
+      "expected": "missing open-gate sentence stays NOT_TESTED; claimed closure text does not set s2_admitted or evidence_stage; FIFO public files and FIFO map loaders fail closed without hanging",
       "tests": [
         "test_missing_open_gate_sentence_is_not_closure",
         "test_claimed_closure_text_does_not_admit",
         "test_s2_01_checks_public_paths_without_admitting",
         "test_missing_s1_checklist_is_blocked",
         "test_symlink_checklist_is_not_followed",
-        "test_symlink_watch_directory_is_not_followed"
+        "test_symlink_watch_directory_is_not_followed",
+        "test_root_fifo_public_files_do_not_hang",
+        "test_fifo_loader_files_exit_five"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/s2_admission/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
