@@ -114,7 +114,7 @@ v2 把这件事拆成两件，并各自有明确的出口：
 | 1 | 运行期拒绝：lease-held、stale-lease、kill-switch-engaged、approval-missing、stale-candidate、baseline-missing、other-bot-changed、conflict-frozen、out-of-order-rejected、readback-mismatch、rollback-unavailable、rollback-failed、abort-unavailable、lock-busy、apply-failed |
 | 2 | 用法与契约错误：参数错误、schema 违规、编码错误、重复 JSON 键、未知字段、文件缺失或超限 |
 
-`--version` 打印 `v2 <本 README 的 sha256>`，不读任何输入。
+`--version` 打印 `v2 <本 README 的 sha256>`，不读任何输入。README 最后一段必须是普通文件；符号链接、FIFO 或其他非普通文件退出 2，不跟随、不挂起。父目录符号链接仍由调用方选择。
 
 `verify` 除了核对状态、队列、平台与审计，还会在**没有在世租约可续作**时把「卡在游标位上的 APPLY_PENDING 作业」报成 `FAIL`（`job <id> is pending at the cursor with no live lease to resume it`）——死锁必须看得见，不能静悄悄地卡住。审计文件不是合法 UTF-8、缺结尾换行或行内 schema 违规时，`verify` 走契约错误 **exit 2**（`contract error: audit: ...`），不抛未捕获的 `UnicodeDecodeError`，也不把编码错误收成 `verdict=FAIL`。
 

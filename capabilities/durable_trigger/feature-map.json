@@ -90,7 +90,7 @@
       "verify does not PASS after platform is replaced by a symlink directory holding the same bytes"
     ],
     "cli": [
-      "--version prints v2 and the sha256 of this capability README without reading any input",
+      "--version prints v2 and the sha256 of this capability README without reading any input; README last component must be a regular file (symlink, FIFO, or other non-regular -> exit 2)",
       "exit 0 = completed per contract, 1 = runtime rejection, 2 = usage and contract errors"
     ]
   },
@@ -186,8 +186,8 @@
     {
       "id": "abort-kill-verify-cli",
       "command": "python3 capabilities/durable_trigger/check.py --version",
-      "expected": "abort unblocks pending job; kill switch blocks apply but allows rollback; verify is read-only; --version prints v2 and README sha256",
-      "measured_source": "producer self-run on shared TaiLaiCai account: python3 capabilities/durable_trigger/check.py --version; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned; observed exit 0 stdout sha256 55b0d519f11aeac1259fa780ee3b013b3379c7d6d125334debdc806713f6698c",
+      "expected": "abort unblocks pending job; kill switch blocks apply but allows rollback; verify is read-only; --version prints v2 and README sha256; symlink or FIFO README exits 2 without hanging",
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 capabilities/durable_trigger/check.py --version; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned; observed exit 0 stdout sha256 580978a5f3fa7da5e4fa71b31ce9d11ac134880be58639624de796c5360a402c",
       "tests": [
         "test_abort_unblocks_a_pending_job_and_advances_the_cursor",
         "test_a_second_abort_is_a_noop",
@@ -205,6 +205,7 @@
         "test_a_non_utf8_audit_is_a_contract_error",
         "test_version_does_not_read_inputs",
         "test_version_prints_v2_and_readme_sha256",
+        "test_version_refuses_symlink_and_fifo_readme",
         "test_verify_refuses_a_symlink_root",
         "test_verify_still_accepts_a_real_root_with_slash_or_dot",
         "test_verify_refuses_a_symlink_platform_directory",
