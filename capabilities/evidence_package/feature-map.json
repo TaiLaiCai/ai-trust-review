@@ -50,7 +50,7 @@
     {
       "id": "command-exit",
       "command": "python3 -m unittest capabilities/evidence_package/tests/test_command_exit.py -q",
-      "expected": "a recorded exit after an unquoted pipe into tee is tee_exit_substituted and exit 1; a pipefail claim does not clear it; the command is not executed; counts_as_task_exit stays false; original_exit_recomputed and business_pass stay NOT_TESTED",
+      "expected": "a recorded exit after an unquoted pipe into tee is tee_exit_substituted and exit 1; a pipefail claim does not clear it; the command is not executed; counts_as_task_exit stays false; original_exit_recomputed and business_pass stay NOT_TESTED; record JSON nested past 64 exits 5",
       "tests": [
         "test_a_direct_exit_is_not_a_tee_substitution",
         "test_tee_zero_does_not_replace_the_original_command",
@@ -64,7 +64,8 @@
         "test_an_encoded_tee_pipeline_is_still_tee",
         "test_shell_escapes_continuations_and_comments_keep_the_pipeline",
         "test_cli_exit_codes_match_the_finding",
-        "test_symlink_is_not_followed"
+        "test_symlink_is_not_followed",
+        "test_nested_record_json_fail_closed"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest capabilities/evidence_package/tests/test_command_exit.py -q; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     }
