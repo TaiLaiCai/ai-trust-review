@@ -70,6 +70,39 @@ def sha256_bytes(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
+def strip_trailing_dot(text):
+    """Drop trailing slashes and trailing '.' segments. Leave '..' in place."""
+    absolute = text.startswith("/")
+    while len(text) > 1 and text.endswith("/"):
+        text = text[:-1]
+    while text.endswith("/."):
+        text = text[:-2]
+        while len(text) > 1 and text.endswith("/"):
+            text = text[:-1]
+        if not text:
+            text = "/" if absolute else "."
+    return text
+
+
+def checked_root(text):
+    """Refuse a symlink --root. Ancestors of --root stay caller-selected.
+
+    A trailing slash or '.' makes lstat follow a symlink root, so those
+    suffixes are stripped first. '..' stays, so link/.. is the parent of
+    the link target.
+    """
+    text = strip_trailing_dot(os.fspath(text))
+    try:
+        mode = os.lstat(text).st_mode
+    except OSError:
+        raise InputError("root must be a directory") from None
+    if stat.S_ISLNK(mode):
+        raise InputError("refusing symlink root")
+    if not stat.S_ISDIR(mode):
+        raise InputError("root must be a directory")
+    return Path(text).resolve()
+
+
 def read_own_bytes():
     """Hash only this file. A symlink, FIFO, or other non-regular path is refused."""
     path = __file__
@@ -412,9 +445,7 @@ def inventory_s2_08(root):
 
 def assess(root, expected_head_sha):
     try:
-        root = Path(root).resolve()
-        if not root.is_dir():
-            raise InputError("root must be a directory")
+        root = checked_root(root)
         if not isinstance(expected_head_sha, str) or not HEAD.fullmatch(expected_head_sha):
             raise InputError("expected head sha must be 40 lowercase hex chars")
         actual_head = git_head(root)

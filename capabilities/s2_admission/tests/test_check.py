@@ -198,6 +198,35 @@ class AdmissionInventoryTest(unittest.TestCase):
             )
             self.assertEqual(outside.read_text(encoding="utf-8"), "outside bytes, no open-gate sentence\n")
 
+    def test_symlink_root_is_input_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "repo"
+            root.mkdir()
+            head = init_repo(root)
+            link = base / "root-link"
+            link.symlink_to(root, target_is_directory=True)
+            raw = str(link)
+            for written in (raw, raw + "/", raw + "/.", raw + "/./"):
+                code, out, err = run_cli(["--root", written, "--head-sha", head])
+                parsed = json.loads(out)
+                self.assertEqual(code, 5, written)
+                self.assertEqual(parsed["result"], "INPUT_ERROR")
+                self.assertEqual(parsed["reason"], "refusing symlink root")
+                self.assertIs(parsed["s2_admitted"], False)
+                self.assertIsNone(parsed["evidence_stage"])
+                self.assertIsNone(parsed["effective_stage"])
+                self.assertEqual(err, b"")
+                self.assertNotIn(b"Traceback", err)
+            for written in (str(root), str(root) + "/", str(root) + "/."):
+                code, out, err = run_cli(["--root", written, "--head-sha", head])
+                parsed = json.loads(out)
+                self.assertEqual(code, 1, written)
+                self.assertEqual(parsed["result"], "NOT_ADMITTED")
+                self.assertEqual(parsed["head_sha"], head)
+                self.assertIs(parsed["s2_admitted"], False)
+                self.assertEqual(err, b"")
+
     def test_symlink_watch_directory_is_not_followed(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
