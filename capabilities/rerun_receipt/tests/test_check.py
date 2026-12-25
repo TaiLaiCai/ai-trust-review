@@ -1,6 +1,7 @@
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -322,6 +323,53 @@ class ReRunReceiptTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         expected = f"v1 {hashlib.sha256(SCRIPT.read_bytes()).hexdigest()}"
         self.assertEqual(result.stdout.strip(), expected)
+
+    def test_version_refuses_symlink_and_fifo(self):
+        source = SCRIPT.read_bytes()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            real = root / "real.py"
+            real.write_bytes(source)
+            link = root / "check.py"
+            link.symlink_to(real)
+            linked = subprocess.run(
+                [sys.executable, str(link), "--version"],
+                capture_output=True, text=True, timeout=3,
+            )
+            self.assertEqual(linked.returncode, 2)
+            parsed = json.loads(linked.stdout)
+            self.assertEqual(parsed["verdict"], "FAIL")
+            self.assertIn("symbolic link", parsed["reason"])
+            self.assertEqual(linked.stderr, "")
+            self.assertEqual(real.read_bytes(), source)
+
+            copied = root / "copy.py"
+            copied.write_bytes(source)
+            script = (
+                "import importlib.util, os, sys\n"
+                "from pathlib import Path\n"
+                "path = Path(sys.argv[1])\n"
+                "spec = importlib.util.spec_from_file_location('rerun', path)\n"
+                "mod = importlib.util.module_from_spec(spec)\n"
+                "spec.loader.exec_module(mod)\n"
+                "os.remove(path)\n"
+                "os.mkfifo(path)\n"
+                "holder = os.open(path, os.O_RDWR | os.O_NONBLOCK)\n"
+                "sys.argv = [str(path), '--version']\n"
+                "try:\n"
+                "    raise SystemExit(mod.main())\n"
+                "finally:\n"
+                "    os.close(holder)\n"
+            )
+            fifo = subprocess.run(
+                [sys.executable, "-c", script, str(copied)],
+                capture_output=True, text=True, timeout=3,
+            )
+            self.assertEqual(fifo.returncode, 2)
+            parsed = json.loads(fifo.stdout)
+            self.assertEqual(parsed["verdict"], "FAIL")
+            self.assertIn("regular file", parsed["reason"])
+            self.assertEqual(fifo.stderr, "")
 
 
 if __name__ == "__main__":

@@ -54,9 +54,10 @@
     {
       "id": "fingerprint",
       "command": "python3 capabilities/rerun_receipt/check.py --version",
-      "expected": "exit 0 printing v1 plus full sha256 of check.py itself, locked by test",
+      "expected": "exit 0 printing v1 plus full sha256 of check.py itself, locked by test; symlink or FIFO check.py exits 2 without hanging",
       "tests": [
-        "test_version_fingerprint_locks_own_bytes"
+        "test_version_fingerprint_locks_own_bytes",
+        "test_version_refuses_symlink_and_fifo"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 capabilities/rerun_receipt/check.py --version; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },

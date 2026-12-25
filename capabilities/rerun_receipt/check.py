@@ -379,8 +379,40 @@ def verify(manifest_path, receipts_path, evidence_dir):
                         for identifier, _, _ in commands]}, 0
 
 
+def read_own_bytes():
+    """Hash only this file. A symlink, FIFO, or other non-regular path is refused."""
+    path = __file__
+    try:
+        mode = os.lstat(path).st_mode
+    except OSError as error:
+        raise InvalidContract("unreadable check.py: %s" % error.strerror) from None
+    if stat.S_ISLNK(mode):
+        raise InvalidContract("check.py must not be a symbolic link")
+    if not stat.S_ISREG(mode):
+        raise InvalidContract("check.py must be a regular file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as error:
+        raise InvalidContract("unreadable check.py: %s" % error.strerror) from None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise InvalidContract("check.py must be a regular file")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks)
+    except OSError as error:
+        raise InvalidContract("unreadable check.py: %s" % error.strerror) from None
+    finally:
+        os.close(fd)
+
+
 def self_fingerprint():
-    digest = hashlib.sha256(Path(__file__).resolve().read_bytes()).hexdigest()
+    digest = hashlib.sha256(read_own_bytes()).hexdigest()
     return f"{VERSION} {digest}"
 
 
@@ -408,7 +440,12 @@ def main():
     args = parser.parse_args()
     if args.version or args.command is None:
         if args.version:
-            print(self_fingerprint())
+            try:
+                print(self_fingerprint())
+            except InvalidContract as error:
+                print(json.dumps({"verdict": "FAIL", "reason": str(error), "scope": "contract"},
+                                 ensure_ascii=False, sort_keys=True))
+                return 2
             return 0
         parser.print_help()
         return 2
