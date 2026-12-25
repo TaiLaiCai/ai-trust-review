@@ -319,6 +319,55 @@ class Verdict6744651431Tests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertEqual((self.cwd / "marker").read_text(), "hello-stdin")
 
+    def test_nested_plan_and_ledger_json_fail_closed(self):
+        input_path = self.dir / "input.bin"
+        input_path.write_bytes(self.bound)
+        plan_path = self.dir / "plan.json"
+        nested64 = b"[" * 64 + b"]" * 64
+        nested65 = b"[" * 65 + b"]" * 65
+        nested100000 = b"[" * 100000 + b"]" * 100000
+
+        plan_path.write_bytes(nested64)
+        proc = subprocess.run(
+            [sys.executable, str(ADVANCE), "--plan", str(plan_path), "--input", str(input_path),
+             "--ledger", str(self.ledger), "--delivery", "d1", "--cwd", str(self.cwd)],
+            capture_output=True, text=True, timeout=20,
+        )
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("plan fields mismatch", proc.stdout)
+        self.assertNotIn("Traceback", proc.stderr)
+
+        plan_path.write_bytes(nested65)
+        proc = subprocess.run(
+            [sys.executable, str(ADVANCE), "--plan", str(plan_path), "--input", str(input_path),
+             "--ledger", str(self.ledger), "--delivery", "d1", "--cwd", str(self.cwd)],
+            capture_output=True, text=True, timeout=20,
+        )
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("nested too deeply", proc.stdout)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertFalse((self.cwd / "marker").exists())
+
+        plan_path.write_bytes(plan_for(self.bound, [unit("U1", 0, 0)]))
+        for raw, needles in (
+            (b"[]\n", ("corrupt ledger",)),
+            (nested64 + b"\n", ("corrupt ledger",)),
+            (nested65 + b"\n", ("nested too deeply",)),
+            # Local CPython raises RecursionError; GitHub Actions Python may
+            # parse 100000 arrays and then hit the explicit 64-level cap.
+            (nested100000 + b"\n", ("corrupt ledger", "nested too deeply")),
+        ):
+            self.ledger.write_bytes(raw)
+            proc = subprocess.run(
+                [sys.executable, str(ADVANCE), "--plan", str(plan_path), "--input", str(input_path),
+                 "--ledger", str(self.ledger), "--delivery", "d1", "--cwd", str(self.cwd)],
+                capture_output=True, text=True, timeout=20,
+            )
+            self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+            self.assertTrue(any(needle in proc.stdout for needle in needles), proc.stdout)
+            self.assertNotIn("Traceback", proc.stderr)
+            self.assertFalse((self.cwd / "marker").exists())
+
     def test_missing_plan_is_contract_error(self):
         input_path = self.dir / "input.bin"
         input_path.write_bytes(self.bound)
