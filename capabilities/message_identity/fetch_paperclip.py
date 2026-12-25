@@ -61,6 +61,38 @@ def json_depth_exceeds(value, limit=MAX_JSON_DEPTH):
     return False
 
 
+def read_own_bytes():
+    """Hash only this file. A symlink, FIFO, or other non-regular path is refused."""
+    path = __file__
+    try:
+        mode = os.lstat(path).st_mode
+    except OSError as error:
+        raise PlatformError(f"unreadable fetch_paperclip.py: {error.strerror}") from None
+    if stat.S_ISLNK(mode):
+        raise PlatformError("fetch_paperclip.py must not be a symbolic link")
+    if not stat.S_ISREG(mode):
+        raise PlatformError("fetch_paperclip.py must be a regular file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as error:
+        raise PlatformError(f"unreadable fetch_paperclip.py: {error.strerror}") from None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise PlatformError("fetch_paperclip.py must be a regular file")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks)
+    except OSError as error:
+        raise PlatformError(f"unreadable fetch_paperclip.py: {error.strerror}") from None
+    finally:
+        os.close(fd)
+
+
 def read_regular_bytes(path, label):
     """Read one caller-named file. The last component must be a regular file.
 
@@ -258,8 +290,13 @@ def main(argv=None):
     # --version answers on its own, so it is handled before the required
     # arguments are checked.
     if args.version:
-        with open(__file__, "rb") as handle:
-            print(f"{VERSION} {hashlib.sha256(handle.read()).hexdigest()}")
+        try:
+            digest = hashlib.sha256(read_own_bytes()).hexdigest()
+        except PlatformError as error:
+            print(json.dumps({"result": "INPUT_ERROR", "reason": str(error)},
+                             ensure_ascii=False))
+            return 5
+        print(f"{VERSION} {digest}")
         return 0
 
     missing = [name for name, value in (("--issue-id", args.issue_id),
