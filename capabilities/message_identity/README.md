@@ -44,7 +44,7 @@ python3 capabilities/message_identity/check.py attest \
 | 4 | MISADDRESSED | 平台收件人不是本次运行服务的身份，或正文声明的收件人是别人 → 不执行、不转派、回问 |
 | 5 | INPUT_ERROR | 配置坏、导出坏、未知 unit/身份、未知 adapter/instance/company/platform_build、别名撞名、重复 JSON 键、超限 → 输入问题，不是关于发件人的判定 |
 
-`--config` 与 `--export` 的最后一段必须是普通文件。最后一段是符号链接时不跟随，记 `INPUT_ERROR`，退出 5，不给出关于发件人的判定。
+`--config` 与 `--export` 的最后一段必须是普通文件。最后一段是符号链接时不跟随，记 `INPUT_ERROR`，退出 5，不给出关于发件人的判定。配置与导出 JSON 嵌套超过 64 层时同样记 `INPUT_ERROR`，退出 5；64 层仍走原 schema 判定。正文 JSON 片段仍按原来的 8 层可读上限拒绝。
 | 6 | SELF_VERIFICATION | 发件人与该 unit 的生产者归一后是同一主体（含别名） → 不能自验 |
 
 `5` 与 `3` 的分工是刻意的：输入坏了说不出关于发件人的结论，坏输入不得冒充一次拒绝。

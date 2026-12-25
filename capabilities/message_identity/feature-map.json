@@ -131,7 +131,7 @@
     {
       "id": "input-errors",
       "command": "python3 -m unittest discover -s capabilities/message_identity/tests -v",
-      "expected": "bad config, bad export, unknown unit/self, another adapter/instance/company/platform_build, duplicate JSON key, oversize, unreadable file: exit 5 INPUT_ERROR, never a verdict about a sender",
+      "expected": "bad config, bad export, unknown unit/self, another adapter/instance/company/platform_build, duplicate JSON key, oversize, unreadable file, config or export JSON nested past 64 levels: exit 5 INPUT_ERROR, never a verdict about a sender",
       "tests": [
         "UnknownAndDamaged.test_export_from_another_platform_build_is_input_error",
         "UnknownAndDamaged.test_config_with_another_platform_build_is_input_error",
@@ -139,9 +139,19 @@
         "UnknownAndDamaged.test_bad_config_is_input_error",
         "UnknownAndDamaged.test_ambiguous_alias_is_config_error",
         "UnknownAndDamaged.test_symlink_export_is_input_error",
-        "UnknownAndDamaged.test_symlink_config_is_input_error"
+        "UnknownAndDamaged.test_symlink_config_is_input_error",
+        "UnknownAndDamaged.test_nested_config_and_export_json_fail_closed"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/message_identity/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
+    },
+    {
+      "id": "json-depth-cap",
+      "command": "python3 -m unittest capabilities.message_identity.tests.test_check.UnknownAndDamaged.test_nested_config_and_export_json_fail_closed -v",
+      "expected": "config or export JSON nested 65 levels exits 5 INPUT_ERROR as nested too deeply; 64 levels still reach schema; 100000 levels stay INPUT_ERROR without traceback; a regular green fixture still exits 0; attest writes nothing to stdout when refused",
+      "tests": [
+        "UnknownAndDamaged.test_nested_config_and_export_json_fail_closed"
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest capabilities.message_identity.tests.test_check.UnknownAndDamaged.test_nested_config_and_export_json_fail_closed -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
       "id": "read-only-fetch",

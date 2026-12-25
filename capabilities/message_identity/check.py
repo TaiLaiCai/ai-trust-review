@@ -35,6 +35,7 @@ MAX_CLAIMS = 64
 MAX_PROSE_MENTIONS = 10
 MAX_JSON_ATTEMPTS = 256
 MAX_JSON_DEPTH = 8
+MAX_INPUT_JSON_DEPTH = 64
 
 CONFIG_SCHEMA = "message-identity-config/v1"
 EXPORT_SCHEMA = "message-export/v1"
@@ -188,13 +189,31 @@ def _unique(pairs):
     return out
 
 
+def json_depth_exceeds(value, limit=MAX_INPUT_JSON_DEPTH):
+    stack = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > limit:
+            return True
+        if isinstance(current, dict):
+            for child in current.values():
+                stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            for child in current:
+                stack.append((child, depth + 1))
+    return False
+
+
 def _loads(raw):
     try:
-        return json.loads(raw, object_pairs_hook=_unique)
+        value = json.loads(raw, object_pairs_hook=_unique)
     except InputError:
         raise
     except (ValueError, RecursionError) as error:
         raise InputError(f"invalid JSON: {type(error).__name__}") from None
+    if json_depth_exceeds(value):
+        raise InputError("JSON nested too deeply")
+    return value
 
 
 def _str(value, what):
