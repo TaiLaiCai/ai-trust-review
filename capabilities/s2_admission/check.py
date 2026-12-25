@@ -70,6 +70,36 @@ def sha256_bytes(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
+def read_own_bytes():
+    """Hash only this file. A symlink, FIFO, or other non-regular path is refused."""
+    path = __file__
+    try:
+        info = os.lstat(path)
+    except OSError as error:
+        raise InputError(f"unreadable check.py: {error.strerror}") from None
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+        raise InputError("check.py must be a regular file")
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as error:
+        raise InputError(f"unreadable check.py: {error.strerror}") from None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise InputError("check.py must be a regular file")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks)
+    except OSError as error:
+        raise InputError(f"unreadable check.py: {error.strerror}") from None
+    finally:
+        os.close(fd)
+
+
 def lstat_mode(path):
     try:
         return os.lstat(path).st_mode
@@ -451,7 +481,11 @@ def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
     if argv == ["--version"]:
-        digest = sha256_bytes(Path(__file__).read_bytes())
+        try:
+            digest = sha256_bytes(read_own_bytes())
+        except InputError as error:
+            print(str(error), file=sys.stderr)
+            return 5
         print(f"{VERSION} {digest}")
         return 0
     parser = argparse.ArgumentParser(prog="check.py")

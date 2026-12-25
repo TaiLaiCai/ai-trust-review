@@ -47,9 +47,10 @@
     {
       "id": "fingerprint",
       "command": "python3 capabilities/s2_admission/check.py --version",
-      "expected": "exit 0 printing v1 plus sha256 of check.py",
+      "expected": "exit 0 printing v1 plus sha256 of check.py; symlink or FIFO check.py exits 5 without hanging",
       "tests": [
         "test_version_fingerprint",
+        "test_version_refuses_symlink_and_fifo",
         "test_output_is_deterministic_and_read_only",
         "test_usage_error_exit_2"
       ],
