@@ -40,6 +40,7 @@
         "test_challenge_directory_behind_symlink_fails_closed",
         "test_symlink_to_reserved_directory_itself_fails_closed",
         "test_challenge_scan_budget_fails_closed",
+        "test_challenge_scan_entry_budget_stops_before_full_listing",
         "test_unreadable_directory_fails_challenge_scan",
         "test_s2_02_reads_feature_maps",
         "test_stale_head_is_finding",

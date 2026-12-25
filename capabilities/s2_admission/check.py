@@ -446,37 +446,43 @@ def inventory_s2_07(root):
             incomplete.append(prefix or ".")
             break
         try:
-            entries = list(os.scandir(directory))
+            iterator = os.scandir(directory)
         except OSError:
             incomplete.append(prefix or ".")
             continue
         stop = False
-        for entry in entries:
-            visited_entries += 1
-            if visited_entries > MAX_CHALLENGE_SCAN_ENTRIES:
-                incomplete.append(prefix or ".")
-                stop = True
-                break
-            if entry.name == ".git":
-                continue
-            rel = entry.name if not prefix else prefix + "/" + entry.name
-            try:
-                is_dir = entry.is_dir(follow_symlinks=True)
-            except OSError:
-                incomplete.append(rel)
-                continue
-            if not is_dir:
-                continue
-            try:
-                target_name = os.path.basename(os.path.realpath(entry.path))
-            except OSError:
-                incomplete.append(rel)
-                continue
-            # 链接自己的名字可以不是保留名；解析后的目标目录名也要核对。
-            if entry.name in CHALLENGE_DIR_NAMES or target_name in CHALLENGE_DIR_NAMES:
-                leaked.append(rel)
-                continue
-            stack.append((entry.path, rel))
+        try:
+            # 按项消费 scandir，预算用尽即停，避免先把整目录装进内存。
+            for entry in iterator:
+                visited_entries += 1
+                if visited_entries > MAX_CHALLENGE_SCAN_ENTRIES:
+                    incomplete.append(prefix or ".")
+                    stop = True
+                    break
+                if entry.name == ".git":
+                    continue
+                rel = entry.name if not prefix else prefix + "/" + entry.name
+                try:
+                    is_dir = entry.is_dir(follow_symlinks=True)
+                except OSError:
+                    incomplete.append(rel)
+                    continue
+                if not is_dir:
+                    continue
+                try:
+                    target_name = os.path.basename(os.path.realpath(entry.path))
+                except OSError:
+                    incomplete.append(rel)
+                    continue
+                # 链接自己的名字可以不是保留名；解析后的目标目录名也要核对。
+                if entry.name in CHALLENGE_DIR_NAMES or target_name in CHALLENGE_DIR_NAMES:
+                    leaked.append(rel)
+                    continue
+                stack.append((entry.path, rel))
+        except OSError:
+            incomplete.append(prefix or ".")
+        finally:
+            iterator.close()
         if stop:
             break
     if leaked or incomplete:
