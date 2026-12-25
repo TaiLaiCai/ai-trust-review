@@ -16,7 +16,7 @@ Issue APO-3 的最小原子能力：只追加（append-only）的 JSONL 事件�
 
 `gate LEDGER`（只读）：整条哈希链校验 + 版本一致 + `task_index` 从 0 逐 +1 连续；末三条任务事件必须存在且各带 `evidence_sha256`。任何一项不满足 → exit 1 并给 reason（`version-drift` / `hash-chain-broken` / `index-gap` / `chain-too-short` / `missing-evidence`，缺证据即断链）。全部满足 → exit 0，`verdict=PASS`、`scope=ledger-bytes-only`。
 
-exit 0=门控通过或合法 no-op/追加；1=门控失败、冲突、漂移、断链；2=用法与契约错误（schema、编码、重复键、未知字段）。`--version` 打印 `v1` 与本 README 的 sha256，不读任何输入。本能力只校验证据摘要字段格式；证据文件字节核验属 [evidence_package](../evidence_package/README.md)，不由本工具重复执行。
+exit 0=门控通过或合法 no-op/追加；1=门控失败、冲突、漂移、断链；2=用法与契约错误（schema、编码、重复键、未知字段）。`--version` 打印 `v1` 与本 README 的 sha256。README 最后一段必须是普通文件；符号链接、FIFO 或其他非普通文件退出 2，不跟随、不挂起。父目录符号链接仍由调用方选择。本能力只校验证据摘要字段格式；证据文件字节核验属 [evidence_package](../evidence_package/README.md)，不由本工具重复执行。
 
 ```bash
 python3 capabilities/event_gate/check.py --version
