@@ -234,7 +234,10 @@ def main(argv=None):
     parser.add_argument("reply")
     args = parser.parse_args(argv)
     try:
-        aliases = load_aliases(read_regular(args.aliases, MAX_BYTES + 1))
+        aliases_raw = read_regular(args.aliases, MAX_BYTES + 1)
+        if len(aliases_raw) > MAX_BYTES:
+            raise InputError("aliases exceeds 256 KiB")
+        aliases = load_aliases(aliases_raw)
         code, report = assess(_read(args.handoff), args.me, aliases, _read(args.reply))
     except (InputError, check.InputError, UnicodeDecodeError, OSError) as error:
         report, code = {

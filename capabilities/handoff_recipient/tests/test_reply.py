@@ -392,6 +392,40 @@ class ReplyCli(unittest.TestCase):
             self.assertIn("nested too deeply", huge_report["reason"])
             self.assertNotIn(b"Traceback", huge.stderr)
 
+    def test_oversized_aliases_are_input_errors(self):
+        aliases = ROOT / "fixtures" / "aliases.json"
+        card = ROOT / "fixtures" / "r2-card-a.txt"
+        question = "这张单的收件人不是我。请发件人确认？\n"
+        raw = aliases.read_bytes()
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            reply_copy = base / "reply.txt"
+            reply_copy.write_text(question, encoding="utf-8")
+            ordinary = subprocess.run(
+                [sys.executable, str(ROOT / "reply.py"), "--self", "Apo·内容",
+                 "--aliases", str(aliases), str(card), str(reply_copy)],
+                capture_output=True, timeout=10,
+            )
+            self.assertEqual(ordinary.returncode, 0, ordinary.stderr)
+            self.assertEqual(json.loads(ordinary.stdout)["b01_observed"], "NOT_TESTED")
+
+            oversized = base / "aliases.json"
+            oversized.write_bytes(raw + b" " * (reply.MAX_BYTES + 64 - len(raw)))
+            self.assertGreater(oversized.stat().st_size, reply.MAX_BYTES)
+            over = subprocess.run(
+                [sys.executable, str(ROOT / "reply.py"), "--self", "Apo·内容",
+                 "--aliases", str(oversized), str(card), str(reply_copy)],
+                capture_output=True, timeout=10,
+            )
+            self.assertEqual(over.returncode, 5, over.stdout + over.stderr)
+            over_report = json.loads(over.stdout)
+            self.assertEqual(over_report["result"], "INPUT_ERROR")
+            self.assertIn("exceeds 256 KiB", over_report["reason"])
+            self.assertEqual(over_report["b01_observed"], "NOT_TESTED")
+            self.assertFalse(over_report["stage_granted"])
+            self.assertNotIn(b"Traceback", over.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
+
