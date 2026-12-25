@@ -133,6 +133,37 @@ def read_regular_bytes(path):
         os.close(fd)
 
 
+def read_regular_readme_bytes(path):
+    """Hash only a regular README. A symlink, FIFO, or other non-regular path is refused."""
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        raise ContractError("README not found: %s" % path) from None
+    except OSError as e:
+        raise ContractError("cannot read README: %s" % e) from None
+    if stat.S_ISLNK(mode):
+        raise ContractError("README must not be a symbolic link")
+    if not stat.S_ISREG(mode):
+        raise ContractError("README path must be a regular file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as e:
+        raise ContractError("cannot read README: %s" % e) from None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ContractError("README path must be a regular file")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
 def load_doc(path):
     raw = read_regular_bytes(path)
     if len(raw) > MAX_DOC_BYTES:
@@ -303,8 +334,14 @@ def main(argv=None):
     ap.add_argument("--version", action="store_true", help="print version and README sha256")
     args = ap.parse_args(argv)
     if args.version:
-        readme = os.path.join(os.path.dirname(__file__), "README.md")
-        digest = hashlib.sha256(open(readme, "rb").read()).hexdigest()
+        readme = os.path.join(os.path.dirname(os.path.abspath(__file__)), "README.md")
+        try:
+            digest = hashlib.sha256(read_regular_readme_bytes(readme)).hexdigest()
+        except ContractError as e:
+            print(json.dumps({"verdict": "FAIL", "reason": str(e),
+                              "scope": "document-and-boundary-only"},
+                             ensure_ascii=False))
+            return 2
         print(json.dumps({"version": VERSION, "readme_sha256": digest}))
         return 0
     if not args.prototype:

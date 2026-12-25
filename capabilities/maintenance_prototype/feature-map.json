@@ -21,7 +21,8 @@
     ],
     "cli": [
       "check PROTOTYPE prints one JSON verdict",
-      "exit 0=PASS, 1=boundary violation, 2=contract/usage error"
+      "exit 0=PASS, 1=boundary violation, 2=contract/usage error",
+      "--version prints v1 and this README sha256; README last component must be a regular file (symlink, FIFO, or other non-regular -> exit 2)"
     ]
   },
   "rollback": "delete capabilities/maintenance_prototype/ directory; CI capability-tests auto-shrinks",
@@ -53,7 +54,9 @@
         "test_missing_one_frozen_id_rejected",
         "test_replaced_counterexample_ids_rejected",
         "test_symlink_prototype_is_refused",
-        "test_fifo_and_deep_prototype_are_refused"
+        "test_fifo_and_deep_prototype_are_refused",
+        "test_version_prints_v1_and_readme_sha256",
+        "test_version_refuses_symlink_and_fifo_readme"
       ]
     },
     {

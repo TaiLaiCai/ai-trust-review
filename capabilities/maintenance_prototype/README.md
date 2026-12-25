@@ -12,7 +12,7 @@ Issue APO-4（C3）的最小原子能力：只读校验一份「独立维护原�
 - `incidents`：0..1024 项，每项仅 `id`（唯一）、`counterexample`（必须引用既有反例 id）、`revision`（非空 ≤64 字节）、`green` 回执（exit 0）。修复与后续成功另记 revision，原失败不删除。
 - 边界检查还会遍历本仓库树（排除 `.git`）：出现名为 `retention` 的目录 → exit 1。目录符号链接会跟进目标，包括指向仓库外的目录；链接名或解析后的目标目录名叫 `retention`，同样 exit 1。外部树里出现该目录名，或路径扫不完，也 exit 1。超过 4096 个目录或 65536 个目录项也记扫不完并 exit 1。只核对目录名，不读取保留集正文。
 
-输出单个 JSON：`verdict`、`scope=document-and-boundary-only`、反例数与事故数；失败给 `reason`。exit 0=通过；1=保留集边界违反；2=契约/用法错误（argparse 同 2）。`--version` 打印 `v1` 与本 README 的 sha256。本工具只读：**不执行**文档中记录的任何 argv；回执里的命令是否真跑过，由测试对公开 example 复跑断言（红端真实失败、绿端真实通过、字节摘要一致），不由本工具代信。
+输出单个 JSON：`verdict`、`scope=document-and-boundary-only`、反例数与事故数；失败给 `reason`。exit 0=通过；1=保留集边界违反；2=契约/用法错误（argparse 同 2）。`--version` 打印 `v1` 与本 README 的 sha256。README 最后一段必须是普通文件；符号链接、FIFO 或其他非普通文件退出 2，不跟随、不挂起。父目录符号链接仍由调用方选择。本工具只读：**不执行**文档中记录的任何 argv；回执里的命令是否真跑过，由测试对公开 example 复跑断言（红端真实失败、绿端真实通过、字节摘要一致），不由本工具代信。
 
 ```bash
 python3 capabilities/maintenance_prototype/check.py capabilities/maintenance_prototype/example/prototype.json
