@@ -199,10 +199,41 @@ def check(text, me, aliases):
                "scope": "recipient-and-fields-only; does not validate content, approval or authority"}
 
 
+def read_own_bytes():
+    """Hash only this file. A symlink, FIFO, or other non-regular path is refused."""
+    path = __file__
+    try:
+        mode = os.lstat(path).st_mode
+    except OSError as error:
+        raise InputError(f"unreadable check.py: {error.strerror}") from None
+    if stat.S_ISLNK(mode):
+        raise InputError("check.py must not be a symbolic link")
+    if not stat.S_ISREG(mode):
+        raise InputError("check.py must be a regular file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as error:
+        raise InputError(f"unreadable check.py: {error.strerror}") from None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise InputError("check.py must be a regular file")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks)
+    except OSError as error:
+        raise InputError(f"unreadable check.py: {error.strerror}") from None
+    finally:
+        os.close(fd)
+
+
 def tool_fingerprint():
     """v1.3 plus sha256 of this file, so an operator can see which build is on the host."""
-    with open(__file__, "rb") as handle:
-        digest = hashlib.sha256(handle.read()).hexdigest()
+    digest = hashlib.sha256(read_own_bytes()).hexdigest()
     return f"{VERSION} {digest}"
 
 
@@ -245,7 +276,13 @@ class _PrintVersion(argparse.Action):
 
     def __call__(self, parser, namespace, values, option_string=None):
         # argparse.exit writes its message to stderr; the fingerprint belongs on stdout.
-        sys.stdout.write(tool_fingerprint() + "\n")
+        try:
+            sys.stdout.write(tool_fingerprint() + "\n")
+        except InputError as error:
+            sys.stdout.write(json.dumps(
+                {"verdict": "INPUT_ERROR", "reason": str(error)},
+                ensure_ascii=False, sort_keys=True) + "\n")
+            parser.exit(5)
         parser.exit(0)
 
 
