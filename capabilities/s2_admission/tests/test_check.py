@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,11 +14,12 @@ sys.path.insert(0, str(CHECK.parent))
 import check as admission  # noqa: E402
 
 
-def run_cli(args):
+def run_cli(args, check=CHECK, timeout=None):
     completed = subprocess.run(
-        [sys.executable, str(CHECK), *args],
+        [sys.executable, str(check), *args],
         check=False,
         capture_output=True,
+        timeout=timeout,
     )
     return completed.returncode, completed.stdout, completed.stderr
 
@@ -530,6 +532,39 @@ class AdmissionInventoryTest(unittest.TestCase):
             self.assertIn("map_unreadable", maps[0]["findings"])
             self.assertEqual(parsed["gates"]["S2-02"]["status"], "BLOCKED")
             self.assertIs(parsed["s2_admitted"], False)
+
+    def test_fifo_loader_files_exit_five(self):
+        loop = CHECK.parents[1] / "loop_closure"
+        for name in ("detect.py", "map_coverage.py"):
+            with self.subTest(name=name):
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    init_repo(root)
+                    dest_check = root / "capabilities" / "s2_admission" / "check.py"
+                    dest_loop = root / "capabilities" / "loop_closure"
+                    dest_check.parent.mkdir(parents=True, exist_ok=True)
+                    dest_loop.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(CHECK, dest_check)
+                    shutil.copy2(loop / "map_coverage.py", dest_loop / "map_coverage.py")
+                    shutil.copy2(loop / "detect.py", dest_loop / "detect.py")
+                    head = commit_all(root)
+                    target = dest_loop / name
+                    target.unlink()
+                    os.mkfifo(target)
+                    code, out, err = run_cli(
+                        ["--root", str(root), "--head-sha", head],
+                        check=dest_check,
+                        timeout=3,
+                    )
+                    parsed = json.loads(out)
+                    self.assertEqual(code, 5)
+                    self.assertEqual(parsed["result"], "INPUT_ERROR")
+                    self.assertIs(parsed["s2_admitted"], False)
+                    self.assertIsNone(parsed["evidence_stage"])
+                    self.assertIsNone(parsed["effective_stage"])
+                    self.assertIn("regular file", parsed["reason"])
+                    self.assertEqual(err, b"")
+                    self.assertNotIn(b"Traceback", err)
 
 
 if __name__ == "__main__":
