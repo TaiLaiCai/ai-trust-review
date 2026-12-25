@@ -1003,6 +1003,23 @@ class ToolPermissionTest(unittest.TestCase):
         self.assertIn("nested too deeply", report["reason"])
         self.assertNotIn("Traceback", err)
 
+    def test_oversized_policy_exits_five(self):
+        raw = (json.dumps(self.base_policy(), ensure_ascii=False) + "\n").encode("utf-8")
+        allowed = os.path.join(self.policy_dir, "allowed.json")
+        Path(allowed).write_bytes(raw + b" " * (256 * 1024 - len(raw)))
+        rc, report, out, err = self.run_judged(
+            allowed, "--tool", "read_repo", "--stage", "1")
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual(report["verdict"], "ALLOW")
+        oversized = os.path.join(self.policy_dir, "oversized.json")
+        Path(oversized).write_bytes(raw + b" " * (256 * 1024 + 64 - len(raw)))
+        rc, report, out, err = self.run_judged(
+            oversized, "--tool", "read_repo", "--stage", "1")
+        self.assertEqual(rc, 5, out + err)
+        self.assertEqual(report["verdict"], "PROBE_ERROR")
+        self.assertIn("exceeds 256 KiB", report["reason"])
+        self.assertNotIn("Traceback", err)
+
     def test_policy_read_error_exits_five(self):
         path = self.write_policy("ok.json", self.base_policy(), lock_dir=False)
         injector = os.path.join(self.tmp, "inject_read_eio.py")

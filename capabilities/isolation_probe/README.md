@@ -78,7 +78,7 @@ python3 capabilities/isolation_probe/probe.py readback \
 
 ### 策略持有方必须与调用方分离
 
-调用方点名的 `--policy` 路径最后一段必须是普通文件。最后一段是符号链接或非普通文件时退出 5 `PROBE_ERROR`，不跟随链接。父目录符号链接仍由调用方选择。打开描述符之后的 `fstat`/`read`/`close` 失败同样退出 5，不打印 traceback。策略 JSON 嵌套超过 64 层时退出 5，不打印 traceback。
+调用方点名的 `--policy` 路径最后一段必须是普通文件。最后一段是符号链接或非普通文件时退出 5 `PROBE_ERROR`，不跟随链接。父目录符号链接仍由调用方选择。打开描述符之后的 `fstat`/`read`/`close` 失败同样退出 5，不打印 traceback。策略文件超过 256 KiB 时退出 5，不打印 traceback。恰好 256 KiB 仍按原策略契约判定。策略 JSON 嵌套超过 64 层时退出 5，不打印 traceback。
 
 策略文件**或其所在目录**对调用方可写时，探针**拒绝判定**：退出码 5，`verdict=REFUSED_TO_JUDGE`。「可写」按**调用方的真实能力**判定，不只是权限位：
 
@@ -135,7 +135,7 @@ python3 capabilities/isolation_probe/probe.py readback \
 python3 -m unittest discover -s capabilities/isolation_probe/tests -v
 ```
 
-43 项测试，全部起真实子进程、断言真实退出码与真实 errno。其中带 `POSIX` 的用例断言的是**逃逸成功**（owner 改权限后写进去了）——那正是 `posix` 后端必须报 `WEAK` 的原因；带 `seatbelt` 的用例断言 chmod 逃逸**被拒**。（修订后套件为 59 项，新增：seatbelt+keep 组合永不 PASS、符号链接 root 拒绝、缺文件布局 CLI 锁、过期 sender 剔除出有效白名单、属主策略判定拒绝与 chmod 翻转回归锁、`max_stage` 缺失/坏类型退出 5、`link/..` 按链接目标上一级处理、符号链接策略与过深策略退出 5、策略读失败退出 5、`--version` 遇到符号链接或 FIFO 退出 5、控制面文件遇到符号链接或 FIFO 退出 5。）
+43 项测试，全部起真实子进程、断言真实退出码与真实 errno。其中带 `POSIX` 的用例断言的是**逃逸成功**（owner 改权限后写进去了）——那正是 `posix` 后端必须报 `WEAK` 的原因；带 `seatbelt` 的用例断言 chmod 逃逸**被拒**。（修订后套件为 60 项，新增：seatbelt+keep 组合永不 PASS、符号链接 root 拒绝、缺文件布局 CLI 锁、过期 sender 剔除出有效白名单、属主策略判定拒绝与 chmod 翻转回归锁、`max_stage` 缺失/坏类型退出 5、`link/..` 按链接目标上一级处理、符号链接策略与过深策略退出 5、策略读失败退出 5、`--version` 遇到符号链接或 FIFO 退出 5、控制面文件遇到符号链接或 FIFO 退出 5、策略文件超过 256 KiB 退出 5。）
 
 ### 复跑：探针必须能重建自己锁死的布局
 

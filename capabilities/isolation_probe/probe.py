@@ -633,6 +633,7 @@ def probe_write(args):
 
 REQUIRED_POLICY_KEYS = ("senders", "stages", "reserved_tools")
 MAX_POLICY_JSON_DEPTH = 64
+MAX_POLICY_BYTES = 256 * 1024
 
 
 def json_depth_exceeds(value, limit=MAX_POLICY_JSON_DEPTH):
@@ -677,12 +678,17 @@ def read_regular_policy_bytes(path):
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 raise ProbeError("policy path must be a regular file")
             chunks = []
-            while True:
-                chunk = os.read(fd, 65536)
+            remaining = MAX_POLICY_BYTES + 1
+            while remaining > 0:
+                chunk = os.read(fd, min(65536, remaining))
                 if not chunk:
                     break
                 chunks.append(chunk)
-            return b"".join(chunks)
+                remaining -= len(chunk)
+            raw = b"".join(chunks)
+            if len(raw) > MAX_POLICY_BYTES:
+                raise ProbeError("policy exceeds 256 KiB")
+            return raw
         except OSError as error:
             raise ProbeError(f"cannot read policy: {error.strerror}") from None
     finally:
