@@ -83,7 +83,7 @@ PAPERCLIP_API_KEY=… python3 capabilities/message_identity/fetch_paperclip.py \
   [--company-id <交叉核对>] --out <导出.json>
 ```
 
-抓取脚本只发 GET 请求；密钥只从环境变量取，不落盘、不打印。`company_id` 与 `platform_build` **由平台自己给出**（issue/comment 的 `companyId` 与 `/health` 的 `version`）；`--company-id` 只是交叉核对，调用方报的公司与平台不一致时拒绝导出（退出 5）。`instance_id` 是运维声明的范围标签——平台 API 不暴露实例标识，所以这个值**不是平台证明的**，它只用于隔离范围，任何信任判定都不建立在它之上。`--result` 与 `--out` 的最后一段必须是普通文件或（仅 `--out`）尚不存在。最后一段是符号链接时不跟随，记 `INPUT_ERROR`，退出 5。`--result` 的 JSON 超过 64 层也退出 5。
+抓取脚本只发 GET 请求；密钥只从环境变量取，不落盘、不打印。`company_id` 与 `platform_build` **由平台自己给出**（issue/comment 的 `companyId` 与 `/health` 的 `version`）；`--company-id` 只是交叉核对，调用方报的公司与平台不一致时拒绝导出（退出 5）。`instance_id` 是运维声明的范围标签——平台 API 不暴露实例标识，所以这个值**不是平台证明的**，它只用于隔离范围，任何信任判定都不建立在它之上。`--result` 与 `--out` 的最后一段必须是普通文件或（仅 `--out`）尚不存在。最后一段是符号链接时不跟随，记 `INPUT_ERROR`，退出 5。`--result` 的 JSON 超过 64 层也退出 5。`--version` 打印 `v1` 与 `fetch_paperclip.py` 的 sha256。`fetch_paperclip.py` 最后一段必须是普通文件；符号链接、FIFO 或其他非普通文件退出 5 `INPUT_ERROR`，不跟随、不挂起。若 `fetch_paperclip.py` 本身已是 FIFO，解释器在加载脚本时仍会挂起。父目录符号链接仍由调用方选择。
 
 导出与配置的 `adapter` / `instance_id` / `company_id` / `platform_build` 任一不一致即 `INPUT_ERROR`。
 
