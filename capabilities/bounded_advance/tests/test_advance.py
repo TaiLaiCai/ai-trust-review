@@ -319,6 +319,50 @@ class Verdict6744651431Tests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertEqual((self.cwd / "marker").read_text(), "hello-stdin")
 
+    def test_symlink_cwd_is_refused(self):
+        raw = plan_for(self.bound, [unit("U1", 0, 0)])
+        plan_path = self.dir / "plan.json"
+        input_path = self.dir / "input.bin"
+        plan_path.write_bytes(raw)
+        input_path.write_bytes(self.bound)
+        link = self.dir / "cwd-link"
+        link.symlink_to(self.cwd, target_is_directory=True)
+        raw_link = str(link)
+        for written in (raw_link, raw_link + "/", raw_link + "/.", raw_link + "/./"):
+            if self.ledger.exists():
+                self.ledger.unlink()
+            lock = Path(str(self.ledger) + ".lock")
+            if lock.exists():
+                lock.unlink()
+            if (self.cwd / "marker").exists():
+                (self.cwd / "marker").unlink()
+            proc = subprocess.run(
+                [sys.executable, str(ADVANCE), "--plan", str(plan_path), "--input", str(input_path),
+                 "--ledger", str(self.ledger), "--delivery", "d1", "--cwd", written],
+                capture_output=True, text=True, timeout=20,
+            )
+            self.assertEqual(proc.returncode, 2, written + proc.stdout + proc.stderr)
+            self.assertIn("symbolic link", proc.stdout)
+            self.assertNotIn("Traceback", proc.stderr)
+            self.assertFalse((self.cwd / "marker").exists())
+            self.assertFalse(self.ledger.exists())
+        for written in (str(self.cwd), str(self.cwd) + "/", str(self.cwd) + "/."):
+            if self.ledger.exists():
+                self.ledger.unlink()
+            lock = Path(str(self.ledger) + ".lock")
+            if lock.exists():
+                lock.unlink()
+            if (self.cwd / "marker").exists():
+                (self.cwd / "marker").unlink()
+            proc = subprocess.run(
+                [sys.executable, str(ADVANCE), "--plan", str(plan_path), "--input", str(input_path),
+                 "--ledger", str(self.ledger), "--delivery", "d1", "--cwd", written],
+                capture_output=True, text=True, timeout=20,
+            )
+            self.assertEqual(proc.returncode, 0, written + proc.stdout + proc.stderr)
+            self.assertEqual(json.loads(proc.stdout)["status"], "complete")
+            self.assertEqual((self.cwd / "marker").read_text(), "U1\n")
+
     def test_nested_plan_and_ledger_json_fail_closed(self):
         input_path = self.dir / "input.bin"
         input_path.write_bytes(self.bound)

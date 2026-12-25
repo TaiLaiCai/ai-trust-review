@@ -28,6 +28,39 @@ class ContractError(ValueError):
     pass
 
 
+def strip_trailing_dot(text):
+    """Drop trailing slashes and trailing '.' segments. Leave '..' in place."""
+    absolute = text.startswith("/")
+    while len(text) > 1 and text.endswith("/"):
+        text = text[:-1]
+    while text.endswith("/."):
+        text = text[:-2]
+        while len(text) > 1 and text.endswith("/"):
+            text = text[:-1]
+        if not text:
+            text = "/" if absolute else "."
+    return text
+
+
+def checked_cwd(path):
+    """Refuse a symlink --cwd. Ancestors of --cwd stay caller-selected.
+
+    A trailing slash or '.' makes lstat follow a symlink root, so those
+    suffixes are stripped first. '..' stays, so link/.. is the parent of
+    the link target.
+    """
+    text = strip_trailing_dot(os.fspath(path))
+    try:
+        mode = os.lstat(text).st_mode
+    except OSError:
+        raise ContractError("cwd is not a directory") from None
+    if stat.S_ISLNK(mode):
+        raise ContractError("cwd must not be a symbolic link")
+    if not stat.S_ISDIR(mode):
+        raise ContractError("cwd is not a directory")
+    return Path(text)
+
+
 def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -221,9 +254,7 @@ def advance(plan_raw, input_bytes, stdin_by_unit, ledger_path, delivery_id, cwd,
     plan = load_plan(plan_raw)
     # 账本绑定整份计划的规范化指纹：argv/stdin/期望值任一变化即不同计划，拒绝复用进度。
     plan_sha = sha256(canonical(plan))
-    cwd = Path(cwd)
-    if not cwd.is_dir():
-        raise ContractError("cwd is not a directory")
+    cwd = checked_cwd(cwd)
     ledger_path = Path(ledger_path)
     ledger_path.parent.mkdir(parents=True, exist_ok=True)
     # 锁文件按账本路径字符串创建。账本若是符号链接，别名会拿到另一把锁，
