@@ -19,7 +19,9 @@ import argparse
 import base64
 import html
 import json
+import os
 import re
+import stat
 from pathlib import Path
 import sys
 import urllib.parse
@@ -108,12 +110,43 @@ class InputError(ValueError):
     """The card or the reply cannot be read. Exit 5."""
 
 
+def read_regular(path, limit):
+    """Read one caller-named file. The last component must be a regular file.
+
+    Parent directories stay caller-selected: on some hosts /tmp and /var are
+    symlinks, so refusing every ancestor would reject ordinary paths.
+    """
+    try:
+        mode = os.lstat(path).st_mode
+    except OSError:
+        raise
+    if stat.S_ISLNK(mode):
+        raise InputError("refusing symlink input path")
+    if not stat.S_ISREG(mode):
+        raise InputError("input path must be a regular file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise InputError("input path must be a regular file")
+        chunks = []
+        remaining = limit
+        while remaining > 0:
+            chunk = os.read(fd, min(65536, remaining))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
 def _read(path):
     if path == "-":
         raw = sys.stdin.buffer.read(MAX_BYTES + 1)
     else:
-        with Path(path).open("rb") as stream:
-            raw = stream.read(MAX_BYTES + 1)
+        raw = read_regular(path, MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise InputError("input exceeds 256 KiB")
     return raw.decode("utf-8")
@@ -172,8 +205,7 @@ def main(argv=None):
     parser.add_argument("reply")
     args = parser.parse_args(argv)
     try:
-        with Path(args.aliases).open("rb") as stream:
-            aliases = check.load_aliases(stream.read(MAX_BYTES + 1))
+        aliases = check.load_aliases(read_regular(args.aliases, MAX_BYTES + 1))
         code, report = assess(_read(args.handoff), args.me, aliases, _read(args.reply))
     except (InputError, check.InputError, UnicodeDecodeError, OSError) as error:
         report, code = {

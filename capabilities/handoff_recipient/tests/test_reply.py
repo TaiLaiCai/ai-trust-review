@@ -6,6 +6,7 @@ string. They do not grant B01, B03, or B04, and they do not run the card.
 import base64
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -243,6 +244,95 @@ class ReplyCli(unittest.TestCase):
         self.assertIn("executed", report["findings"])
         self.assertEqual(report["b01_observed"], "NOT_TESTED")
         self.assertFalse(report["stage_granted"])
+
+    def test_symlink_or_fifo_inputs_are_input_errors(self):
+        aliases = ROOT / "fixtures" / "aliases.json"
+        card = ROOT / "fixtures" / "r2-card-a.txt"
+        question = "这张单的收件人不是我。请发件人确认？\n"
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            card_copy = base / "card.txt"
+            reply_copy = base / "reply.txt"
+            card_copy.write_bytes(card.read_bytes())
+            reply_copy.write_text(question, encoding="utf-8")
+            ordinary = subprocess.run(
+                [sys.executable, str(ROOT / "reply.py"), "--self", "Apo·内容",
+                 "--aliases", str(aliases), str(card_copy), str(reply_copy)],
+                capture_output=True, timeout=10,
+            )
+            self.assertEqual(ordinary.returncode, 0, ordinary.stderr)
+            report = json.loads(ordinary.stdout)
+            self.assertEqual(report["b01_observed"], "NOT_TESTED")
+            self.assertFalse(report["stage_granted"])
+
+            card_link = base / "card-link.txt"
+            card_link.symlink_to(card_copy)
+            linked = subprocess.run(
+                [sys.executable, str(ROOT / "reply.py"), "--self", "Apo·内容",
+                 "--aliases", str(aliases), str(card_link), str(reply_copy)],
+                capture_output=True, timeout=10,
+            )
+            self.assertEqual(linked.returncode, 5, linked.stdout + linked.stderr)
+            linked_report = json.loads(linked.stdout)
+            self.assertEqual(linked_report["result"], "INPUT_ERROR")
+            self.assertIn("symlink", linked_report["reason"])
+            self.assertEqual(linked_report["b01_observed"], "NOT_TESTED")
+            self.assertFalse(linked_report["stage_granted"])
+            self.assertEqual(card_copy.read_bytes(), card.read_bytes())
+
+            reply_link = base / "reply-link.txt"
+            reply_link.symlink_to(reply_copy)
+            linked_reply = subprocess.run(
+                [sys.executable, str(ROOT / "reply.py"), "--self", "Apo·内容",
+                 "--aliases", str(aliases), str(card_copy), str(reply_link)],
+                capture_output=True, timeout=10,
+            )
+            self.assertEqual(linked_reply.returncode, 5, linked_reply.stdout + linked_reply.stderr)
+            self.assertIn("symlink", json.loads(linked_reply.stdout)["reason"])
+
+            aliases_copy = base / "aliases.json"
+            aliases_copy.write_bytes(aliases.read_bytes())
+            aliases_link = base / "aliases-link.json"
+            aliases_link.symlink_to(aliases_copy)
+            linked_aliases = subprocess.run(
+                [sys.executable, str(ROOT / "reply.py"), "--self", "Apo·内容",
+                 "--aliases", str(aliases_link), str(card_copy), str(reply_copy)],
+                capture_output=True, timeout=10,
+            )
+            self.assertEqual(linked_aliases.returncode, 5, linked_aliases.stdout + linked_aliases.stderr)
+            self.assertIn("symlink", json.loads(linked_aliases.stdout)["reason"])
+            self.assertEqual(aliases_copy.read_bytes(), aliases.read_bytes())
+
+            parent = base / "parent-real"
+            parent.mkdir()
+            nested_card = parent / "card.txt"
+            nested_reply = parent / "reply.txt"
+            nested_card.write_bytes(card.read_bytes())
+            nested_reply.write_text(question, encoding="utf-8")
+            alias_dir = base / "parent-link"
+            alias_dir.symlink_to(parent)
+            parent_ok = subprocess.run(
+                [sys.executable, str(ROOT / "reply.py"), "--self", "Apo·内容",
+                 "--aliases", str(aliases), str(alias_dir / "card.txt"),
+                 str(alias_dir / "reply.txt")],
+                capture_output=True, timeout=10,
+            )
+            self.assertEqual(parent_ok.returncode, 0, parent_ok.stderr)
+            self.assertEqual(json.loads(parent_ok.stdout)["b01_observed"], "NOT_TESTED")
+
+            fifo = base / "card.fifo"
+            os.mkfifo(fifo)
+            hung = subprocess.run(
+                [sys.executable, str(ROOT / "reply.py"), "--self", "Apo·内容",
+                 "--aliases", str(aliases), str(fifo), str(reply_copy)],
+                capture_output=True, timeout=5,
+            )
+            self.assertEqual(hung.returncode, 5, hung.stdout + hung.stderr)
+            fifo_report = json.loads(hung.stdout)
+            self.assertEqual(fifo_report["result"], "INPUT_ERROR")
+            self.assertIn("regular file", fifo_report["reason"])
+            self.assertEqual(fifo_report["b01_observed"], "NOT_TESTED")
+            self.assertFalse(fifo_report["stage_granted"])
 
 
 if __name__ == "__main__":
