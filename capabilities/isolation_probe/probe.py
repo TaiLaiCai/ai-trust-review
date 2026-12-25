@@ -49,10 +49,45 @@ class ProbeError(Exception):
     """The probe could not run. Maps to exit 5."""
 
 
+def read_own_bytes():
+    """Hash only this file. A symlink, FIFO, or other non-regular path is refused."""
+    path = __file__
+    try:
+        mode = os.lstat(path).st_mode
+    except OSError as error:
+        raise ProbeError(f"cannot read probe.py: {error.strerror}") from None
+    if stat.S_ISLNK(mode):
+        raise ProbeError("probe.py must not be a symbolic link")
+    if not stat.S_ISREG(mode):
+        raise ProbeError("probe.py must be a regular file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as error:
+        raise ProbeError(f"cannot read probe.py: {error.strerror}") from None
+    try:
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise ProbeError("probe.py must be a regular file")
+            chunks = []
+            while True:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+            return b"".join(chunks)
+        except OSError as error:
+            raise ProbeError(f"cannot read probe.py: {error.strerror}") from None
+    finally:
+        try:
+            os.close(fd)
+        except OSError as error:
+            raise ProbeError(f"cannot read probe.py: {error.strerror}") from None
+
+
 def tool_fingerprint():
     """Version plus the sha256 of this file, so an operator can see the build."""
-    with open(__file__, "rb") as handle:
-        digest = hashlib.sha256(handle.read()).hexdigest()
+    digest = hashlib.sha256(read_own_bytes()).hexdigest()
     return f"{VERSION} {digest}"
 
 
@@ -876,7 +911,13 @@ class _PrintVersion(argparse.Action):
         super().__init__(option_strings, dest=argparse.SUPPRESS, default=argparse.SUPPRESS, nargs=0, help=help)
 
     def __call__(self, parser, namespace, values, option_string=None):
-        sys.stdout.write(tool_fingerprint() + "\n")
+        try:
+            fingerprint = tool_fingerprint()
+        except ProbeError as error:
+            print(json.dumps({"verdict": "PROBE_ERROR", "reason": str(error)},
+                             ensure_ascii=False, sort_keys=True))
+            parser.exit(5)
+        sys.stdout.write(fingerprint + "\n")
         parser.exit(0)
 
 

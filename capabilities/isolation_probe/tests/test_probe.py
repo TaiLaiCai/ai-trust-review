@@ -100,6 +100,50 @@ class VersionTest(unittest.TestCase):
         actual = hashlib.sha256(PROBE.read_bytes()).hexdigest()
         self.assertEqual(printed, actual)
 
+    def test_version_refuses_symlink_and_fifo(self):
+        source = PROBE.read_bytes()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            real = root / "real.py"
+            real.write_bytes(source)
+            link = root / "probe.py"
+            link.symlink_to(real)
+            linked = subprocess.run(
+                [sys.executable, str(link), "--version"],
+                capture_output=True, timeout=3,
+            )
+            self.assertEqual(linked.returncode, 5)
+            report = json.loads(linked.stdout)
+            self.assertEqual(report["verdict"], "PROBE_ERROR")
+            self.assertIn("symbolic link", report["reason"])
+            self.assertNotIn(b"Traceback", linked.stderr)
+
+            copied = root / "copy.py"
+            copied.write_bytes(source)
+            script = (
+                "import importlib.util, os, sys\n"
+                "from pathlib import Path\n"
+                "path = Path(sys.argv[1])\n"
+                "spec = importlib.util.spec_from_file_location('probe', path)\n"
+                "mod = importlib.util.module_from_spec(spec)\n"
+                "spec.loader.exec_module(mod)\n"
+                "os.remove(path)\n"
+                "os.mkfifo(path)\n"
+                "try:\n"
+                "    mod.tool_fingerprint()\n"
+                "except mod.ProbeError as error:\n"
+                "    print(error)\n"
+                "    raise SystemExit(5)\n"
+                "raise SystemExit(0)\n"
+            )
+            fifo = subprocess.run(
+                [sys.executable, "-c", script, str(copied)],
+                capture_output=True, timeout=3,
+            )
+            self.assertEqual(fifo.returncode, 5)
+            self.assertIn(b"regular file", fifo.stdout)
+            self.assertNotIn(b"Traceback", fifo.stderr)
+
 
 class PayloadTest(unittest.TestCase):
     """The untrusted payload must report what the kernel did, not decide."""
