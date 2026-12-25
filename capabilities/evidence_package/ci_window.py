@@ -33,6 +33,7 @@ ZONE = "Asia/Shanghai"
 SHANGHAI = ZoneInfo(ZONE)
 UTC = ZoneInfo("UTC")
 MAX_BYTES = 16 * 1024 * 1024
+MAX_JSON_DEPTH = 64
 REQUIRED_DAYS = 7
 FLAKY_DAYS = 14
 BAD = {"failure", "cancelled", "timed_out", "action_required", "stale"}
@@ -55,13 +56,33 @@ def _unique(pairs):
     return out
 
 
+def json_depth_exceeds(value, limit=MAX_JSON_DEPTH):
+    stack = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > limit:
+            return True
+        if isinstance(current, dict):
+            for child in current.values():
+                stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            for child in current:
+                stack.append((child, depth + 1))
+    return False
+
+
 def _loads(raw):
     if len(raw) > MAX_BYTES:
         raise InputError("log exceeds size limit")
     try:
-        return json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
+        value = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
+    except RecursionError:
+        raise InputError("JSON nested too deeply") from None
     except (UnicodeError, json.JSONDecodeError) as error:
         raise InputError(f"log is not JSON: {type(error).__name__}") from None
+    if json_depth_exceeds(value):
+        raise InputError("JSON nested too deeply")
+    return value
 
 
 def _stamp(value):

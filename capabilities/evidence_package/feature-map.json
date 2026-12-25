@@ -50,7 +50,7 @@
     {
       "id": "ci-window",
       "command": "python3 -m unittest capabilities/evidence_package/tests/test_ci_window.py -q",
-      "expected": "a pasted seven-day success streak stays runs_not_observed with window_met false and gate_window_met NOT_TESTED; the day count is still reported; a red day, a gap, two flips, or a green rerun keeps the red id; pull_request failures do not count as a business pass; m2_granted stays false; the payload is not executed",
+      "expected": "a pasted seven-day success streak stays runs_not_observed with window_met false and gate_window_met NOT_TESTED; the day count is still reported; a red day, a gap, two flips, or a green rerun keeps the red id; pull_request failures do not count as a business pass; m2_granted stays false; the payload is not executed; log JSON nested past 64 exits 5",
       "tests": [
         "test_seven_shanghai_days_do_not_grant_m2",
         "test_shanghai_midnight_splits_one_utc_day",
@@ -66,7 +66,8 @@
         "test_a_short_log_exits_one",
         "test_a_non_string_conclusion_is_an_input_error",
         "test_unreadable_logs_exit_five",
-        "test_a_log_over_the_limit_is_an_input_error"
+        "test_a_log_over_the_limit_is_an_input_error",
+        "test_nested_log_json_fail_closed"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest capabilities/evidence_package/tests/test_ci_window.py -q; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     }
