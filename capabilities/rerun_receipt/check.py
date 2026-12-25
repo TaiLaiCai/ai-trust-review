@@ -37,6 +37,37 @@ class InvalidContract(ValueError):
     pass
 
 
+def strip_trailing_dot(text):
+    """Drop trailing slashes and trailing '.' segments. Leave '..' in place."""
+    absolute = text.startswith("/")
+    while len(text) > 1 and text.endswith("/"):
+        text = text[:-1]
+    while text.endswith("/."):
+        text = text[:-2]
+        while len(text) > 1 and text.endswith("/"):
+            text = text[:-1]
+        if not text:
+            text = "/" if absolute else "."
+    return text
+
+
+def checked_repo(path):
+    """Refuse a symlink --repo. Ancestors of --repo stay caller-selected.
+
+    A trailing slash or '.' makes lstat follow a symlink root, so those
+    suffixes are stripped first. '..' stays, so link/.. is the parent of
+    the link target.
+    """
+    text = strip_trailing_dot(os.fspath(path))
+    try:
+        mode = os.lstat(text).st_mode
+    except OSError:
+        return Path(text)
+    if stat.S_ISLNK(mode):
+        raise InvalidContract("refusing symlink repo path")
+    return Path(text)
+
+
 def unique_object(pairs):
     result = {}
     for key, value in pairs:
@@ -258,6 +289,7 @@ def emit(manifest_path, repo, out_path, evidence_dir, runner_labels, timeout):
         check_str(value, MAX_STR_BYTES, f"runner.{key}")
     if evidence_dir.is_symlink() or (evidence_dir.exists() and not evidence_dir.is_dir()):
         raise InvalidContract("evidence directory must be a real directory")
+    repo = checked_repo(repo)
     head_actual = git_head(repo)
     if head_actual is None:
         return {"verdict": "FAIL", "reason": "cannot read repository HEAD"}, 2

@@ -183,6 +183,30 @@ class ReRunReceiptTests(unittest.TestCase):
         self.receipts.write_text(json.dumps(document))
         self.assertEqual(self.verify().returncode, 2)
 
+    def test_emit_refuses_symlink_repo(self):
+        self.write_manifest([{"id": "a-ok", "argv": EXIT0, "expect_exit": 0}])
+        link = Path(self.temp.name) / "repo-link"
+        link.symlink_to(self.repo, target_is_directory=True)
+        raw = str(link)
+        for written in (raw, raw + "/", raw + "/.", raw + "/./"):
+            if self.receipts.exists():
+                self.receipts.unlink()
+            result = self.cli("emit", str(self.manifest), "--repo", written,
+                              "--runner-account", "tester")
+            self.assertEqual(result.returncode, 2, written)
+            body = json.loads(result.stdout)
+            self.assertEqual(body["verdict"], "FAIL")
+            self.assertEqual(body["reason"], "refusing symlink repo path")
+            self.assertFalse(self.receipts.exists())
+            self.assertNotIn("Traceback", result.stderr)
+        for written in (str(self.repo), str(self.repo) + "/", str(self.repo) + "/."):
+            if self.receipts.exists():
+                self.receipts.unlink()
+            result = self.cli("emit", str(self.manifest), "--repo", written,
+                              "--runner-account", "tester")
+            self.assertEqual(result.returncode, 0, written + result.stdout + result.stderr)
+            self.assertEqual(json.loads(result.stdout)["verdict"], "PASS")
+
     def test_emit_refuses_symlink_evidence_file(self):
         self.write_manifest([{"id": "a-ok", "argv": EXIT0, "expect_exit": 0}])
         outside = Path(self.temp.name) / "outside.txt"
