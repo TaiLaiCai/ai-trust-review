@@ -21,6 +21,7 @@ ZERO = "0" * 64
 MAX_UNITS = 16
 MAX_PLAN_BYTES = 256 * 1024
 MAX_OUTPUT_BYTES = 1024 * 1024
+MAX_JSON_DEPTH = 64
 
 
 class ContractError(ValueError):
@@ -44,6 +45,21 @@ def unique_pairs(pairs):
     return result
 
 
+def json_depth_exceeds(value, limit=MAX_JSON_DEPTH):
+    stack = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > limit:
+            return True
+        if isinstance(current, dict):
+            for child in current.values():
+                stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            for child in current:
+                stack.append((child, depth + 1))
+    return False
+
+
 def load_json(raw):
     if len(raw) > MAX_PLAN_BYTES:
         raise ContractError("plan exceeds byte limit")
@@ -51,6 +67,8 @@ def load_json(raw):
         value = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_pairs)
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
         raise ContractError("plan is not UTF-8 JSON") from None
+    if json_depth_exceeds(value):
+        raise ContractError("plan JSON nested too deeply")
     return value
 
 
@@ -162,8 +180,12 @@ def read_ledger(path):
             raise ContractError("blank ledger line")
         try:
             row = json.loads(line.decode("utf-8"), object_pairs_hook=unique_pairs)
-        except (UnicodeDecodeError, json.JSONDecodeError):
+        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
             raise ContractError("corrupt ledger") from None
+        if json_depth_exceeds(row):
+            raise ContractError("ledger JSON nested too deeply")
+        if not isinstance(row, dict):
+            raise ContractError("corrupt ledger")
         if row.get("prev_sha256") != previous:
             raise ContractError("ledger chain broken")
         previous = sha256(line + b"\n")
