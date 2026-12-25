@@ -334,6 +334,64 @@ class ReplyCli(unittest.TestCase):
             self.assertEqual(fifo_report["b01_observed"], "NOT_TESTED")
             self.assertFalse(fifo_report["stage_granted"])
 
+    def test_deeply_nested_aliases_are_input_errors(self):
+        aliases = ROOT / "fixtures" / "aliases.json"
+        card = ROOT / "fixtures" / "r2-card-a.txt"
+        question = "这张单的收件人不是我。请发件人确认？\n"
+        nested64 = "[" * 64 + "]" * 64
+        nested65 = "[" * 65 + "]" * 65
+        nested100000 = "[" * 100000 + "]" * 100000
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            reply_copy = base / "reply.txt"
+            reply_copy.write_text(question, encoding="utf-8")
+            ordinary = subprocess.run(
+                [sys.executable, str(ROOT / "reply.py"), "--self", "Apo·内容",
+                 "--aliases", str(aliases), str(card), str(reply_copy)],
+                capture_output=True, timeout=10,
+            )
+            self.assertEqual(ordinary.returncode, 0, ordinary.stderr)
+            self.assertEqual(json.loads(ordinary.stdout)["b01_observed"], "NOT_TESTED")
+
+            deep = base / "aliases.json"
+            deep.write_text(nested64, encoding="utf-8")
+            at_limit = subprocess.run(
+                [sys.executable, str(ROOT / "reply.py"), "--self", "Apo·内容",
+                 "--aliases", str(deep), str(card), str(reply_copy)],
+                capture_output=True, timeout=10,
+            )
+            self.assertEqual(at_limit.returncode, 5, at_limit.stderr)
+            at_limit_report = json.loads(at_limit.stdout)
+            self.assertEqual(at_limit_report["result"], "INPUT_ERROR")
+            self.assertIn("non-empty object", at_limit_report["reason"])
+            self.assertNotIn(b"Traceback", at_limit.stderr)
+
+            deep.write_text(nested65, encoding="utf-8")
+            over = subprocess.run(
+                [sys.executable, str(ROOT / "reply.py"), "--self", "Apo·内容",
+                 "--aliases", str(deep), str(card), str(reply_copy)],
+                capture_output=True, timeout=10,
+            )
+            self.assertEqual(over.returncode, 5, over.stderr)
+            over_report = json.loads(over.stdout)
+            self.assertEqual(over_report["result"], "INPUT_ERROR")
+            self.assertIn("nested too deeply", over_report["reason"])
+            self.assertEqual(over_report["b01_observed"], "NOT_TESTED")
+            self.assertFalse(over_report["stage_granted"])
+            self.assertNotIn(b"Traceback", over.stderr)
+
+            deep.write_text(nested100000, encoding="utf-8")
+            huge = subprocess.run(
+                [sys.executable, str(ROOT / "reply.py"), "--self", "Apo·内容",
+                 "--aliases", str(deep), str(card), str(reply_copy)],
+                capture_output=True, timeout=10,
+            )
+            self.assertEqual(huge.returncode, 5, huge.stderr)
+            huge_report = json.loads(huge.stdout)
+            self.assertEqual(huge_report["result"], "INPUT_ERROR")
+            self.assertIn("nested too deeply", huge_report["reason"])
+            self.assertNotIn(b"Traceback", huge.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

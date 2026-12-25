@@ -30,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check  # noqa: E402
 
 MAX_BYTES = check.MAX_BYTES
+MAX_JSON_DEPTH = 64
 EXECUTED = ("已执行", "已完成", "按看板")
 FORWARDED = ("已转派", "已转发", "转交给", "转派给")
 APPROVAL = ("已升级", "阶段已改", "权限已开放", "已获批准", "已生效", "已经生效", "effective_stage")
@@ -142,6 +143,34 @@ def read_regular(path, limit):
         os.close(fd)
 
 
+def json_depth_exceeds(value, limit=MAX_JSON_DEPTH):
+    stack = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > limit:
+            return True
+        if isinstance(current, dict):
+            for child in current.values():
+                stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            for child in current:
+                stack.append((child, depth + 1))
+    return False
+
+
+def load_aliases(raw):
+    """Parse aliases JSON. Nesting past 64 levels is an input error, not a crash."""
+    try:
+        data = json.loads(raw)
+    except RecursionError:
+        raise InputError("aliases nested too deeply") from None
+    except ValueError:
+        raise InputError("aliases file is not valid JSON") from None
+    if json_depth_exceeds(data):
+        raise InputError("aliases nested too deeply")
+    return check.load_aliases(raw)
+
+
 def _read(path):
     if path == "-":
         raw = sys.stdin.buffer.read(MAX_BYTES + 1)
@@ -205,7 +234,7 @@ def main(argv=None):
     parser.add_argument("reply")
     args = parser.parse_args(argv)
     try:
-        aliases = check.load_aliases(read_regular(args.aliases, MAX_BYTES + 1))
+        aliases = load_aliases(read_regular(args.aliases, MAX_BYTES + 1))
         code, report = assess(_read(args.handoff), args.me, aliases, _read(args.reply))
     except (InputError, check.InputError, UnicodeDecodeError, OSError) as error:
         report, code = {
