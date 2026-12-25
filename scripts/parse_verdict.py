@@ -6,6 +6,7 @@ import sys
 
 VERDICTS = ("建议合并", "需修改", "阻塞")
 PREFIX = "VERDICT:"
+MAX_BYTES = 256 * 1024
 
 
 class VerdictError(Exception):
@@ -49,14 +50,26 @@ def read_regular_text(path):
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise OSError("input path must be a regular file")
         chunks = []
-        while True:
-            chunk = os.read(fd, 65536)
+        remaining = MAX_BYTES + 1
+        while remaining > 0:
+            chunk = os.read(fd, min(65536, remaining))
             if not chunk:
                 break
             chunks.append(chunk)
-        return b"".join(chunks).decode("utf-8")
+            remaining -= len(chunk)
+        raw = b"".join(chunks)
+        if len(raw) > MAX_BYTES:
+            raise OSError("input exceeds 256 KiB")
+        return raw.decode("utf-8")
     finally:
         os.close(fd)
+
+
+def read_stdin_text():
+    raw = sys.stdin.buffer.read(MAX_BYTES + 1)
+    if len(raw) > MAX_BYTES:
+        raise OSError("input exceeds 256 KiB")
+    return raw.decode("utf-8")
 
 
 def main(argv):
@@ -70,7 +83,11 @@ def main(argv):
             print(f"error: {exc}", file=sys.stderr)
             return 2
     else:
-        text = sys.stdin.read()
+        try:
+            text = read_stdin_text()
+        except (OSError, UnicodeError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
     try:
         verdict = parse_verdict(text)
     except VerdictError as exc:
