@@ -329,6 +329,60 @@ class RealAssertionTests(unittest.TestCase):
             r = run_check(os.path.join(alias, "prototype.json"))
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def test_version_prints_v1_and_readme_sha256(self):
+        r = subprocess.run([sys.executable, CHECK, "--version"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        out = json.loads(r.stdout)
+        self.assertEqual(out["version"], "v1")
+        readme = os.path.join(BASE, "README.md")
+        with open(readme, "rb") as handle:
+            digest = hashlib.sha256(handle.read()).hexdigest()
+        self.assertEqual(out["readme_sha256"], digest)
+
+    def test_version_refuses_symlink_and_fifo_readme(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cap = os.path.join(tmp, "maintenance_prototype")
+            os.makedirs(cap)
+            for name in ("check.py", "README.md"):
+                with open(os.path.join(BASE, name), "rb") as src, open(os.path.join(cap, name), "wb") as dst:
+                    dst.write(src.read())
+            check = os.path.join(cap, "check.py")
+            readme = os.path.join(cap, "README.md")
+            with open(readme, "rb") as handle:
+                original = handle.read()
+            outside = os.path.join(tmp, "outside-README.md")
+            with open(outside, "wb") as handle:
+                handle.write(original)
+            os.remove(readme)
+            os.symlink(outside, readme)
+            proc = subprocess.run(
+                [sys.executable, check, "--version"],
+                capture_output=True, text=True, timeout=3,
+            )
+            self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+            out = json.loads(proc.stdout)
+            self.assertEqual(out["verdict"], "FAIL")
+            self.assertIn("symbolic link", out["reason"])
+            self.assertNotIn("Traceback", proc.stderr)
+            with open(outside, "rb") as handle:
+                self.assertEqual(handle.read(), original)
+            os.remove(readme)
+            os.mkfifo(readme)
+            holder = os.open(readme, os.O_RDWR | os.O_NONBLOCK)
+            try:
+                proc = subprocess.run(
+                    [sys.executable, check, "--version"],
+                    capture_output=True, text=True, timeout=3,
+                )
+            finally:
+                os.close(holder)
+            self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+            out = json.loads(proc.stdout)
+            self.assertEqual(out["verdict"], "FAIL")
+            self.assertIn("regular file", out["reason"])
+            self.assertNotIn("Traceback", proc.stderr)
+
     def test_fifo_and_deep_prototype_are_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             fifo = os.path.join(tmp, "proto.fifo")
