@@ -68,8 +68,28 @@ TABLE_SCOPE = (
 )
 
 
+def require_regular_loader_file(path, label):
+    """Refuse a non-regular sibling before importlib opens it.
+
+    Opening a FIFO blocks the process. Only the last path component is
+    checked; parent directories stay caller-selected.
+    """
+    path = os.fspath(path)
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        raise RuntimeError(f"{label} not found") from None
+    except OSError as error:
+        raise RuntimeError(f"cannot read {label}: {error.strerror}") from None
+    if stat.S_ISLNK(mode):
+        raise RuntimeError(f"refusing symlink {label} path")
+    if not stat.S_ISREG(mode):
+        raise RuntimeError(f"{label} path must be a regular file")
+
+
 def _load_map():
     path = Path(__file__).resolve().with_name("map_coverage.py")
+    require_regular_loader_file(path, "map_coverage.py")
     spec = importlib.util.spec_from_file_location("loop_closure_map_for_registry", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

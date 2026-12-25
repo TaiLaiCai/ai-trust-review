@@ -389,6 +389,18 @@
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest capabilities.loop_closure.tests.test_business_dimensions -q; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
+      "id": "loader-regular-files",
+      "command": "python3 -m unittest capabilities.loop_closure.tests.test_loader_files -v",
+      "expected": "sibling loader files that are FIFO, symlink, or otherwise not regular exit 5 without hanging; regular siblings still run; challenges_executed and stage fields stay unchanged",
+      "tests": [
+        "test_regular_siblings_still_run",
+        "test_fifo_loader_files_exit_five_without_hanging",
+        "test_symlink_loader_files_exit_five",
+        "test_map_assess_fifo_dimensions_exits_five"
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest capabilities.loop_closure.tests.test_loader_files -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
+    },
+    {
       "id": "fingerprint",
       "command": "python3 capabilities/loop_closure/detect.py --version",
       "expected": "exit 0 printing v1 plus full sha256 of detect.py, locked by test",

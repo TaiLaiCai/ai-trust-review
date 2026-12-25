@@ -4,6 +4,8 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 
 ## 冻结契约
 
+同目录里被 importlib 加载的兄弟模块，最后一段必须是普通文件。符号链接、FIFO 或其他非普通文件不打开、不挂起；命令行退出 5 / `INPUT_ERROR`。这些文件的父目录仍由调用方信任。`detect.py --version` 仍只读本文件。
+
 `assess(report_raw, root, outputs, expected_head_sha, previous_loop_ids)` 返回 `(exit_code, canonical_json_bytes)`。引用文件从 `root` 目录读取，不跟随符号链接，不执行。调用方传入的 `root` 本身是符号链接时退出 5，写成 `link/`、`link/.` 或 `link/./` 也一样。真实目录写成 `real/` 或 `real/.` 仍可读。`link/..` 不先按字面收成链接旁边的目录，而是按链接目标的上一级读取。调用方交来的文件字节映射是输入错误。命令不跑，交来的输出字节不是一次现场运行，因此每一步都记 `output_not_observed`，退出码不是 0。不联网、不读时钟、不写状态。`--version` 打印 `v1` 与本文件自身 sha256。只用 Python 标准库。
 
 - `report_raw`：闭环报告的原始 JSON 字节（≤1MiB，严格字段、拒绝重复键）。字段：`schema_version="loop-closure/v1"`、`head_sha`（40 位小写十六进制）、`producer`、`verifier`（字符串，可为空）、`status`（ informational，永不参与判定，输出里原样回显为 `status_ignored`）、`loops`（非空、唯一）、`steps`。每个 step 严格为 `id`、`command`（非空 argv）、`exit_code`、`output_sha256`、`citations`；每条 citation 严格为 `path`、`line`、`excerpt`。步骤超过 64，或引用合计超过 256，退出 5。
@@ -150,6 +152,8 @@ python3 capabilities/loop_closure/soul_readback.py --record record.json --root .
 python3 -m unittest discover -s capabilities/loop_closure/tests -v
 python3 capabilities/loop_closure/detect.py --version
 ```
+
+兄弟加载文件的 FIFO / 符号链接回归在 `tests/test_loader_files.py`。
 
 [测试](tests/test_detect.py) 从临时目录读取引用文件，覆盖路线图点名的五种失真：空 steps、缺 verifier、旧 SHA、历史删除、行号误写。调用方交来的文件字节映射退出 5。匹配的引用仍记 `output_not_observed`，退出 1。另含摘要 closed 不改判定、全 finding 并列、确定性、只读性、输入错误 5 与 `--version` 指纹锁定。
 
