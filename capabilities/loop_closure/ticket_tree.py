@@ -32,6 +32,24 @@ class InputError(ValueError):
     """The ticket or the tree path cannot be read. Exit 5."""
 
 
+MAX_JSON_DEPTH = 64
+
+
+def _json_depth_exceeds(value, limit=MAX_JSON_DEPTH):
+    stack = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > limit:
+            return True
+        if isinstance(current, dict):
+            for child in current.values():
+                stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            for child in current:
+                stack.append((child, depth + 1))
+    return False
+
+
 def _loads(raw):
     def unique(pairs):
         out = {}
@@ -42,11 +60,14 @@ def _loads(raw):
         return out
 
     try:
-        return json.loads(raw, object_pairs_hook=unique)
+        value = json.loads(raw, object_pairs_hook=unique)
     except InputError:
         raise
     except (ValueError, RecursionError, TypeError) as error:
         raise InputError(f"invalid JSON: {type(error).__name__}") from None
+    if _json_depth_exceeds(value):
+        raise InputError("JSON nested too deeply")
+    return value
 
 
 def _identifier(name):

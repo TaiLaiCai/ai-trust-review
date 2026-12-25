@@ -401,6 +401,17 @@
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest capabilities.loop_closure.tests.test_loader_files -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
     {
+      "id": "json-depth-cap",
+      "command": "python3 -m unittest capabilities.loop_closure.tests.test_json_depth -v",
+      "expected": "JSON nested 65 levels exits 5 as nested too deeply; 64 levels still reach schema checks; 100000 nested arrays stay INPUT_ERROR; stage fields stay unchanged",
+      "tests": [
+        "test_sixty_four_levels_still_reach_schema",
+        "test_sixty_five_levels_exit_five_as_too_deep",
+        "test_one_hundred_thousand_levels_stay_input_error"
+      ],
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest capabilities.loop_closure.tests.test_json_depth -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
+    },
+    {
       "id": "fingerprint",
       "command": "python3 capabilities/loop_closure/detect.py --version",
       "expected": "exit 0 printing v1 plus full sha256 of detect.py, locked by test",
