@@ -46,6 +46,45 @@ class TestExampleAndVersion(unittest.TestCase):
         readme = hashlib.sha256(open(os.path.join(BASE, "README.md"), "rb").read()).hexdigest()
         self.assertIn(readme, out)
 
+    def test_version_refuses_symlink_and_fifo_readme(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cap = os.path.join(tmp, "event_gate")
+            os.makedirs(cap)
+            for name in ("check.py", "README.md"):
+                with open(os.path.join(BASE, name), "rb") as src, open(os.path.join(cap, name), "wb") as dst:
+                    dst.write(src.read())
+            check = os.path.join(cap, "check.py")
+            readme = os.path.join(cap, "README.md")
+            with open(readme, "rb") as handle:
+                original = handle.read()
+            outside = os.path.join(tmp, "outside-README.md")
+            with open(outside, "wb") as handle:
+                handle.write(original)
+            os.remove(readme)
+            os.symlink(outside, readme)
+            proc = subprocess.run(
+                [sys.executable, check, "--version"],
+                capture_output=True, text=True, timeout=3,
+            )
+            self.assertEqual(proc.returncode, 2, proc.stderr)
+            self.assertIn("symbolic link", proc.stderr)
+            self.assertNotIn("Traceback", proc.stderr)
+            with open(outside, "rb") as handle:
+                self.assertEqual(handle.read(), original)
+            os.remove(readme)
+            os.mkfifo(readme)
+            holder = os.open(readme, os.O_RDWR | os.O_NONBLOCK)
+            try:
+                proc = subprocess.run(
+                    [sys.executable, check, "--version"],
+                    capture_output=True, text=True, timeout=3,
+                )
+            finally:
+                os.close(holder)
+            self.assertEqual(proc.returncode, 2, proc.stderr)
+            self.assertIn("regular file", proc.stderr)
+            self.assertNotIn("Traceback", proc.stderr)
+
     def test_example_gate_pass(self):
         rc, out, _ = run("gate", EXAMPLE)
         self.assertEqual(rc, 0)

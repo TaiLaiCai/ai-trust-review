@@ -282,16 +282,49 @@ def cmd_gate(args):
     return 0
 
 
+def read_regular_readme_bytes(path):
+    """Hash only a regular README. A symlink, FIFO, or other non-regular path is refused."""
+    try:
+        mode = os.lstat(path).st_mode
+    except OSError as e:
+        raise ContractError("cannot read README: %s" % e) from None
+    if stat.S_ISLNK(mode):
+        raise ContractError("README must not be a symbolic link")
+    if not stat.S_ISREG(mode):
+        raise ContractError("README path must be a regular file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as e:
+        raise ContractError("cannot read README: %s" % e) from None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ContractError("README path must be a regular file")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
 def cmd_version(_args):
     readme = os.path.join(os.path.dirname(os.path.abspath(__file__)), "README.md")
-    print("v1 %s" % sha256_hex(open(readme, "rb").read()))
+    print("v1 %s" % sha256_hex(read_regular_readme_bytes(readme)))
     return 0
 
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv == ["--version"]:
-        return cmd_version(None)
+        try:
+            return cmd_version(None)
+        except ContractError as e:
+            print("contract error: %s" % e, file=sys.stderr)
+            return 2
     p = argparse.ArgumentParser(prog="event_gate")
     sub = p.add_subparsers(dest="cmd", required=True)
     ap = sub.add_parser("apply")

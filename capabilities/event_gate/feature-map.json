@@ -28,7 +28,7 @@
       "PASS scope=ledger-bytes-only, no identity, no stage write"
     ],
     "cli": [
-      "--version prints v1 + README sha256",
+      "--version prints v1 + README sha256; README last component must be a regular file (symlink, FIFO, or other non-regular -> exit 2)",
       "exit 0/1/2 semantics"
     ]
   },
@@ -115,10 +115,11 @@
     {
       "id": "cli",
       "command": "python3 capabilities/event_gate/check.py --version",
-      "expected": "exit 0 printing v1 plus README sha256",
-      "measured_source": "producer self-run on shared TaiLaiCai account: python3 capabilities/event_gate/check.py --version; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned; observed exit 0 stdout sha256 8e9e3c8b5a532945158a844ee5af4b9191619018f5b5901c5d829e7e6f84e726",
+      "expected": "exit 0 printing v1 plus README sha256; symlink or FIFO README exits 2 without hanging",
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 capabilities/event_gate/check.py --version; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned; observed exit 0 stdout sha256 610ec8ce7c900946210cfc1d6e422e893c79d9cf21ce75ec2bbe658772f84928",
       "tests": [
-        "test_version"
+        "test_version",
+        "test_version_refuses_symlink_and_fifo_readme"
       ]
     }
   ]
