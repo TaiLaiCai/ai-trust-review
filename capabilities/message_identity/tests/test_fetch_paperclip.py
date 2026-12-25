@@ -415,6 +415,21 @@ class Cli(unittest.TestCase):
             self.assertIn("nested too deeply", json.loads(proc.stdout)["reason"])
             self.assertNotIn(b"Traceback", proc.stderr)
 
+    def test_oversized_platform_response_is_input_error(self):
+        base = '{"status":"ok","version":"example-build-1"}'
+        allowed = FakePlatform(health_raw=base + " " * (256 * 1024 - len(base)))
+        proc, payload, _ = self.run_fetch(allowed)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIsNotNone(payload)
+        oversized = FakePlatform(
+            health_raw=base + " " * (256 * 1024 + 64 - len(base)))
+        proc, payload, _ = self.run_fetch(oversized)
+        self.assertEqual(proc.returncode, 5, proc.stdout + proc.stderr)
+        self.assertIsNone(payload)
+        self.assertEqual(json.loads(proc.stdout)["result"], "INPUT_ERROR")
+        self.assertIn("exceeds 256 KiB", json.loads(proc.stdout)["reason"])
+        self.assertNotIn(b"Traceback", proc.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
