@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -493,6 +494,39 @@ class TestContract(BindingCase):
                 "--not-before", "2026-12-20T09:00:00",
             ])
         self.assertEqual(code, 2)
+
+    def test_symlink_root_written_with_slash_or_dot_is_contract_error(self):
+        link = Path(self.tmp.name) / "link"
+        link.symlink_to(self.root, target_is_directory=True)
+        raw = str(link)
+        for written in (raw, raw + "/", raw + "/.", raw + "/./"):
+            code, out = self.run_cli(root=written)
+            self.assertEqual(code, 2, written)
+            self.assertIn("contract_error", out)
+            self.assertEqual(out["s1_05"], "NOT_TESTED")
+            self.assertIsNone(out["evidence_stage"])
+        for written in (str(self.root) + "/", str(self.root) + "/."):
+            code, out = self.run_cli(root=written)
+            self.assertEqual((code, out["binding"], out["s1_05"]), (0, "BOUND", "NOT_TESTED"), written)
+
+    def test_parent_segment_follows_the_link_target(self):
+        lexical = Path(self.tmp.name) / "lexical"
+        target = Path(self.tmp.name) / "target-parent"
+        child = target / "child"
+        lexical.mkdir()
+        child.mkdir(parents=True)
+        for name in ("artifacts", "supervision", "delivery", "recount"):
+            shutil.copytree(self.root / name, target / name)
+            shutil.copytree(self.root / name, lexical / name)
+        (lexical / "delivery" / "summary.md").write_bytes(b"lexical only\n")
+        link = lexical / "plink"
+        link.symlink_to(child, target_is_directory=True)
+        code, out = self.run_cli(root=str(target))
+        self.assertEqual((code, out["binding"]), (0, "BOUND"))
+        code, out = self.run_cli(root=str(lexical))
+        self.assertEqual((code, out["binding"]), (1, "INCOMPLETE"))
+        code, out = self.run_cli(root=str(link) + "/..")
+        self.assertEqual((code, out["binding"], out["s1_05"]), (0, "BOUND", "NOT_TESTED"))
 
     def test_fifo_binding_is_contract_error(self):
         fifo = Path(self.tmp.name) / "binding.fifo"
