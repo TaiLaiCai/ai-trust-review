@@ -14,6 +14,7 @@ python3 -m unittest discover -s capabilities/s2_admission/tests -v
 
 - `--head-sha` 必须是 40 位小写十六进制，且等于该 `--root` 的 `git rev-parse HEAD`。不符记 `stale_head_sha`，退出 1。
 - `head_sha` 取自 `git rev-parse HEAD`。证据字节取自工作树里的普通文件。从 `--root` 到该文件的任一段是符号链接时，不跟随，也不把链接目标的字节记进盘点。FIFO 或其他非普通文件不读取，也不挂起。清单因此缺失时 S2-01 记 `BLOCKED`。`git status --porcelain` 非空时输出 `worktree_dirty=true`，并记 finding `dirty_worktree`，退出 1。干净树才把这份盘点绑到该提交。`--root` 的祖先目录仍由调用方信任。
+- 盘点会加载与本检查器同树的 `loop_closure/map_coverage.py`，而该模块在导入时再加载同目录的 `detect.py`。这两个加载文件的最后一段必须是普通文件。符号链接、FIFO 或其他非普通文件退出 5 / `INPUT_ERROR`，不跟随、不挂起。这两个文件的父目录仍由调用方信任。
 - `--version` 打印 `v1` 与 `check.py` 的 sha256。
 - 输出为键排序 canonical JSON。`s2_admitted` 恒为 `false`。`evidence_stage` 与 `effective_stage` 恒为 `null`。
 
@@ -22,7 +23,7 @@ python3 -m unittest discover -s capabilities/s2_admission/tests -v
 | 0 | PENDING_OWNER_RULING | 保留给后续版本：八项都标成 EVIDENCE_PRESENT 时仍待主人裁定。本版不可达 |
 | 1 | NOT_ADMITTED | 至少一项未满足，或 head 过期，或工作树相对 HEAD 不干净 |
 | 2 | 用法错误 | 缺参数 |
-| 5 | INPUT_ERROR | 根目录、SHA、git HEAD 或 `git status` 不可用；或清单、检测器等盘点所读公开文件无法按 1MiB 上限读取。单张 `feature-map.json` 读失败记入 S2-02，保留整份报告 |
+| 5 | INPUT_ERROR | 根目录、SHA、git HEAD 或 `git status` 不可用；或清单、检测器等盘点所读公开文件无法按 1MiB 上限读取；或同树 `map_coverage.py` / `detect.py` 不是普通文件。单张 `feature-map.json` 读失败记入 S2-02，保留整份报告 |
 
 ## 各项怎么判
 
