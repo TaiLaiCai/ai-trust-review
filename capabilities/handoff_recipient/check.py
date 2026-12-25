@@ -295,7 +295,10 @@ def main(argv=None):
     p.add_argument("handoff", nargs="?", default="-", help="handoff text file, or - for stdin")
     args = p.parse_args(argv)
     try:
-        aliases = load_aliases(read_regular(args.aliases, MAX_BYTES + 1).decode("utf-8"))
+        aliases_raw = read_regular(args.aliases, MAX_BYTES + 1)
+        if len(aliases_raw) > MAX_BYTES:
+            raise InputError("aliases exceeds 256 KiB")
+        aliases = load_aliases(aliases_raw.decode("utf-8"))
         if args.handoff == "-":
             raw = sys.stdin.buffer.read(MAX_BYTES + 1)
         else:

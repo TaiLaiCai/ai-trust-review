@@ -278,6 +278,20 @@ class Cli(unittest.TestCase):
             self.assertIn("nested too deeply", json.loads(out)["reason"])
             self.assertNotIn(b"Traceback", out)
 
+    def test_oversized_aliases_are_input_errors(self):
+        raw = (FIX / "aliases.json").read_bytes()
+        card = str(FIX / "r2-card-a.txt")
+        code, out = self.cli("--self", "市场情报", "--aliases", str(FIX / "aliases.json"), card)
+        self.assertEqual((code, json.loads(out)["verdict"]), (0, "ACCEPT"))
+        with tempfile.TemporaryDirectory() as d:
+            oversized = Path(d) / "aliases.json"
+            oversized.write_bytes(raw + b" " * (check.MAX_BYTES + 64 - len(raw)))
+            self.assertGreater(oversized.stat().st_size, check.MAX_BYTES)
+            code, out = self.cli("--self", "市场情报", "--aliases", str(oversized), card)
+            self.assertEqual((code, json.loads(out)["verdict"]), (5, "INPUT_ERROR"))
+            self.assertIn("exceeds 256 KiB", json.loads(out)["reason"])
+            self.assertNotIn(b"Traceback", out)
+
     def test_v11_probes_have_nonzero_cli_exits(self):
         a = str(FIX / "aliases.json")
         for text in (FULL.format(to="内容") + "\nTo：",
