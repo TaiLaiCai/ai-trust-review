@@ -119,3 +119,41 @@ class ParseVerdictTest(unittest.TestCase):
             )
             self.assertEqual(parent_ok.returncode, 0, parent_ok.stderr)
             self.assertEqual(parent_ok.stdout, "建议合并\n")
+
+    def test_oversized_file_and_stdin_are_refused(self):
+        comment = "## 发现\n无。\n\nVERDICT: 建议合并\n"
+        raw = comment.encode("utf-8")
+        allowed = raw + b" " * (256 * 1024 - len(raw))
+        oversized = raw + b" " * (256 * 1024 + 64 - len(raw))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "comment.md"
+            path.write_bytes(allowed)
+            ok = subprocess.run(
+                [sys.executable, str(SCRIPT), str(path)],
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+            self.assertEqual(ok.stdout, "建议合并\n")
+            path.write_bytes(oversized)
+            refused = subprocess.run(
+                [sys.executable, str(SCRIPT), str(path)],
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(refused.returncode, 2, refused.stdout + refused.stderr)
+            self.assertEqual(refused.stdout, "")
+            self.assertIn("exceeds 256 KiB", refused.stderr)
+            self.assertNotIn("Traceback", refused.stderr)
+        stdin_ok = subprocess.run(
+            [sys.executable, str(SCRIPT)],
+            input=allowed, capture_output=True, timeout=10,
+        )
+        self.assertEqual(stdin_ok.returncode, 0, stdin_ok.stderr)
+        self.assertEqual(stdin_ok.stdout, "建议合并\n".encode("utf-8"))
+        stdin_refused = subprocess.run(
+            [sys.executable, str(SCRIPT)],
+            input=oversized, capture_output=True, timeout=10,
+        )
+        self.assertEqual(stdin_refused.returncode, 2, stdin_refused.stdout + stdin_refused.stderr)
+        self.assertEqual(stdin_refused.stdout, b"")
+        self.assertIn(b"exceeds 256 KiB", stdin_refused.stderr)
+        self.assertNotIn(b"Traceback", stdin_refused.stderr)
