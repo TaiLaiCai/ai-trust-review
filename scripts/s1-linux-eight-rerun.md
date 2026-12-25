@@ -67,6 +67,8 @@ python3 scripts/s1-linux-eight-rerun.py \
 
 `/controlled/...` 是示意路径。输出目录必须已经存在，输出路径的每一级均不能是符号链接，也不能落在 ZIP 实际所在目录或其子目录。工具通过已打开的目录写 `receipt.json`，在建临时 scratch 前会重新核对输出目录。运行期间输出目录及其父目录应由操作员控制。回执先落到一个新建文件，再替换 `receipt.json` 这个名字，因此不会截断已经硬链接到该名字上的源文件，也不会顺着符号链接写过去。标准输出与 `receipt.json` 是同一份 JSON，不含文件正文、stdin 字节或本机绝对路径。
 
+回执里的 `tool_file_sha256` 只哈希本脚本最后一段的普通文件。最后一段是符号链接、FIFO 或其他非普通文件时拒绝，不跟随、不挂起，`tool_file_sha256` 保持 `null`。若脚本本身已是 FIFO，解释器在加载脚本时仍会挂起。父目录符号链接仍由调用方选择。
+
 一步的 stdin 写入和进程等待共用同一个超时。子进程不读满 stdin 时，写入不会把这一步拖过时限。
 
 binding 的 schema 是 `s1-linux-eight-binding/v0`。平铺布局继续使用 `schema_version`、`steps`、`members`、`stdin_fixtures`。`steps` 必须正好是上表八个 id。`members` 将每个普通文件的完整归档相对路径绑定到全长小写 SHA256。`stdin_fixtures` 只有 T4、T5、T6，每项只有 `bytes`、`sha256`、`name`。`bytes` 必须分别是 2、8、19，`name` 是受控夹具目录里的单层文件名。未知字段和重复 JSON 键都会拒绝。
