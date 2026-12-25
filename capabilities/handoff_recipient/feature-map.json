@@ -36,11 +36,12 @@
     {
       "id": "cli-contract",
       "command": "python3 -m unittest discover -s capabilities/handoff_recipient/tests -v",
-      "expected": "exit codes 0/3/4/5/2, JSON output, oversize and non-UTF-8 rejected, content inert, symlink card or aliases exit 5, aliases nested past 64 exit 5, symlink or FIFO check.py --version exits 5 without hanging",
+      "expected": "exit codes 0/3/4/5/2, JSON output, oversize and non-UTF-8 rejected, content inert, symlink card or aliases exit 5, aliases nested past 64 exit 5, aliases larger than 256 KiB exit 5 even when the truncated prefix is valid JSON, symlink or FIFO check.py --version exits 5 without hanging",
       "tests": [
         "Cli",
         "test_symlink_card_or_aliases_are_input_errors",
         "test_deeply_nested_aliases_are_input_errors",
+        "test_oversized_aliases_are_input_errors",
         "test_version_refuses_symlink_and_fifo"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/handoff_recipient/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"

@@ -19,7 +19,7 @@ python3 capabilities/handoff_recipient/check.py --self <我的身份> --aliases 
 | 0 | ACCEPT | 收件人是自己，五个必填字段非空。**只**说明这两点，不验证内容、批准或权限 |
 | 3 | INCOMPLETE / AMBIGUOUS | 缺 To、缺字段、收件人未知，或出现多个不同收件人（包括正文里夹带的第二个 To）→ 不执行，回问 |
 | 4 | MISADDRESSED | 收件人不是自己 → 不执行、不转派、回问。看板指派不能替代正文收件人 |
-| 5 | INPUT_ERROR | 别名表坏、`--self` 不在表里、非 UTF-8、超过 256 KiB、文件读不到、交接单、别名表或 `--version` 所读 `check.py` 最后一段是符号链接或不是普通文件、别名表 JSON 嵌套超过 64 层 |
+| 5 | INPUT_ERROR | 别名表坏、`--self` 不在表里、非 UTF-8、交接单或别名表超过 256 KiB、文件读不到、交接单、别名表或 `--version` 所读 `check.py` 最后一段是符号链接或不是普通文件、别名表 JSON 嵌套超过 64 层 |
 | 2 | （argparse） | 参数错误 |
 
 宁可误拦也不误放：正文里出现不同收件人时一律判 AMBIGUOUS，不按「看起来更像」的那个执行。多个 To 归一化到同一角色仍沿用既有行为；任一空 To 或含多个非空物理行的 To 则拒绝。

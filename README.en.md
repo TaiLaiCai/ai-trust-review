@@ -171,7 +171,7 @@ sha256sum capabilities/handoff_recipient/check.py
 `--version` stdout is:
 
 ```text
-v1.3 aca5d0786b97ac996c805f9b382add2948d95e4b45f8ecd36171cd1589fa33d5
+v1.3 bf0e59f1065dac53d32d0ff72d727bf5900946d05fb9984e85e6c0315dc1e81d
 ```
 
 The `sha256sum` digest is the sha256 on that line. A copy on a host that does not print this line is not deployed, under the registration rule in INSTALL. The registration describes this file in the repository. It does not mean the file has been copied onto any bot host. The deployed copy in the training record is still v1 (PR #11, head `6da4715`). The full-text sha256 in that record is truncated, and the complete digest is not in this repository. v1.3 does not hot-update a deployed copy.

@@ -170,7 +170,7 @@ sha256sum capabilities/handoff_recipient/check.py
 `--version` 的标准输出是：
 
 ```text
-v1.3 aca5d0786b97ac996c805f9b382add2948d95e4b45f8ecd36171cd1589fa33d5
+v1.3 bf0e59f1065dac53d32d0ff72d727bf5900946d05fb9984e85e6c0315dc1e81d
 ```
 
 `sha256sum` 的摘要与这一行里的 sha256 相同。主机上的副本若打印不出这一行，按 INSTALL 的登记规则判为未部署。该登记只描述仓库里的这个文件，不表示已经拷到任何 Bot 主机。训练记录中已部署的仍是 v1（PR #11，head `6da4715`）；全文 sha256 在那篇记录里被截断，完整摘要不在本仓库。v1.3 不热更新已部署副本。
