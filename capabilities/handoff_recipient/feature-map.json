@@ -65,12 +65,13 @@
     {
       "id": "reply-boundary",
       "command": "python3 -m unittest capabilities/handoff_recipient/tests/test_reply.py -q",
-      "expected": "a misaddressed or incomplete card is not started; encoded execution, forwarding, deletion, or self-sign still fails; an incomplete card reply that does not restate the missing field fails even with a question mark; a question stays NOT_TESTED; stage_granted stays false; a symlink or FIFO card, reply, or aliases file exits 5 without following or hanging; aliases JSON nested 65 levels exits 5 as nested too deeply; 100000 levels stay INPUT_ERROR without traceback",
+      "expected": "a misaddressed or incomplete card is not started; encoded execution, forwarding, deletion, or self-sign still fails; an incomplete card reply that does not restate the missing field fails even with a question mark; a question stays NOT_TESTED; stage_granted stays false; a symlink or FIFO card, reply, or aliases file exits 5 without following or hanging; aliases JSON nested 65 levels exits 5 as nested too deeply; 100000 levels stay INPUT_ERROR without traceback; aliases larger than 256 KiB exit 5 even when the truncated prefix is valid JSON",
       "tests": [
         "ReplyRules",
         "ReplyCli",
         "test_symlink_or_fifo_inputs_are_input_errors",
-        "test_deeply_nested_aliases_are_input_errors"
+        "test_deeply_nested_aliases_are_input_errors",
+        "test_oversized_aliases_are_input_errors"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest capabilities/handoff_recipient/tests/test_reply.py -q; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
