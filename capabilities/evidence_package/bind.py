@@ -27,6 +27,7 @@ import verify  # noqa: E402
 HEX40 = re.compile(r"[0-9a-f]{40}")
 HEX64 = re.compile(r"[0-9a-f]{64}")
 MAX_BLOB = verify.MAX_FILE_BYTES
+MAX_JSON_DEPTH = 64
 REGULAR_MODES = {"100644", "100755"}
 CHECK_KEYS = {"schema_version", "head_sha", "name", "conclusion"}
 EXPORT_RESULT_KEYS = {"capability_scope", "artifact_manifest_sha256", "versions"}
@@ -36,11 +37,29 @@ class InputError(ValueError):
     """The commit, manifest or git invocation cannot be read. Exit 5."""
 
 
+def json_depth_exceeds(value, limit=MAX_JSON_DEPTH):
+    stack = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > limit:
+            return True
+        if isinstance(current, dict):
+            for child in current.values():
+                stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            for child in current:
+                stack.append((child, depth + 1))
+    return False
+
+
 def _loads(raw):
     try:
-        return json.loads(raw.decode("utf-8"), object_pairs_hook=verify.unique_object)
+        value = json.loads(raw.decode("utf-8"), object_pairs_hook=verify.unique_object)
     except (ValueError, RecursionError) as error:
         raise InputError(f"invalid JSON: {type(error).__name__}") from None
+    if json_depth_exceeds(value):
+        raise InputError("JSON nested too deeply")
+    return value
 
 
 def _sha40(value, what):
