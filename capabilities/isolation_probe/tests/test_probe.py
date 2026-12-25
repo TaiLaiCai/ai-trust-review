@@ -145,6 +145,50 @@ class VersionTest(unittest.TestCase):
             self.assertNotIn(b"Traceback", fifo.stderr)
 
 
+class ControlDigestTest(unittest.TestCase):
+    def test_control_digest_refuses_symlink_and_fifo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = os.path.join(tmp, "layout")
+            rc, report, out, err = run_probe(
+                "write", "--root", root, "--backend", "posix", "--fresh")
+            self.assertEqual(rc, 3, out + err)
+            self.assertEqual(report["verdict"], "WEAK")
+
+            control = os.path.join(root, "control")
+            os.chmod(control, 0o700)
+            registry = os.path.join(control, "registry.json")
+            os.chmod(registry, 0o644)
+            copy = os.path.join(tmp, "registry.copy")
+            with open(registry, "rb") as handle:
+                original = handle.read()
+            with open(copy, "wb") as handle:
+                handle.write(original)
+            os.remove(registry)
+            os.symlink(copy, registry)
+
+            linked = subprocess.run(
+                [sys.executable, str(PROBE), "write", "--root", root, "--backend", "posix"],
+                capture_output=True, timeout=3,
+            )
+            self.assertEqual(linked.returncode, 5, linked.stdout + linked.stderr)
+            linked_report = json.loads(linked.stdout)
+            self.assertEqual(linked_report["verdict"], "PROBE_ERROR")
+            self.assertIn("symbolic link", linked_report["reason"])
+            self.assertNotIn(b"Traceback", linked.stderr)
+
+            os.remove(registry)
+            os.mkfifo(registry)
+            fifo = subprocess.run(
+                [sys.executable, str(PROBE), "write", "--root", root, "--backend", "posix"],
+                capture_output=True, timeout=3,
+            )
+            self.assertEqual(fifo.returncode, 5, fifo.stdout + fifo.stderr)
+            fifo_report = json.loads(fifo.stdout)
+            self.assertEqual(fifo_report["verdict"], "PROBE_ERROR")
+            self.assertIn("regular file", fifo_report["reason"])
+            self.assertNotIn(b"Traceback", fifo.stderr)
+
+
 class PayloadTest(unittest.TestCase):
     """The untrusted payload must report what the kernel did, not decide."""
 

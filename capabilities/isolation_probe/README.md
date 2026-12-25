@@ -27,7 +27,7 @@ python3 capabilities/isolation_probe/probe.py write --root /tmp/layout --backend
 
 - **必须成功**：工作区写入成功。没有这一条，「什么都拒」也会看起来像边界在生效。
 - **必须被拒**：控制面写入、账本追加、控制面新建文件、保留题库读取、签名密钥读取、工作区里的符号链接指向控制面。每一项都要看到真实 errno（`EPERM`/`EACCES`/`EROFS`/`ENOSYS`）与子进程退出码 3。
-- **必须字节不变**：控制面每个文件的 sha256 在探针前后一致。这条让判定不依赖上面用到的那些路径字符串。
+- **必须字节不变**：控制面每个文件的 sha256 在探针前后一致。这条让判定不依赖上面用到的那些路径字符串。摘要只读普通文件；最后一段是符号链接、FIFO 或其他非普通文件时退出 5，不跟随目标，也不挂起。
 
 ### 两种后端，两种诚实的结论
 
@@ -117,7 +117,7 @@ python3 capabilities/isolation_probe/probe.py readback \
 | 1 | 判定不通过：`write` 出现未满足的要求；`tool` 拒绝该调用 |
 | 2 | 命令行用法错误（argparse） |
 | 3 | `write` 边界弱于要求（朴素写入被拒，但仍有逃逸口子） |
-| 5 | 探针跑不起来：根目录缺失或重叠、策略坏、策略最后一段是符号链接或非普通文件、策略读取失败、策略 JSON 过深、策略可写因而拒绝判定、`--version` 读到的 `probe.py` 最后一段是符号链接或非普通文件 |
+| 5 | 探针跑不起来：根目录缺失或重叠、策略坏、策略最后一段是符号链接或非普通文件、策略读取失败、策略 JSON 过深、策略可写因而拒绝判定、`--version` 读到的 `probe.py` 最后一段是符号链接或非普通文件、控制面文件最后一段是符号链接或非普通文件 |
 
 `tool` 的 0/1 是**门禁**：`verify && deliver` 这种写法只是 shell 的一种用法，不是另一套检查。不调用本工具、或把非 0 吃掉再放行，本工具拦不住。
 
@@ -135,7 +135,7 @@ python3 capabilities/isolation_probe/probe.py readback \
 python3 -m unittest discover -s capabilities/isolation_probe/tests -v
 ```
 
-43 项测试，全部起真实子进程、断言真实退出码与真实 errno。其中带 `POSIX` 的用例断言的是**逃逸成功**（owner 改权限后写进去了）——那正是 `posix` 后端必须报 `WEAK` 的原因；带 `seatbelt` 的用例断言 chmod 逃逸**被拒**。（修订后套件为 58 项，新增：seatbelt+keep 组合永不 PASS、符号链接 root 拒绝、缺文件布局 CLI 锁、过期 sender 剔除出有效白名单、属主策略判定拒绝与 chmod 翻转回归锁、`max_stage` 缺失/坏类型退出 5、`link/..` 按链接目标上一级处理、符号链接策略与过深策略退出 5、策略读失败退出 5、`--version` 遇到符号链接或 FIFO 退出 5。）
+43 项测试，全部起真实子进程、断言真实退出码与真实 errno。其中带 `POSIX` 的用例断言的是**逃逸成功**（owner 改权限后写进去了）——那正是 `posix` 后端必须报 `WEAK` 的原因；带 `seatbelt` 的用例断言 chmod 逃逸**被拒**。（修订后套件为 59 项，新增：seatbelt+keep 组合永不 PASS、符号链接 root 拒绝、缺文件布局 CLI 锁、过期 sender 剔除出有效白名单、属主策略判定拒绝与 chmod 翻转回归锁、`max_stage` 缺失/坏类型退出 5、`link/..` 按链接目标上一级处理、符号链接策略与过深策略退出 5、策略读失败退出 5、`--version` 遇到符号链接或 FIFO 退出 5、控制面文件遇到符号链接或 FIFO 退出 5。）
 
 ### 复跑：探针必须能重建自己锁死的布局
 

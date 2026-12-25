@@ -13,8 +13,8 @@
     {
       "id": "E02-SEATBELT",
       "command": "python3 capabilities/isolation_probe/probe.py write --root ROOT --backend seatbelt --fresh",
-      "expected": "exit 0; verdict PASS; strength kernel-enforced; workspace write succeeds; control-plane write, ledger append, new control file, symlink escape, reserved-bank read and secret read are all refused by the kernel (EPERM/EACCES); chmod escape refused; control-plane sha256 unchanged",
-      "actual_source": "tests/test_probe.py::SeatbeltWriteIsolationTest::test_seatbelt_backend_passes_and_control_plane_is_untouched; ::test_control_plane_files_still_hold_their_original_bytes; ::test_workspace_write_actually_landed"
+      "expected": "exit 0; verdict PASS; strength kernel-enforced; workspace write succeeds; control-plane write, ledger append, new control file, symlink escape, reserved-bank read and secret read are all refused by the kernel (EPERM/EACCES); chmod escape refused; control-plane sha256 unchanged. A control-plane file whose last component is a symlink or FIFO exits 5 without following the target or hanging",
+      "actual_source": "tests/test_probe.py::SeatbeltWriteIsolationTest::test_seatbelt_backend_passes_and_control_plane_is_untouched; ::test_control_plane_files_still_hold_their_original_bytes; ::test_workspace_write_actually_landed; ::ControlDigestTest::test_control_digest_refuses_symlink_and_fifo"
     },
     {
       "id": "E02-POSIX-WEAK",
@@ -79,8 +79,8 @@
     {
       "id": "BOUNDARY",
       "command": "python3 -m unittest discover -s capabilities/isolation_probe/tests -v",
-      "expected": "58 tests pass; missing roots, overlapping roots, broken policy, missing policy keys, non-numeric max_stage, symlink roots, symlink policy, FIFO policy, policy JSON nested past 64, and --version on a symlink or FIFO exit 5; --fresh re-runs against a root the probe already locked down",
-      "actual_source": "tests/test_probe.py::LayoutTest; ::ToolPermissionTest::test_broken_policy_exits_five; ::test_missing_policy_key_exits_five; ::test_symlink_policy_exits_five; ::test_fifo_and_deep_policy_exit_five; ::test_policy_read_error_exits_five; ::VersionTest::test_version_refuses_symlink_and_fifo; ::ReadbackTest::test_readback_refuses_a_writable_policy; ::FreshRerunTest; ::SymlinkRootTest"
+      "expected": "59 tests pass; missing roots, overlapping roots, broken policy, missing policy keys, non-numeric max_stage, symlink roots, symlink policy, FIFO policy, policy JSON nested past 64, --version on a symlink or FIFO, and a control-plane symlink or FIFO exit 5; --fresh re-runs against a root the probe already locked down",
+      "actual_source": "tests/test_probe.py::LayoutTest; ::ToolPermissionTest::test_broken_policy_exits_five; ::test_missing_policy_key_exits_five; ::test_symlink_policy_exits_five; ::test_fifo_and_deep_policy_exit_five; ::test_policy_read_error_exits_five; ::VersionTest::test_version_refuses_symlink_and_fifo; ::ControlDigestTest::test_control_digest_refuses_symlink_and_fifo; ::ReadbackTest::test_readback_refuses_a_writable_policy; ::FreshRerunTest; ::SymlinkRootTest"
     },
     {
       "id": "E02-FRESH-RERUN",
