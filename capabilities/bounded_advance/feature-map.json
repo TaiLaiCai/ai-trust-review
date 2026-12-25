@@ -45,9 +45,9 @@
     },
     {
       "id": "json-depth-and-ledger-rows",
-      "command": "python3 -m unittest capabilities.bounded_advance.tests.test_advance.AdvanceTests.test_nested_plan_and_ledger_json_fail_closed -v",
+      "command": "python3 -m unittest capabilities.bounded_advance.tests.test_advance.Verdict6744651431Tests.test_nested_plan_and_ledger_json_fail_closed -v",
       "expected": "plan JSON nested 65 levels exits 2 as nested too deeply; 64 levels still reach schema; a ledger line that is an array, nested 65 levels, or 100000 levels exits 2 without traceback; units stay unexecuted",
-      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest capabilities.bounded_advance.tests.test_advance.AdvanceTests.test_nested_plan_and_ledger_json_fail_closed -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned",
+      "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest capabilities.bounded_advance.tests.test_advance.Verdict6744651431Tests.test_nested_plan_and_ledger_json_fail_closed -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned",
       "tests": [
         "test_nested_plan_and_ledger_json_fail_closed"
       ]

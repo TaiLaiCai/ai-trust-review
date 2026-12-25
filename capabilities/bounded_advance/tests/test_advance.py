@@ -349,11 +349,13 @@ class Verdict6744651431Tests(unittest.TestCase):
         self.assertFalse((self.cwd / "marker").exists())
 
         plan_path.write_bytes(plan_for(self.bound, [unit("U1", 0, 0)]))
-        for raw, needle in (
-            (b"[]\n", "corrupt ledger"),
-            (nested64 + b"\n", "corrupt ledger"),
-            (nested65 + b"\n", "nested too deeply"),
-            (nested100000 + b"\n", "corrupt ledger"),
+        for raw, needles in (
+            (b"[]\n", ("corrupt ledger",)),
+            (nested64 + b"\n", ("corrupt ledger",)),
+            (nested65 + b"\n", ("nested too deeply",)),
+            # Local CPython raises RecursionError; GitHub Actions Python may
+            # parse 100000 arrays and then hit the explicit 64-level cap.
+            (nested100000 + b"\n", ("corrupt ledger", "nested too deeply")),
         ):
             self.ledger.write_bytes(raw)
             proc = subprocess.run(
@@ -362,7 +364,7 @@ class Verdict6744651431Tests(unittest.TestCase):
                 capture_output=True, text=True, timeout=20,
             )
             self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
-            self.assertIn(needle, proc.stdout)
+            self.assertTrue(any(needle in proc.stdout for needle in needles), proc.stdout)
             self.assertNotIn("Traceback", proc.stderr)
             self.assertFalse((self.cwd / "marker").exists())
 
