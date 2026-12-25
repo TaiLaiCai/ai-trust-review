@@ -56,6 +56,9 @@ CHALLENGE_DIR_NAMES = frozenset({
     "retention",
     "保留题库",
 })
+# 跟随目录符号链接后必须有上限，避免别名指向宿主大树时扫描停不下来。
+MAX_CHALLENGE_SCAN_DIRS = 4096
+MAX_CHALLENGE_SCAN_ENTRIES = 65536
 
 
 class InputError(ValueError):
@@ -417,15 +420,75 @@ def inventory_s2_06(root):
 
 
 def inventory_s2_07(root):
+    """Find reserved directory names, including names reached through a directory symlink.
+
+    Only directory names are read. Challenge file bytes are not opened.
+    """
     reasons = ["hidden_challenges_held_outside_this_repo"]
     leaked = []
-    for path in root.rglob("*"):
-        if ".git" in path.parts:
+    incomplete = []
+    seen = set()
+    visited_dirs = 0
+    visited_entries = 0
+    stack = [(os.fspath(root), "")]
+    while stack:
+        directory, prefix = stack.pop()
+        try:
+            real = os.path.realpath(directory)
+        except OSError:
+            incomplete.append(prefix or ".")
             continue
-        if path.is_dir() and path.name in CHALLENGE_DIR_NAMES:
-            leaked.append(path.relative_to(root).as_posix())
-    if leaked:
-        return gate("FAIL", ["reserved_challenge_material_in_repo"], {"paths": leaked})
+        if real in seen:
+            continue
+        seen.add(real)
+        visited_dirs += 1
+        if visited_dirs > MAX_CHALLENGE_SCAN_DIRS:
+            incomplete.append(prefix or ".")
+            break
+        try:
+            entries = list(os.scandir(directory))
+        except OSError:
+            incomplete.append(prefix or ".")
+            continue
+        stop = False
+        for entry in entries:
+            visited_entries += 1
+            if visited_entries > MAX_CHALLENGE_SCAN_ENTRIES:
+                incomplete.append(prefix or ".")
+                stop = True
+                break
+            if entry.name == ".git":
+                continue
+            rel = entry.name if not prefix else prefix + "/" + entry.name
+            try:
+                is_dir = entry.is_dir(follow_symlinks=True)
+            except OSError:
+                incomplete.append(rel)
+                continue
+            if not is_dir:
+                continue
+            try:
+                target_name = os.path.basename(os.path.realpath(entry.path))
+            except OSError:
+                incomplete.append(rel)
+                continue
+            # 链接自己的名字可以不是保留名；解析后的目标目录名也要核对。
+            if entry.name in CHALLENGE_DIR_NAMES or target_name in CHALLENGE_DIR_NAMES:
+                leaked.append(rel)
+                continue
+            stack.append((entry.path, rel))
+        if stop:
+            break
+    if leaked or incomplete:
+        fail_reasons = []
+        evidence = {}
+        if leaked:
+            fail_reasons.append("reserved_challenge_material_in_repo")
+            evidence["paths"] = sorted(leaked)
+        if incomplete:
+            fail_reasons.append("challenge_scan_incomplete")
+            evidence["unreadable"] = sorted(incomplete)
+        return gate("FAIL", fail_reasons, evidence)
     reasons.append("three_challenge_rounds_not_tested")
     return gate("NOT_TESTED", reasons)
 

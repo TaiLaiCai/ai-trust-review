@@ -33,10 +33,14 @@
     {
       "id": "fixtures-and-challenges",
       "command": "python3 -m unittest discover -s capabilities/s2_admission/tests -v",
-      "expected": "example ledgers do not create a streak; reserved challenge directories FAIL; stale or malformed head fails closed",
+      "expected": "example ledgers do not create a streak; reserved challenge directories FAIL, including names reached through a directory symlink; stale or malformed head fails closed",
       "tests": [
         "test_fixture_ledger_does_not_count_as_streak",
         "test_challenge_directory_fails_closed",
+        "test_challenge_directory_behind_symlink_fails_closed",
+        "test_symlink_to_reserved_directory_itself_fails_closed",
+        "test_challenge_scan_budget_fails_closed",
+        "test_unreadable_directory_fails_challenge_scan",
         "test_s2_02_reads_feature_maps",
         "test_stale_head_is_finding",
         "test_bad_head_is_input_error",
