@@ -19,6 +19,7 @@ import stat
 import sys
 
 MAX_BYTES = 1024 * 1024
+MAX_JSON_DEPTH = 64
 VERDICTS = ("PASS", "FAIL", "NOT_TESTED", "BLOCKED", "CONFLICT")
 ENFORCEMENT = ("enforced", "text_only", "unknown")
 LAYERS = ("配置", "文件一致", "技能发现", "业务合格", "安装", "运行", "阶段资格", "生效核验")
@@ -48,6 +49,21 @@ def _stage(value, label):
         raise InputError(f"{label} must be null or a positive integer")
 
 
+def _json_depth_exceeds(value, limit=MAX_JSON_DEPTH):
+    stack = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > limit:
+            return True
+        if isinstance(current, dict):
+            for child in current.values():
+                stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            for child in current:
+                stack.append((child, depth + 1))
+    return False
+
+
 def load_report(raw):
     if len(raw) > MAX_BYTES:
         raise InputError("report exceeds size limit")
@@ -55,6 +71,8 @@ def load_report(raw):
         document = json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs)
     except (UnicodeError, json.JSONDecodeError, RecursionError) as error:
         raise InputError(f"report is not JSON: {type(error).__name__}") from None
+    if _json_depth_exceeds(document):
+        raise InputError("report JSON nested too deeply")
     if not isinstance(document, dict) or set(document) != KEYS:
         raise InputError("report keys must be the final-report/v1 set")
     if document["schema_version"] != "final-report/v1":

@@ -24,6 +24,7 @@ from pathlib import Path
 
 MAX_BYTES = 1024 * 1024
 MAX_STEPS = 64
+MAX_JSON_DEPTH = 64
 HEX = re.compile(r"[0-9a-f]{64}")
 SOURCE = re.compile(r"^(\S+) ([0-9a-f]{64})$")
 STEP_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
@@ -91,13 +92,31 @@ def unique(pairs):
     return result
 
 
+def json_depth_exceeds(value, limit=MAX_JSON_DEPTH):
+    stack = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > limit:
+            return True
+        if isinstance(current, dict):
+            for child in current.values():
+                stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            for child in current:
+                stack.append((child, depth + 1))
+    return False
+
+
 def load_json(raw, what):
     if not isinstance(raw, bytes) or not raw or len(raw) > MAX_BYTES:
         raise InputError(f"expected bounded non-empty {what} bytes")
     try:
-        return json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
+        value = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
     except (ValueError, UnicodeDecodeError, RecursionError):
         raise InputError(f"invalid {what} JSON bytes") from None
+    if json_depth_exceeds(value):
+        raise InputError(f"{what} JSON nested too deeply")
+    return value
 
 
 def alias_table(aliases):

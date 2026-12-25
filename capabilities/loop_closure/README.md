@@ -6,6 +6,8 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 
 同目录里被 importlib 加载的兄弟模块，最后一段必须是普通文件。符号链接、FIFO 或其他非普通文件不打开、不挂起；命令行退出 5 / `INPUT_ERROR`。这些文件的父目录仍由调用方信任。`detect.py --version` 仍只读本文件。
 
+本目录读入的 JSON 嵌套超过 64 层时退出 5 / `INPUT_ERROR`。64 层仍按原 schema 判定。本机解释器对更深的数组可能抛 `RecursionError`，GitHub Actions 上的解释器可能把更深的数组解析成功；显式上限让两种环境都失败关闭。这不是阶段变化。
+
 `assess(report_raw, root, outputs, expected_head_sha, previous_loop_ids)` 返回 `(exit_code, canonical_json_bytes)`。引用文件从 `root` 目录读取，不跟随符号链接，不执行。调用方传入的 `root` 本身是符号链接时退出 5，写成 `link/`、`link/.` 或 `link/./` 也一样。真实目录写成 `real/` 或 `real/.` 仍可读。`link/..` 不先按字面收成链接旁边的目录，而是按链接目标的上一级读取。调用方交来的文件字节映射是输入错误。命令不跑，交来的输出字节不是一次现场运行，因此每一步都记 `output_not_observed`，退出码不是 0。不联网、不读时钟、不写状态。`--version` 打印 `v1` 与本文件自身 sha256。只用 Python 标准库。
 
 - `report_raw`：闭环报告的原始 JSON 字节（≤1MiB，严格字段、拒绝重复键）。字段：`schema_version="loop-closure/v1"`、`head_sha`（40 位小写十六进制）、`producer`、`verifier`（字符串，可为空）、`status`（ informational，永不参与判定，输出里原样回显为 `status_ignored`）、`loops`（非空、唯一）、`steps`。每个 step 严格为 `id`、`command`（非空 argv）、`exit_code`、`output_sha256`、`citations`；每条 citation 严格为 `path`、`line`、`excerpt`。步骤超过 64，或引用合计超过 256，退出 5。
