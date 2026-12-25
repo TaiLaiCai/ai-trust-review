@@ -187,3 +187,48 @@ class RequiredChecks(unittest.TestCase):
             report = json.loads(proc.stdout)
             self.assertEqual(report["result"], "INPUT_ERROR")
             self.assertEqual(report["m2_granted"], False)
+
+    def test_nested_log_json_fail_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "log.json"
+            path.write_text("[" * 64 + "]" * 64, encoding="utf-8")
+            proc = subprocess.run(
+                ["python3", str(ROOT / "required_checks.py"), str(path)],
+                capture_output=True, timeout=20,
+            )
+            self.assertEqual(proc.returncode, 5)
+            self.assertIn(b"keys must be schema_version", proc.stdout)
+            self.assertNotIn(b"nested too deeply", proc.stdout)
+            self.assertNotIn(b"Traceback", proc.stderr)
+            path.write_text("[" * 65 + "]" * 65, encoding="utf-8")
+            proc = subprocess.run(
+                ["python3", str(ROOT / "required_checks.py"), str(path)],
+                capture_output=True, timeout=20,
+            )
+            self.assertEqual(proc.returncode, 5)
+            self.assertIn(b"nested too deeply", proc.stdout)
+            self.assertNotIn(b"Traceback", proc.stderr)
+            path.write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
+            proc = subprocess.run(
+                ["python3", str(ROOT / "required_checks.py"), str(path)],
+                capture_output=True, timeout=20,
+            )
+            self.assertEqual(proc.returncode, 5)
+            self.assertTrue(
+                b"nested too deeply" in proc.stdout
+                or b"RecursionError" in proc.stdout
+                or b"Stack overflow" in proc.stdout
+            )
+            self.assertNotIn(b"Traceback", proc.stderr)
+            ordinary = Path(directory) / "ok.json"
+            ordinary.write_bytes(document([row("repository-contracts")]))
+            proc = subprocess.run(
+                ["python3", str(ROOT / "required_checks.py"), str(ordinary)],
+                capture_output=True, timeout=20,
+            )
+            self.assertEqual(proc.returncode, 1)
+            report = json.loads(proc.stdout)
+            self.assertFalse(report["m2_granted"])
+            self.assertFalse(report["stage_granted"])
+            self.assertEqual(report["s2_judgment"], "NOT_TESTED")
+            self.assertFalse(report["bound"])

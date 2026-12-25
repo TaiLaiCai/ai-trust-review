@@ -19,7 +19,7 @@ python3 -m unittest discover -s capabilities/evidence_package/tests -v
 
 ## 必需检查绑定
 
-[required_checks.py](required_checks.py) 读取 `required-checks/v1`。必需名单与 `.github/workflows/ci.yml` 的作业 id 一致，调用方不能改短。测试会核对该名单没有偏离当前工作流。某个作业要算出现在这个 head 上，必须有一次完成且结论为 `success` 的记录，并且同一次 head 上没有失败、取消、超时、`action_required` 或 `stale`。跳过、`neutral`、空结论和未完成都不算成功。记在别的 head 上的成功记 `stale_other_head`。同一 head 上先失败再成功，失败留在 `red_kept`。记录里的 `success` 不是 GitHub 作业。`checks_observed` 恒为 `NOT_TESTED`，`bound` 恒为 false，可读日志的退出码是 1。`head_sha` 不是该目录里的 commit 时另记 `head_not_in_repo`。`m2_granted` 与 `stage_granted` 恒为 false，`s2_judgment` 恒为 `NOT_TESTED`。检查名字不执行。读不出的日志退出 5。
+[required_checks.py](required_checks.py) 读取 `required-checks/v1`。必需名单与 `.github/workflows/ci.yml` 的作业 id 一致，调用方不能改短。测试会核对该名单没有偏离当前工作流。某个作业要算出现在这个 head 上，必须有一次完成且结论为 `success` 的记录，并且同一次 head 上没有失败、取消、超时、`action_required` 或 `stale`。跳过、`neutral`、空结论和未完成都不算成功。记在别的 head 上的成功记 `stale_other_head`。同一 head 上先失败再成功，失败留在 `red_kept`。记录里的 `success` 不是 GitHub 作业。`checks_observed` 恒为 `NOT_TESTED`，`bound` 恒为 false，可读日志的退出码是 1。`head_sha` 不是该目录里的 commit 时另记 `head_not_in_repo`。`m2_granted` 与 `stage_granted` 恒为 false，`s2_judgment` 恒为 `NOT_TESTED`。检查名字不执行。读不出的日志退出 5。日志 JSON 嵌套超过 64 层时退出 5，不授予绑定。
 
 ```bash
 python3 capabilities/evidence_package/required_checks.py log.json
