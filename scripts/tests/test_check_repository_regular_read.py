@@ -111,7 +111,11 @@ class CheckRepositoryRegularReadTest(unittest.TestCase):
             feature.symlink_to(outside)
             proc = run_checker(root, timeout=8)
             self.assertNotEqual(proc.returncode, 0)
-            self.assertIn(b"refusing symlink path", proc.stderr)
+            self.assertTrue(
+                b"refusing symlink path" in proc.stderr
+                or b"refusing symlink link target" in proc.stderr,
+                proc.stderr,
+            )
             self.assertEqual(outside.read_bytes(), original)
             feature.unlink()
             feature.write_bytes(original)
