@@ -6,11 +6,12 @@
     {
       "id": "manifest",
       "command": "python3 -m unittest discover -s capabilities/evidence_package/tests -v",
-      "expected": "invalid/duplicate/empty/oversized manifests rejected; valid manifests accepted",
+      "expected": "invalid/duplicate/empty/oversized manifests rejected; nested past 64 levels rejected; valid manifests accepted",
       "tests": [
         "test_invalid_manifests",
         "test_duplicate_entries_and_json_keys",
         "test_manifest_size_and_bad_encoding",
+        "test_nested_manifest_json_fail_closed",
         "test_bad_digest_and_extra_item_fields"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/evidence_package/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
