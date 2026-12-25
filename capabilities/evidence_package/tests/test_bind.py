@@ -208,6 +208,59 @@ class SameArtifactTests(unittest.TestCase):
         self.assertEqual(bad.stderr, "")
         self.assertEqual(json.loads(bad.stdout)["result"], "INPUT_ERROR")
 
+    def test_nested_json_fail_closed(self):
+        nested64 = ("[" * 64 + "]" * 64).encode()
+        nested65 = ("[" * 65 + "]" * 65).encode()
+        nested100000 = ("[" * 100000 + "]" * 100000).encode()
+
+        def cli(extra):
+            done = subprocess.run(
+                [sys.executable, str(SCRIPT), "--repo", str(self.repo),
+                 "--commit", self.commit, "--ci-head", self.commit,
+                 "--manifest", str(self.manifest), *extra],
+                capture_output=True, text=True, timeout=20,
+            )
+            return done.returncode, json.loads(done.stdout)
+
+        self.manifest.write_bytes(nested64)
+        code, report = cli([])
+        self.assertEqual((code, report["result"], report["s2_06"]), (5, "INPUT_ERROR", "NOT_TESTED"))
+        self.assertIn("manifest fields mismatch", report["reason"])
+        self.manifest.write_bytes(nested65)
+        code, report = cli([])
+        self.assertEqual((code, report["result"], report["s2_06"]), (5, "INPUT_ERROR", "NOT_TESTED"))
+        self.assertIn("nested too deeply", report["reason"])
+        self.manifest.write_bytes(nested100000)
+        code, report = cli([])
+        self.assertEqual((code, report["result"], report["s2_06"]), (5, "INPUT_ERROR", "NOT_TESTED"))
+        self.assertTrue(
+            "nested too deeply" in report["reason"] or "RecursionError" in report["reason"]
+            or "Stack overflow" in report["reason"],
+            report["reason"],
+        )
+        self.write_manifest([{"path": "result.txt", "sha256": self.entry_sha}])
+        check = Path(self.temp.name) / "check.json"
+        check.write_bytes(nested64)
+        code, report = cli(["--check-run", str(check)])
+        self.assertEqual((code, report["result"]), (5, "INPUT_ERROR"))
+        self.assertIn("check-run fields mismatch", report["reason"])
+        check.write_bytes(nested65)
+        code, report = cli(["--check-run", str(check)])
+        self.assertEqual((code, report["result"]), (5, "INPUT_ERROR"))
+        self.assertIn("nested too deeply", report["reason"])
+        export = Path(self.temp.name) / "export.json"
+        export.write_bytes(nested64)
+        code, report = cli(["--message-export", str(export)])
+        self.assertEqual((code, report["result"]), (5, "INPUT_ERROR"))
+        self.assertIn("message export schema mismatch", report["reason"])
+        export.write_bytes(nested65)
+        code, report = cli(["--message-export", str(export)])
+        self.assertEqual((code, report["result"]), (5, "INPUT_ERROR"))
+        self.assertIn("nested too deeply", report["reason"])
+        code, report = self.assess()
+        self.assertEqual(code, 0)
+        self.assertEqual(report["s2_06"], "NOT_TESTED")
+
 
 if __name__ == "__main__":
     unittest.main()

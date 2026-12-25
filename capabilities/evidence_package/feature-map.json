@@ -50,7 +50,7 @@
     {
       "id": "same-artifact",
       "command": "python3 -m unittest capabilities/evidence_package/tests/test_bind.py -q",
-      "expected": "commit blobs are read from git, not the worktree; a digest mismatch, another head, or a symlink blob exits 1; a matching check-run or message export stays NOT_TESTED and exits 1; s2_06 stays NOT_TESTED",
+      "expected": "commit blobs are read from git, not the worktree; a digest mismatch, another head, or a symlink blob exits 1; a matching check-run or message export stays NOT_TESTED and exits 1; nested JSON past 64 levels exits 5; s2_06 stays NOT_TESTED",
       "tests": [
         "test_commit_blob_matches_after_worktree_changes",
         "test_manifest_bytes_are_not_executed",
@@ -64,7 +64,8 @@
         "test_short_sha_is_an_input_error",
         "test_replace_refs_do_not_change_the_named_commit",
         "test_total_blob_budget_is_enforced",
-        "test_cli_exit_codes"
+        "test_cli_exit_codes",
+        "test_nested_json_fail_closed"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest capabilities/evidence_package/tests/test_bind.py -q; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     }
