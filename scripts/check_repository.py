@@ -133,13 +133,31 @@ def require_valid_independent_verification(block, label):
         )
 
 
+def require_real_capabilities_root(root=ROOT):
+    """Refuse a capabilities/ root whose last component is a symlink.
+
+    Parent directories stay as found: on some hosts /tmp and /var are
+    symlinks, so refusing every ancestor would reject ordinary checkouts.
+    """
+    caps_root = Path(root) / "capabilities"
+    try:
+        mode = os.lstat(caps_root).st_mode
+    except OSError as error:
+        raise AssertionError(f"{caps_root}: cannot stat ({error.strerror})") from None
+    if stat.S_ISLNK(mode):
+        raise AssertionError("capabilities: refusing symlink capabilities directory")
+    if not stat.S_ISDIR(mode):
+        raise AssertionError("capabilities: path must be a directory")
+    return caps_root
+
+
 def iter_capability_entries(root=ROOT):
     """Yield last-component capability entries. Directory symlinks fail closed.
 
     Parent directories stay as found. A capability folder whose last component
     is a symlink is not treated as a real directory.
     """
-    caps_root = root / "capabilities"
+    caps_root = require_real_capabilities_root(root)
     try:
         names = sorted(os.listdir(caps_root))
     except OSError as error:
@@ -268,6 +286,7 @@ def main():
         ids = re.findall(r"^\| (S\d-\d\d) \|", text, re.MULTILINE)
         assert ids == spec["gates"], f"stage {stage}: gate IDs differ"
         assert len(ids) == 8 and len(set(ids)) == 8
+    require_real_capabilities_root()
     for path in ROOT.rglob("*.md"):
         if ".git" in path.parts:
             continue
