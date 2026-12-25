@@ -110,6 +110,42 @@ def require_regular_or_absent(path, label):
         raise ContractError(f"{label} must be a regular file")
 
 
+def read_regular_bytes(path, label):
+    """Read one caller-named file. The last component must be a regular file.
+
+    Parent directories stay caller-selected: on some hosts /tmp and /var are
+    symlinks, so refusing every ancestor would reject ordinary paths.
+    """
+    path = os.fspath(path)
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        raise ContractError(f"{label} not found") from None
+    except OSError as error:
+        raise ContractError(f"cannot read {label}: {error.strerror}") from None
+    if stat.S_ISLNK(mode):
+        raise ContractError(f"{label} must not be a symbolic link")
+    if not stat.S_ISREG(mode):
+        raise ContractError(f"{label} must be a regular file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as error:
+        raise ContractError(f"cannot read {label}: {error.strerror}") from None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ContractError(f"{label} must be a regular file")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
 def read_ledger(path):
     require_regular_or_absent(path, "ledger")
     if not path.exists():
@@ -266,9 +302,11 @@ def main(argv):
         unit_id, separator, path = item.partition("=")
         if not separator:
             raise ContractError("stdin must be UNIT=PATH")
-        stdin_by_unit[unit_id] = Path(path).read_bytes()
+        stdin_by_unit[unit_id] = read_regular_bytes(path, "stdin")
     result = advance(
-        args.plan.read_bytes(), args.input.read_bytes(), stdin_by_unit,
+        read_regular_bytes(args.plan, "plan"),
+        read_regular_bytes(args.input, "input"),
+        stdin_by_unit,
         args.ledger, args.delivery, args.cwd, args.max_steps,
     )
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))

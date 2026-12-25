@@ -261,6 +261,78 @@ class Verdict6744651431Tests(unittest.TestCase):
         self.assertFalse(self.ledger.exists())
         self.assertFalse((self.cwd / "marker").exists())
 
+    def test_symlink_plan_input_or_stdin_is_refused(self):
+        raw = plan_for(self.bound, [unit("U1", 0, 0)])
+        plan_path = self.dir / "plan.json"
+        input_path = self.dir / "input.bin"
+        plan_path.write_bytes(raw)
+        input_path.write_bytes(self.bound)
+        plan_link = self.dir / "plan-link.json"
+        plan_link.symlink_to(plan_path)
+        proc = subprocess.run(
+            [sys.executable, str(ADVANCE), "--plan", str(plan_link), "--input", str(input_path),
+             "--ledger", str(self.ledger), "--delivery", "d1", "--cwd", str(self.cwd)],
+            capture_output=True, text=True, timeout=20,
+        )
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("symbolic link", proc.stdout)
+        self.assertEqual(plan_path.read_bytes(), raw)
+        self.assertFalse((self.cwd / "marker").exists())
+        self.assertFalse(self.ledger.exists())
+        input_link = self.dir / "input-link.bin"
+        input_link.symlink_to(input_path)
+        proc = subprocess.run(
+            [sys.executable, str(ADVANCE), "--plan", str(plan_path), "--input", str(input_link),
+             "--ledger", str(self.ledger), "--delivery", "d1", "--cwd", str(self.cwd)],
+            capture_output=True, text=True, timeout=20,
+        )
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("symbolic link", proc.stdout)
+        self.assertEqual(input_path.read_bytes(), self.bound)
+        self.assertFalse((self.cwd / "marker").exists())
+        stdin_bytes = b"hello-stdin"
+        stdin_unit = unit("U1", 0, 0, stdin=stdin_bytes)
+        stdin_unit["argv"] = [sys.executable, "-c",
+                              "import sys; from pathlib import Path; Path('marker').write_text(sys.stdin.read())"]
+        stdin_plan = plan_for(self.bound, [stdin_unit])
+        plan_path.write_bytes(stdin_plan)
+        stdin_path = self.dir / "stdin.bin"
+        stdin_path.write_bytes(stdin_bytes)
+        stdin_link = self.dir / "stdin-link.bin"
+        stdin_link.symlink_to(stdin_path)
+        proc = subprocess.run(
+            [sys.executable, str(ADVANCE), "--plan", str(plan_path), "--input", str(input_path),
+             "--ledger", str(self.ledger), "--delivery", "d1", "--cwd", str(self.cwd),
+             "--stdin", f"U1={stdin_link}"],
+            capture_output=True, text=True, timeout=20,
+        )
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("symbolic link", proc.stdout)
+        self.assertEqual(stdin_path.read_bytes(), stdin_bytes)
+        self.assertFalse((self.cwd / "marker").exists())
+        proc = subprocess.run(
+            [sys.executable, str(ADVANCE), "--plan", str(plan_path), "--input", str(input_path),
+             "--ledger", str(self.ledger), "--delivery", "d1", "--cwd", str(self.cwd),
+             "--stdin", f"U1={stdin_path}"],
+            capture_output=True, text=True, timeout=20,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual((self.cwd / "marker").read_text(), "hello-stdin")
+
+    def test_missing_plan_is_contract_error(self):
+        input_path = self.dir / "input.bin"
+        input_path.write_bytes(self.bound)
+        proc = subprocess.run(
+            [sys.executable, str(ADVANCE), "--plan", str(self.dir / "missing-plan.json"),
+             "--input", str(input_path), "--ledger", str(self.ledger),
+             "--delivery", "d1", "--cwd", str(self.cwd)],
+            capture_output=True, text=True, timeout=20,
+        )
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("plan not found", proc.stdout)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertFalse((self.cwd / "marker").exists())
+
     def test_declared_empty_stdin_is_accepted(self):
         empty_hash = advance.sha256(b"")
         u = unit("U1", 0, 0, stdin=b"")
