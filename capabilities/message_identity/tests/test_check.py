@@ -541,6 +541,75 @@ class UnknownAndDamaged(Contract):
             self.assertEqual(payload["verdict"], "INPUT_ERROR")
             self.assertIn("refusing symlink input path", payload["reason"])
 
+    def test_nested_config_and_export_json_fail_closed(self):
+        export = self.case("green-authenticated")
+        nested64 = ("[" * 64 + "]" * 64).encode()
+        nested65 = ("[" * 65 + "]" * 65).encode()
+        nested100000 = ("[" * 100000 + "]" * 100000).encode()
+        green_export = json.dumps(export, ensure_ascii=False).encode()
+        green_config = CONFIG.read_bytes()
+
+        def run(cfg_bytes, exp_bytes, cmd="verify"):
+            with tempfile.TemporaryDirectory() as folder:
+                cfg = Path(folder) / "config.json"
+                path = Path(folder) / "export.json"
+                cfg.write_bytes(cfg_bytes)
+                path.write_bytes(exp_bytes)
+                return subprocess.run(
+                    [sys.executable, str(SCRIPT), cmd, "--config", str(cfg),
+                     "--export", str(path), "--self", SELF, "--unit", UNIT],
+                    capture_output=True, timeout=20)
+
+        proc = run(nested64, green_export)
+        self.assertEqual(proc.returncode, 5, proc.stdout + proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["verdict"], "INPUT_ERROR")
+        self.assertIn("config fields mismatch", payload["reason"])
+        self.assertNotIn(b"Traceback", proc.stderr)
+
+        proc = run(nested65, green_export)
+        self.assertEqual(proc.returncode, 5, proc.stdout + proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["verdict"], "INPUT_ERROR")
+        self.assertIn("nested too deeply", payload["reason"])
+        self.assertNotIn(b"Traceback", proc.stderr)
+        attest = run(nested65, green_export, "attest")
+        self.assertEqual(attest.returncode, 5)
+        self.assertEqual(attest.stdout, b"")
+        self.assertIn(b"nested too deeply", attest.stderr)
+
+        proc = run(green_config, nested64)
+        self.assertEqual(proc.returncode, 5, proc.stdout + proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["verdict"], "INPUT_ERROR")
+        self.assertIn("export must be an object", payload["reason"])
+
+        proc = run(green_config, nested65)
+        self.assertEqual(proc.returncode, 5, proc.stdout + proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["verdict"], "INPUT_ERROR")
+        self.assertIn("nested too deeply", payload["reason"])
+        self.assertNotIn(b"Traceback", proc.stderr)
+
+        for cfg_bytes, exp_bytes in (
+            (nested100000, green_export),
+            (green_config, nested100000),
+        ):
+            proc = run(cfg_bytes, exp_bytes)
+            self.assertEqual(proc.returncode, 5, proc.stdout + proc.stderr)
+            payload = json.loads(proc.stdout)
+            self.assertEqual(payload["verdict"], "INPUT_ERROR")
+            self.assertTrue(
+                "nested too deeply" in payload["reason"]
+                or "invalid JSON" in payload["reason"],
+                payload["reason"],
+            )
+            self.assertNotIn(b"Traceback", proc.stderr)
+
+        proc = run(green_config, green_export)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(json.loads(proc.stdout)["verdict"], "AUTHENTICATED")
+
 
 class Cli(Contract):
     def test_usage_errors_exit_two(self):
