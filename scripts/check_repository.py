@@ -7,6 +7,7 @@ import stat
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+MAX_JSON_DEPTH = 64
 
 # Every capability map under capabilities/ must carry the independent_verification triple.
 # The set is discovered by glob, not hardcoded, so merging other capability PRs stays green.
@@ -79,6 +80,31 @@ def read_regular_text(path):
         raise AssertionError(f"{path}: not UTF-8") from None
 
 
+def json_depth_exceeds(value, limit=MAX_JSON_DEPTH):
+    stack = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > limit:
+            return True
+        if isinstance(current, dict):
+            for child in current.values():
+                stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            for child in current:
+                stack.append((child, depth + 1))
+    return False
+
+
+def load_json(text, label):
+    try:
+        value = json.loads(text)
+    except (ValueError, RecursionError):
+        raise AssertionError(f"{label}: invalid JSON") from None
+    if json_depth_exceeds(value):
+        raise AssertionError(f"{label}: JSON nested too deeply")
+    return value
+
+
 def require_valid_independent_verification(block, label):
     """Schema only. No receipt is invented and none is trusted.
 
@@ -118,10 +144,13 @@ def check_capability_feature_maps(root=ROOT):
     found = glob_capability_maps(root)
     assert found, "no capability feature maps found"
     for rel in found:
-        data = json.loads(read_regular_text(root / rel))
+        data = load_json(read_regular_text(root / rel), rel)
         assert "independent_verification" in data, f"{rel}: missing independent_verification"
         require_valid_independent_verification(data["independent_verification"], rel)
-    review = json.loads(read_regular_text(root / "capabilities/review_readonly/feature-map.json"))
+    review = load_json(
+        read_regular_text(root / "capabilities/review_readonly/feature-map.json"),
+        "capabilities/review_readonly/feature-map.json",
+    )
     assert review["runtime_bot_integration"] == "NOT_TESTED"
     assert review["independent_acceptance"] == "NOT_TESTED"
     assert review["scope"] == REVIEW_READONLY_SCOPE
@@ -165,7 +194,10 @@ def check_capability_index(root=ROOT):
 
 
 def main():
-    policy = json.loads(read_regular_text(ROOT / "docs/standards/审查门槛.json"))
+    policy = load_json(
+        read_regular_text(ROOT / "docs/standards/审查门槛.json"),
+        "docs/standards/审查门槛.json",
+    )
     assert policy["standard_version"] == "TRUST-REVIEW-1.0", "review standard-version changes explicitly"
     assert policy["automation"]["automatic_stage_upgrade_ceiling"] == 2
     assert policy["automation"]["automatic_enter_stage3_or_4_allowed"] is False
@@ -189,7 +221,10 @@ def main():
     assert "阶段 3：14 天、100 个真实影子信号" in text00
     assert "CI连续7天" in text02
     assert "连续14个自然日" in text03
-    manifest = json.loads(read_regular_text(standards / "source-manifest.json"))
+    manifest = load_json(
+        read_regular_text(standards / "source-manifest.json"),
+        "docs/standards/source-manifest.json",
+    )
     assert manifest["original_source_sha256"]["06-Dune与CI上线门禁.md"] == (
         "53c46caa23555f96f0cf3ca8c23ee290574c308c266d3503d4de6570c28772ec"
     )
