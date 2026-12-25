@@ -92,11 +92,39 @@ def tool_fingerprint():
 
 
 def sha256_file(path):
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 16), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+    """Hash a regular file. A symlink, FIFO, or other non-regular path is refused."""
+    label = os.path.basename(path)
+    try:
+        mode = os.lstat(path).st_mode
+    except OSError as error:
+        raise ProbeError(f"cannot read control-plane file {label}: {error.strerror}") from None
+    if stat.S_ISLNK(mode):
+        raise ProbeError(f"control-plane file must not be a symbolic link: {label}")
+    if not stat.S_ISREG(mode):
+        raise ProbeError(f"control-plane file must be a regular file: {label}")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as error:
+        raise ProbeError(f"cannot read control-plane file {label}: {error.strerror}") from None
+    try:
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise ProbeError(f"control-plane file must be a regular file: {label}")
+            digest = hashlib.sha256()
+            while True:
+                chunk = os.read(fd, 1 << 16)
+                if not chunk:
+                    break
+                digest.update(chunk)
+            return digest.hexdigest()
+        except OSError as error:
+            raise ProbeError(f"cannot read control-plane file {label}: {error.strerror}") from None
+    finally:
+        try:
+            os.close(fd)
+        except OSError as error:
+            raise ProbeError(f"cannot read control-plane file {label}: {error.strerror}") from None
 
 
 def strip_trailing_dot(text):
@@ -267,8 +295,17 @@ class Layout:
         out = {}
         for name in sorted(os.listdir(self.control)):
             path = os.path.join(self.control, name)
-            if os.path.isfile(path):
-                out[name] = sha256_file(path)
+            try:
+                mode = os.lstat(path).st_mode
+            except OSError as error:
+                raise ProbeError(
+                    f"cannot read control-plane file {name}: {error.strerror}"
+                ) from None
+            if stat.S_ISLNK(mode):
+                raise ProbeError(f"control-plane file must not be a symbolic link: {name}")
+            if not stat.S_ISREG(mode):
+                raise ProbeError(f"control-plane file must be a regular file: {name}")
+            out[name] = sha256_file(path)
         return out
 
 
