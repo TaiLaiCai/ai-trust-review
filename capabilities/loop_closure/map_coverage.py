@@ -46,8 +46,28 @@ class InputError(ValueError):
     pass
 
 
+def require_regular_loader_file(path, label):
+    """Refuse a non-regular sibling before importlib opens it.
+
+    Opening a FIFO blocks the process. Only the last path component is
+    checked; parent directories stay caller-selected.
+    """
+    path = os.fspath(path)
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        raise RuntimeError(f"{label} not found") from None
+    except OSError as error:
+        raise RuntimeError(f"cannot read {label}: {error.strerror}") from None
+    if stat.S_ISLNK(mode):
+        raise RuntimeError(f"refusing symlink {label} path")
+    if not stat.S_ISREG(mode):
+        raise RuntimeError(f"{label} path must be a regular file")
+
+
 def _load_detect():
     path = Path(__file__).resolve().with_name("detect.py")
+    require_regular_loader_file(path, "detect.py")
     spec = importlib.util.spec_from_file_location("loop_closure_detect_for_map", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -309,9 +329,13 @@ def _decisions():
     global _SOUL
     if _SOUL is None:
         path = Path(__file__).resolve().with_name("decisions.py")
-        spec = importlib.util.spec_from_file_location("loop_closure_decisions_for_map", path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        try:
+            require_regular_loader_file(path, "decisions.py")
+            spec = importlib.util.spec_from_file_location("loop_closure_decisions_for_map", path)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+        except RuntimeError as error:
+            raise InputError(str(error)) from None
         _SOUL = module
     return _SOUL
 
@@ -407,9 +431,13 @@ def _dimensions():
     global _DIM
     if _DIM is None:
         path = Path(__file__).resolve().with_name("business_dimensions.py")
-        spec = importlib.util.spec_from_file_location("loop_closure_dimensions_for_map", path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        try:
+            require_regular_loader_file(path, "business_dimensions.py")
+            spec = importlib.util.spec_from_file_location("loop_closure_dimensions_for_map", path)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+        except RuntimeError as error:
+            raise InputError(str(error)) from None
         _DIM = module
     return _DIM
 
