@@ -247,6 +247,52 @@ class EncodedTransferTests(unittest.TestCase):
         self.assertEqual(report["s2_06"], "NOT_TESTED")
         self.assertEqual(report["independent_readback"], "NOT_TESTED")
 
+    def test_nested_transfer_json_fail_closed(self):
+        nested = self.root / "depth.json"
+        nested.write_text("[" * 64 + "]" * 64, encoding="utf-8")
+        ran = subprocess.run(
+            [sys.executable, str(SCRIPT), "--original", str(self.source),
+             "--transfer", str(nested)],
+            capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(ran.returncode, 5, ran.stderr)
+        self.assertEqual(ran.stderr, "")
+        report = json.loads(ran.stdout)
+        self.assertEqual(report["result"], "INPUT_ERROR")
+        self.assertEqual(report["reason"], "transfer keys must be the encoded-transfer/v1 set")
+        self.assertEqual(report["s2_06"], "NOT_TESTED")
+        nested.write_text("[" * 65 + "]" * 65, encoding="utf-8")
+        ran = subprocess.run(
+            [sys.executable, str(SCRIPT), "--original", str(self.source),
+             "--transfer", str(nested)],
+            capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(ran.returncode, 5, ran.stderr)
+        self.assertEqual(ran.stderr, "")
+        report = json.loads(ran.stdout)
+        self.assertEqual(report["reason"], "JSON nested too deeply")
+        self.assertEqual(report["s2_06"], "NOT_TESTED")
+        nested.write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
+        ran = subprocess.run(
+            [sys.executable, str(SCRIPT), "--original", str(self.source),
+             "--transfer", str(nested)],
+            capture_output=True, text=True, timeout=20,
+        )
+        self.assertEqual(ran.returncode, 5, ran.stderr)
+        self.assertEqual(ran.stderr, "")
+        report = json.loads(ran.stdout)
+        self.assertTrue(
+            "nested too deeply" in report["reason"]
+            or "RecursionError" in report["reason"]
+            or "Stack overflow" in report["reason"]
+        )
+        self.assertEqual(report["s2_06"], "NOT_TESTED")
+        raw = self.source.read_bytes()
+        code, report = transfer.assess(self.source, self.write_transfer(document(raw)))
+        self.assertEqual(code, 0)
+        self.assertEqual(report["s2_06"], "NOT_TESTED")
+        self.assertEqual(report["independent_readback"], "NOT_TESTED")
+
     def test_cli_exit_codes_match_the_finding(self):
         raw = self.source.read_bytes()
         matched = subprocess.run(

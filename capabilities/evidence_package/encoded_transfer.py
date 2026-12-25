@@ -31,6 +31,7 @@ import unicodedata
 import urllib.parse
 
 MAX_BYTES = 64 * 1024 * 1024
+MAX_JSON_DEPTH = 64
 HEX64 = re.compile(r"[0-9a-f]{64}")
 TOKEN = re.compile(br"\S+")
 KEYS = {"schema_version", "encoding", "declared_byte_count", "declared_sha256", "payload"}
@@ -86,6 +87,21 @@ def _pairs(seq):
     return dict(seq)
 
 
+def json_depth_exceeds(value, limit=MAX_JSON_DEPTH):
+    stack = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > limit:
+            return True
+        if isinstance(current, dict):
+            for child in current.values():
+                stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            for child in current:
+                stack.append((child, depth + 1))
+    return False
+
+
 def load_transfer(path):
     raw = read_regular(path)
     try:
@@ -94,6 +110,8 @@ def load_transfer(path):
         raise InputError("transfer is not JSON: nested too deeply") from None
     except (UnicodeError, json.JSONDecodeError) as error:
         raise InputError(f"transfer is not JSON: {error}") from None
+    if json_depth_exceeds(document):
+        raise InputError("JSON nested too deeply")
     if not isinstance(document, dict) or set(document) != KEYS:
         raise InputError("transfer keys must be the encoded-transfer/v1 set")
     if document["schema_version"] != "encoded-transfer/v1" or document["encoding"] != "base64":
