@@ -50,7 +50,7 @@
     {
       "id": "encoded-transfer",
       "command": "python3 -m unittest capabilities/evidence_package/tests/test_encoded_transfer.py -q",
-      "expected": "decoded bytes and a recomputed SHA256 must match a non-empty original that is not only a status word; a blank payload, a status-only payload, a no-op source, a printed digest that disagrees, a chat reflow, or truncated base64 exits 1; an outer statement, a control-header call, or a definition-time expression is not a no-op; a shell, javascript, or C source that only returns a constant is a no-op; an unparsable .py log is not a no-op; a symlink, a NUL path, or deeply nested transfer JSON exits 5; s2_06 stays NOT_TESTED",
+      "expected": "decoded bytes and a recomputed SHA256 must match a non-empty original that is not only a status word; a blank payload, a status-only payload, a no-op source, a printed digest that disagrees, a chat reflow, or truncated base64 exits 1; an outer statement, a control-header call, or a definition-time expression is not a no-op; a shell, javascript, or C source that only returns a constant is a no-op; an unparsable .py log is not a no-op; a symlink, a NUL path, or transfer JSON nested past 64 exits 5; s2_06 stays NOT_TESTED",
       "tests": [
         "test_recomputed_digest_matches_the_original_file",
         "test_a_noop_source_is_not_a_log",
@@ -67,6 +67,7 @@
         "test_a_constant_shell_exit_is_not_a_log",
         "test_a_bare_constant_return_is_not_a_log",
         "test_a_deeply_nested_transfer_is_input_error",
+        "test_nested_transfer_json_fail_closed",
         "test_cli_exit_codes_match_the_finding"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest capabilities/evidence_package/tests/test_encoded_transfer.py -q; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
