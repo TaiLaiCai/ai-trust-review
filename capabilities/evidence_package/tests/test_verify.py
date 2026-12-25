@@ -155,6 +155,29 @@ class EvidencePackageTests(unittest.TestCase):
         (self.root / "manifest.json").write_text("9" * 5000)
         self.assertEqual(self.run_cli()[0], 2)
 
+    def test_nested_manifest_json_fail_closed(self):
+        nested64 = "[" * 64 + "]" * 64
+        nested65 = "[" * 65 + "]" * 65
+        nested100000 = "[" * 100000 + "]" * 100000
+        (self.root / "manifest.json").write_text(nested64)
+        code, report = self.run_cli()
+        self.assertEqual((code, report["verdict"]), (2, "FAIL"))
+        self.assertIn("expected schema_version and artifacts only", report["reason"])
+        (self.root / "manifest.json").write_text(nested65)
+        code, report = self.run_cli()
+        self.assertEqual((code, report["verdict"]), (2, "FAIL"))
+        self.assertIn("nested too deeply", report["reason"])
+        (self.root / "manifest.json").write_text(nested100000)
+        code, report = self.run_cli()
+        self.assertEqual((code, report["verdict"]), (2, "FAIL"))
+        self.assertTrue(
+            "nested too deeply" in report["reason"] or "RecursionError" in report["reason"]
+            or "Stack overflow" in report["reason"],
+            report["reason"],
+        )
+        self.write_manifest([self.entry])
+        self.assertEqual(self.run_cli()[0], 0)
+
     def test_count_and_byte_budgets(self):
         self.write_manifest([self.entry] * (verify.MAX_FILES + 1))
         self.assertEqual(self.run_cli()[0], 2)

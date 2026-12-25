@@ -12,6 +12,7 @@ MAX_MANIFEST = 1024 * 1024
 MAX_FILES = 1024
 MAX_FILE_BYTES = 64 * 1024 * 1024
 MAX_TOTAL_BYTES = 256 * 1024 * 1024
+MAX_JSON_DEPTH = 64
 
 
 class InvalidManifest(ValueError):
@@ -25,6 +26,21 @@ def unique_object(pairs):
             raise InvalidManifest("duplicate JSON key")
         result[key] = value
     return result
+
+
+def json_depth_exceeds(value, limit=MAX_JSON_DEPTH):
+    stack = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > limit:
+            return True
+        if isinstance(current, dict):
+            for child in current.values():
+                stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            for child in current:
+                stack.append((child, depth + 1))
+    return False
 
 
 def relative_parts(value):
@@ -63,6 +79,8 @@ def read_manifest(root_fd):
     if len(raw) > MAX_MANIFEST:
         raise InvalidManifest("manifest exceeds size limit")
     obj = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
+    if json_depth_exceeds(obj):
+        raise InvalidManifest("JSON nested too deeply")
     if not isinstance(obj, dict) or set(obj) != {"schema_version", "artifacts"}:
         raise InvalidManifest("expected schema_version and artifacts only")
     if obj["schema_version"] != "evidence-package/v1":
