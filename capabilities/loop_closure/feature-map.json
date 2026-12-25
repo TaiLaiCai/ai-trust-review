@@ -414,9 +414,10 @@
     {
       "id": "fingerprint",
       "command": "python3 capabilities/loop_closure/detect.py --version",
-      "expected": "exit 0 printing v1 plus full sha256 of detect.py, locked by test",
+      "expected": "exit 0 printing v1 plus full sha256 of detect.py, locked by test; a symlink or FIFO at that path exits 5 without hanging",
       "tests": [
-        "test_version_fingerprint"
+        "test_version_fingerprint",
+        "test_version_refuses_symlink_and_fifo"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 capabilities/loop_closure/detect.py --version; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     }

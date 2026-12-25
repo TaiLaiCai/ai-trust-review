@@ -399,6 +399,45 @@ class DetectTests(unittest.TestCase):
         digest = hashlib.sha256((ROOT / "detect.py").read_bytes()).hexdigest()
         self.assertEqual(proc.stdout.strip(), f"v1 {digest}")
 
+    def test_version_refuses_symlink_and_fifo(self):
+        source = (ROOT / "detect.py").read_bytes()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            real = root / "real.py"
+            real.write_bytes(source)
+            link = root / "detect.py"
+            link.symlink_to(real)
+            linked = subprocess.run(
+                [sys.executable, str(link), "--version"],
+                capture_output=True, text=True, timeout=3,
+            )
+            self.assertEqual(linked.returncode, 5)
+            self.assertEqual(linked.stdout, "")
+            self.assertIn("regular file", linked.stderr)
+            self.assertNotIn("Traceback", linked.stderr)
+
+            copied = root / "copy.py"
+            copied.write_bytes(source)
+            script = (
+                "import importlib.util, os, sys\n"
+                "from pathlib import Path\n"
+                "path = Path(sys.argv[1])\n"
+                "spec = importlib.util.spec_from_file_location('detect', path)\n"
+                "mod = importlib.util.module_from_spec(spec)\n"
+                "spec.loader.exec_module(mod)\n"
+                "os.remove(path)\n"
+                "os.mkfifo(path)\n"
+                "raise SystemExit(mod.main(['--version']))\n"
+            )
+            fifo = subprocess.run(
+                [sys.executable, "-c", script, str(copied)],
+                capture_output=True, text=True, timeout=3,
+            )
+            self.assertEqual(fifo.returncode, 5)
+            self.assertEqual(fifo.stdout, "")
+            self.assertIn("regular file", fifo.stderr)
+            self.assertNotIn("Traceback", fifo.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

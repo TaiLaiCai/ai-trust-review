@@ -315,6 +315,36 @@ def read_cited(root, relative):
         os.close(fd)
 
 
+def read_own_bytes():
+    """Hash only this file. A symlink, FIFO, or other non-regular path is refused."""
+    path = __file__
+    try:
+        info = os.lstat(path)
+    except OSError as error:
+        raise InputError(f"unreadable detect.py: {error.strerror}") from None
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+        raise InputError("detect.py must be a regular file")
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as error:
+        raise InputError(f"unreadable detect.py: {error.strerror}") from None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise InputError("detect.py must be a regular file")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks)
+    except OSError as error:
+        raise InputError(f"unreadable detect.py: {error.strerror}") from None
+    finally:
+        os.close(fd)
+
+
 def commit_object(root, sha):
     """True when git cat-file reports a commit. The object is not checked out."""
     try:
@@ -421,8 +451,11 @@ def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
     if argv == ["--version"]:
-        with open(__file__, "rb") as handle:
-            digest = hashlib.sha256(handle.read()).hexdigest()
+        try:
+            digest = hashlib.sha256(read_own_bytes()).hexdigest()
+        except InputError as error:
+            print(str(error), file=sys.stderr)
+            return 5
         print(f"{VERSION} {digest}")
         return 0
     print("usage: detect.py --version  (assessment is a library function)", file=sys.stderr)
