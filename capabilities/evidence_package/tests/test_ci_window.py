@@ -231,6 +231,41 @@ class WindowCli(unittest.TestCase):
         self.assertEqual(report["reason"], "log exceeds size limit")
         self.assertFalse(report["m2_granted"])
 
+    def test_nested_log_json_fail_closed(self):
+        path = Path(tempfile.mkdtemp()) / "log.json"
+        path.write_text("[" * 64 + "]" * 64, encoding="utf-8")
+        done = subprocess.run([sys.executable, str(ROOT / "ci_window.py"), str(path)],
+                              capture_output=True, timeout=20)
+        self.assertEqual(done.returncode, 5)
+        self.assertIn(b"keys must be schema_version", done.stdout)
+        self.assertNotIn(b"nested too deeply", done.stdout)
+        self.assertNotIn(b"Traceback", done.stderr)
+        path.write_text("[" * 65 + "]" * 65, encoding="utf-8")
+        done = subprocess.run([sys.executable, str(ROOT / "ci_window.py"), str(path)],
+                              capture_output=True, timeout=20)
+        self.assertEqual(done.returncode, 5)
+        self.assertIn(b"nested too deeply", done.stdout)
+        self.assertNotIn(b"Traceback", done.stderr)
+        path.write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
+        done = subprocess.run([sys.executable, str(ROOT / "ci_window.py"), str(path)],
+                              capture_output=True, timeout=20)
+        self.assertEqual(done.returncode, 5)
+        self.assertTrue(
+            b"nested too deeply" in done.stdout
+            or b"RecursionError" in done.stdout
+            or b"Stack overflow" in done.stdout
+        )
+        self.assertNotIn(b"Traceback", done.stderr)
+        ordinary = Path(tempfile.mkdtemp()) / "ok.json"
+        ordinary.write_bytes(document([run(1, 1, "failure", "only")]))
+        done = subprocess.run([sys.executable, str(ROOT / "ci_window.py"), str(ordinary)],
+                              capture_output=True, timeout=20)
+        self.assertEqual(done.returncode, 1)
+        report = json.loads(done.stdout)
+        self.assertFalse(report["m2_granted"])
+        self.assertFalse(report["stage_granted"])
+        self.assertEqual(report["s2_judgment"], "NOT_TESTED")
+
 
 if __name__ == "__main__":
     unittest.main()
