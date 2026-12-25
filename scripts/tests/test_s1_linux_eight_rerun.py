@@ -346,6 +346,58 @@ class S1LinuxEightRerunTest(unittest.TestCase):
         self.assertEqual(receipt["steps"][7]["historical_conflict"], "UNRESOLVED")
         self.assertFalse(marker.exists())
         self.assertEqual(zip_path.read_bytes(), before)
+        self.assertEqual(receipt["tool_file_sha256"], sha256(TOOL_PATH.read_bytes()))
+
+    def test_tool_hash_refuses_symlink_and_fifo(self):
+        files = core_files()
+        zip_path, out, _fix, _binding_path, _identity, _before = self.prepare(files)
+        source = TOOL_PATH.read_bytes()
+        real = self.root / "real-tool.py"
+        real.write_bytes(source)
+        link = self.root / "s1-linux-eight-rerun.py"
+        link.symlink_to(real)
+        linked = subprocess.run(
+            [sys.executable, str(link), "--zip", str(zip_path), "--output-dir", str(out)],
+            capture_output=True, timeout=3,
+        )
+        self.assertEqual(linked.returncode, 2)
+        receipt = json.loads(linked.stdout)
+        self.assertEqual(receipt["reason"], "tool-file-is-symlink")
+        self.assertIsNone(receipt["tool_file_sha256"])
+        self.assertEqual(receipt["s1_judgment"], "NOT_TESTED")
+        self.assertEqual(linked.stderr, b"")
+        self.assertEqual(real.read_bytes(), source)
+
+        copied = self.root / "copy-tool.py"
+        copied.write_bytes(source)
+        script = (
+            "import importlib.util, os, sys\n"
+            "from pathlib import Path\n"
+            "path = Path(sys.argv[1])\n"
+            "zip_path = sys.argv[2]\n"
+            "out = sys.argv[3]\n"
+            "spec = importlib.util.spec_from_file_location('s1eight', path)\n"
+            "mod = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(mod)\n"
+            "os.remove(path)\n"
+            "os.mkfifo(path)\n"
+            "holder = os.open(path, os.O_RDWR | os.O_NONBLOCK)\n"
+            "sys.argv = [str(path), '--zip', zip_path, '--output-dir', out]\n"
+            "try:\n"
+            "    raise SystemExit(mod.main())\n"
+            "finally:\n"
+            "    os.close(holder)\n"
+        )
+        fifo = subprocess.run(
+            [sys.executable, "-c", script, str(copied), str(zip_path), str(out)],
+            capture_output=True, timeout=3,
+        )
+        self.assertEqual(fifo.returncode, 2)
+        receipt = json.loads(fifo.stdout)
+        self.assertEqual(receipt["reason"], "tool-file-not-regular")
+        self.assertIsNone(receipt["tool_file_sha256"])
+        self.assertEqual(receipt["s1_judgment"], "NOT_TESTED")
+        self.assertEqual(fifo.stderr, b"")
 
     def test_cli_refuses_unknown_archive_without_running_it(self):
         marker = self.root / "ran-marker"

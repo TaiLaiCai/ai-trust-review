@@ -122,8 +122,35 @@ def sha256_bytes(data):
 
 
 def tool_file_sha256():
-    with open(__file__, "rb") as stream:
-        return sha256_bytes(stream.read())
+    """Hash only this file. A symlink, FIFO, or other non-regular path is refused."""
+    path = __file__
+    try:
+        mode = os.lstat(path).st_mode
+    except OSError:
+        raise Problem("tool-file-unreadable") from None
+    if stat.S_ISLNK(mode):
+        raise Problem("tool-file-is-symlink")
+    if not stat.S_ISREG(mode):
+        raise Problem("tool-file-not-regular")
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    try:
+        fd = os.open(path, flags)
+    except OSError:
+        raise Problem("tool-file-unreadable") from None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise Problem("tool-file-not-regular")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return sha256_bytes(b"".join(chunks))
+    except OSError:
+        raise Problem("tool-file-unreadable") from None
+    finally:
+        os.close(fd)
 
 
 def dumps(obj):
