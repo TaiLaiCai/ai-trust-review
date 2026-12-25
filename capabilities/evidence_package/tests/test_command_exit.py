@@ -275,6 +275,49 @@ class CommandExitTests(unittest.TestCase):
         with self.assertRaises(command_exit.InputError):
             command_exit.assess(link)
 
+    def test_nested_record_json_fail_closed(self):
+        path = self.root / "nested.json"
+        path.write_text("[" * 64 + "]" * 64, encoding="utf-8")
+        done = subprocess.run(
+            [sys.executable, str(SCRIPT), "--record", str(path)],
+            capture_output=True, timeout=20,
+        )
+        self.assertEqual(done.returncode, 5)
+        self.assertIn(b"record keys must be the command-exit/v1 set", done.stdout)
+        self.assertNotIn(b"nested too deeply", done.stdout)
+        self.assertNotIn(b"Traceback", done.stderr)
+        path.write_text("[" * 65 + "]" * 65, encoding="utf-8")
+        done = subprocess.run(
+            [sys.executable, str(SCRIPT), "--record", str(path)],
+            capture_output=True, timeout=20,
+        )
+        self.assertEqual(done.returncode, 5)
+        self.assertIn(b"nested too deeply", done.stdout)
+        self.assertNotIn(b"Traceback", done.stderr)
+        path.write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
+        done = subprocess.run(
+            [sys.executable, str(SCRIPT), "--record", str(path)],
+            capture_output=True, timeout=20,
+        )
+        self.assertEqual(done.returncode, 5)
+        self.assertTrue(
+            b"nested too deeply" in done.stdout
+            or b"RecursionError" in done.stdout
+            or b"Stack overflow" in done.stdout
+        )
+        self.assertNotIn(b"Traceback", done.stderr)
+        ordinary = self.write(record("python3 -c 'import sys; sys.exit(3)'", 3))
+        done = subprocess.run(
+            [sys.executable, str(SCRIPT), "--record", str(ordinary)],
+            capture_output=True, timeout=20,
+        )
+        self.assertEqual(done.returncode, 0)
+        report = json.loads(done.stdout)
+        self.assertFalse(report["counts_as_task_exit"])
+        self.assertEqual(report["original_exit_recomputed"], "NOT_TESTED")
+        self.assertEqual(report["business_pass"], "NOT_TESTED")
+        self.assertFalse(report["command_executed"])
+
 
 if __name__ == "__main__":
     unittest.main()

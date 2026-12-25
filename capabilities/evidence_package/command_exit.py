@@ -30,6 +30,7 @@ import stat
 import sys
 
 MAX_BYTES = 1024 * 1024
+MAX_JSON_DEPTH = 64
 KEYS = {"schema_version", "command", "exit_code", "pipefail"}
 
 
@@ -64,12 +65,31 @@ def _pairs(seq):
     return dict(seq)
 
 
+def json_depth_exceeds(value, limit=MAX_JSON_DEPTH):
+    stack = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > limit:
+            return True
+        if isinstance(current, dict):
+            for child in current.values():
+                stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            for child in current:
+                stack.append((child, depth + 1))
+    return False
+
+
 def load_record(path):
     raw = read_regular(path)
     try:
         document = json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs)
+    except RecursionError:
+        raise InputError("JSON nested too deeply") from None
     except (UnicodeError, json.JSONDecodeError) as error:
         raise InputError(f"record is not JSON: {error}") from None
+    if json_depth_exceeds(document):
+        raise InputError("JSON nested too deeply")
     if not isinstance(document, dict) or set(document) != KEYS:
         raise InputError("record keys must be the command-exit/v1 set")
     if document["schema_version"] != "command-exit/v1":
