@@ -229,6 +229,41 @@ class Gate(unittest.TestCase):
             self.assertIn("insufficient, not PASS", p.stdout)
             self.assertEqual(outside.read_bytes(), (FIX / "reviews-valid.json").read_bytes())
 
+    def test_oversized_receipt_fails_closed(self):
+        raw = (FIX / "receipt-valid.json").read_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            allowed = Path(tmp) / "allowed-receipt.json"
+            allowed.write_bytes(raw + b" " * (256 * 1024 - len(raw)))
+            p = run("check", "--pr-author", AUTHOR, "--pr-head-sha", HEAD,
+                    "--receipt", str(allowed))
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            oversized = Path(tmp) / "oversized-receipt.json"
+            oversized.write_bytes(raw + b" " * (256 * 1024 + 64 - len(raw)))
+            p = run("check", "--pr-author", AUTHOR, "--pr-head-sha", HEAD,
+                    "--receipt", str(oversized))
+            self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+            self.assertIn("exceeds 256 KiB", p.stdout)
+            self.assertNotIn("INDEPENDENT_AND_HEAD_BOUND", p.stdout)
+            self.assertNotIn("Traceback", p.stderr)
+
+    def test_oversized_reviews_file_fails_closed(self):
+        raw = (FIX / "reviews-valid.json").read_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            allowed = Path(tmp) / "allowed-reviews.json"
+            allowed.write_bytes(raw + b" " * (256 * 1024 - len(raw)))
+            p = run("reviews", "--pr-author", AUTHOR, "--pr-head-sha", HEAD,
+                    "--reviews-file", str(allowed))
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            oversized = Path(tmp) / "oversized-reviews.json"
+            oversized.write_bytes(raw + b" " * (256 * 1024 + 64 - len(raw)))
+            p = run("reviews", "--pr-author", AUTHOR, "--pr-head-sha", HEAD,
+                    "--reviews-file", str(oversized))
+            self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+            self.assertIn("exceeds 256 KiB", p.stdout)
+            self.assertIn("insufficient, not PASS", p.stdout)
+            self.assertNotIn("INDEPENDENT_AND_HEAD_BOUND", p.stdout)
+            self.assertNotIn("Traceback", p.stderr)
+
     def test_existing_check_contract_unchanged(self):
         # P3: the original receipt gate keeps its red/green contract.
         for fixture, code in (("receipt-self-review.json", 1),
