@@ -177,9 +177,14 @@ def _get(url, api_key, timeout=TIMEOUT_SECONDS):
     except TimeoutError:
         raise PlatformError("platform request timed out") from None
     try:
-        return json.loads(raw.decode("utf-8"))
+        payload = json.loads(raw.decode("utf-8"))
+    except RecursionError:
+        raise PlatformError("platform response is nested too deeply") from None
     except (UnicodeDecodeError, ValueError) as error:
         raise PlatformError(f"platform response is not JSON: {type(error).__name__}") from None
+    if json_depth_exceeds(payload):
+        raise PlatformError("platform response is nested too deeply")
+    return payload
 
 
 def fetch_platform_build(base_url, api_key):

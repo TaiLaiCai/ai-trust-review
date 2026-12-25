@@ -41,11 +41,12 @@ HEALTH = {"status": "ok", "version": "example-build-1"}
 class FakePlatform:
     """A tiny stand-in that answers the GET routes the fetcher uses."""
 
-    def __init__(self, issue=ISSUE, comments=(COMMENT,), status=200, health=HEALTH):
+    def __init__(self, issue=ISSUE, comments=(COMMENT,), status=200, health=HEALTH, health_raw=None):
         self.issue = issue
         self.comments = list(comments)
         self.status = status
         self.health = health
+        self.health_raw = health_raw
         self.paths = []
         self.methods = []
 
@@ -53,7 +54,8 @@ class FakePlatform:
         path = handler.path
         self.paths.append(path)
         if path.endswith("/health"):
-            return _Response(self.status, json.dumps(self.health))
+            payload = self.health_raw if self.health_raw is not None else json.dumps(self.health)
+            return _Response(self.status, payload)
         if path.endswith("/issues/issue-example-1"):
             return _Response(self.status, json.dumps(self.issue))
         if path.endswith("/issues/issue-example-1/comments"):
@@ -394,6 +396,24 @@ class Cli(unittest.TestCase):
             self.assertIsNone(payload)
             self.assertEqual(json.loads(proc.stdout)["result"], "INPUT_ERROR")
             self.assertIn("nested too deeply", json.loads(proc.stdout)["reason"])
+
+    def test_deeply_nested_platform_response_is_input_error(self):
+        allowed = FakePlatform(
+            health_raw='{"status":"ok","version":"example-build-1","extra":'
+            + "[" * 63 + "]" * 63 + "}")
+        proc, payload, _ = self.run_fetch(allowed)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIsNotNone(payload)
+        for nested in (64, 100000):
+            platform = FakePlatform(
+                health_raw='{"status":"ok","version":"example-build-1","extra":'
+                + "[" * nested + "]" * nested + "}")
+            proc, payload, _ = self.run_fetch(platform)
+            self.assertEqual(proc.returncode, 5, proc.stdout + proc.stderr)
+            self.assertIsNone(payload)
+            self.assertEqual(json.loads(proc.stdout)["result"], "INPUT_ERROR")
+            self.assertIn("nested too deeply", json.loads(proc.stdout)["reason"])
+            self.assertNotIn(b"Traceback", proc.stderr)
 
 
 if __name__ == "__main__":
