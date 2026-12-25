@@ -17,9 +17,10 @@
     {
       "id": "head-binding",
       "command": "python3 -m unittest discover -s capabilities/rerun_receipt/tests -v",
-      "expected": "emit refuses when manifest head differs from repo HEAD or HEAD is unreadable (exit 2, no receipts written); verify rejects receipts bound to another head",
+      "expected": "emit refuses when manifest head differs from repo HEAD or HEAD is unreadable (exit 2, no receipts written); symlink --repo exits 2 and does not follow the target; verify rejects receipts bound to another head",
       "tests": [
-        "test_head_binding_exit_2"
+        "test_head_binding_exit_2",
+        "test_emit_refuses_symlink_repo"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/rerun_receipt/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
