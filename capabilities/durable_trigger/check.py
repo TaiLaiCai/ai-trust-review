@@ -1330,9 +1330,21 @@ def cmd_verify(args):
     return EXIT_OK
 
 
+def read_regular_readme_bytes(path):
+    """Hash only a regular README. A symlink, FIFO, or other non-regular path is refused."""
+    info = lstat_or_none(path)
+    if info is None:
+        raise ContractError("README: not found: %s" % path)
+    if stat.S_ISLNK(info.st_mode):
+        raise ContractError("README: symbolic link")
+    if not stat.S_ISREG(info.st_mode):
+        raise ContractError("README: not a regular file")
+    return read_file_bytes(path, "README", MAX_CANDIDATE_BYTES)
+
+
 def cmd_version(_args):
     readme = os.path.join(os.path.dirname(os.path.abspath(__file__)), "README.md")
-    print("%s %s" % (VERSION, sha256_hex(open(readme, "rb").read())))
+    print("%s %s" % (VERSION, sha256_hex(read_regular_readme_bytes(readme))))
     return EXIT_OK
 
 
@@ -1404,7 +1416,11 @@ def build_parser():
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv == ["--version"]:
-        return cmd_version(None)
+        try:
+            return cmd_version(None)
+        except ContractError as exc:
+            print("contract error: %s" % exc, file=sys.stderr)
+            return EXIT_CONTRACT
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
