@@ -4,7 +4,7 @@ Refs APO-5 / docs/ROADMAP.md 第 5 项。把「闭环是否闭合」从 Bot 自�
 
 ## 冻结契约
 
-同目录里被 importlib 加载的兄弟模块，最后一段必须是普通文件。符号链接、FIFO 或其他非普通文件不打开、不挂起；命令行退出 5 / `INPUT_ERROR`。这些文件的父目录仍由调用方信任。`detect.py --version` 仍只读本文件。
+同目录里被 importlib 加载的兄弟模块，最后一段必须是普通文件。符号链接、FIFO 或其他非普通文件不打开、不挂起；命令行退出 5 / `INPUT_ERROR`。这些文件的父目录仍由调用方信任。`detect.py --version` 仍只读本文件。本文件最后一段是符号链接、FIFO 或其他非普通文件时退出 5，不挂起。
 
 本目录读入的 JSON 嵌套超过 64 层时退出 5 / `INPUT_ERROR`。64 层仍按原 schema 判定。本机解释器对更深的数组可能抛 `RecursionError`，GitHub Actions 上的解释器可能把更深的数组解析成功；显式上限让两种环境都失败关闭。这不是阶段变化。
 
