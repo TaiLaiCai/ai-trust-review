@@ -1,6 +1,7 @@
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -177,6 +178,52 @@ class Cli(unittest.TestCase):
         digest = hashlib.sha256(SCRIPT.read_bytes()).hexdigest()
         self.assertEqual(code, 0)
         self.assertEqual(out.decode(), f"v1.3 {digest}\n")
+
+    def test_version_refuses_symlink_and_fifo(self):
+        source = SCRIPT.read_bytes()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            real = root / "real.py"
+            real.write_bytes(source)
+            link = root / "check.py"
+            link.symlink_to(real)
+            linked = subprocess.run(
+                [sys.executable, str(link), "--version"],
+                capture_output=True, timeout=3,
+            )
+            self.assertEqual(linked.returncode, 5)
+            parsed = json.loads(linked.stdout)
+            self.assertEqual(parsed["verdict"], "INPUT_ERROR")
+            self.assertIn("symbolic link", parsed["reason"])
+            self.assertEqual(linked.stderr, b"")
+            self.assertEqual(real.read_bytes(), source)
+
+            copied = root / "copy.py"
+            copied.write_bytes(source)
+            script = (
+                "import importlib.util, os, sys\n"
+                "from pathlib import Path\n"
+                "path = Path(sys.argv[1])\n"
+                "spec = importlib.util.spec_from_file_location('handoff', path)\n"
+                "mod = importlib.util.module_from_spec(spec)\n"
+                "spec.loader.exec_module(mod)\n"
+                "os.remove(path)\n"
+                "os.mkfifo(path)\n"
+                "holder = os.open(path, os.O_RDWR | os.O_NONBLOCK)\n"
+                "try:\n"
+                "    raise SystemExit(mod.main(['--version']))\n"
+                "finally:\n"
+                "    os.close(holder)\n"
+            )
+            fifo = subprocess.run(
+                [sys.executable, "-c", script, str(copied)],
+                capture_output=True, timeout=3,
+            )
+            self.assertEqual(fifo.returncode, 5)
+            parsed = json.loads(fifo.stdout)
+            self.assertEqual(parsed["verdict"], "INPUT_ERROR")
+            self.assertIn("regular file", parsed["reason"])
+            self.assertEqual(fifo.stderr, b"")
 
     def test_oversize_and_inert_content(self):
         a = str(FIX / "aliases.json")

@@ -50,13 +50,13 @@ CI 绿、单测通过、或这份说明存在，都不表示已经部署，也�
 在当前树上运行 `python3 capabilities/handoff_recipient/check.py --version`，退出码 0。输出原样如下：
 
 ```text
-v1.3 aca5d0786b97ac996c805f9b382add2948d95e4b45f8ecd36171cd1589fa33d5
+v1.3 651613916f28eb883ad139d73cbe0c8198a5528d55d9e6c98a4ab87f33c73e0f
 ```
 
-版本号是 `v1.3`，sha256 是 `aca5d0786b97ac996c805f9b382add2948d95e4b45f8ecd36171cd1589fa33d5`。同一文件再用 `sha256sum capabilities/handoff_recipient/check.py` 交叉核对，退出码 0，输出原样如下，摘要与上一行的 sha256 一致：
+版本号是 `v1.3`，sha256 是 `651613916f28eb883ad139d73cbe0c8198a5528d55d9e6c98a4ab87f33c73e0f`。同一文件再用 `sha256sum capabilities/handoff_recipient/check.py` 交叉核对，退出码 0，输出原样如下，摘要与上一行的 sha256 一致：
 
 ```text
-aca5d0786b97ac996c805f9b382add2948d95e4b45f8ecd36171cd1589fa33d5  capabilities/handoff_recipient/check.py
+651613916f28eb883ad139d73cbe0c8198a5528d55d9e6c98a4ab87f33c73e0f  capabilities/handoff_recipient/check.py
 ```
 
-部署后对主机上的 `check.py` 运行 `--version`，把打印结果与上面登记的 `v1.3 aca5d0786b97ac996c805f9b382add2948d95e4b45f8ecd36171cd1589fa33d5` 比对。不一致即判未部署。本节只登记仓库里这份已发布文件的指纹，不向任何主机拷贝。
+部署后对主机上的 `check.py` 运行 `--version`，把打印结果与上面登记的 `v1.3 651613916f28eb883ad139d73cbe0c8198a5528d55d9e6c98a4ab87f33c73e0f` 比对。不一致即判未部署。本节只登记仓库里这份已发布文件的指纹，不向任何主机拷贝。`check.py` 最后一段必须是普通文件；符号链接、FIFO 或其他非普通文件退出 5，不跟随、不挂起。
