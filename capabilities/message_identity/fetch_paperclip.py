@@ -34,6 +34,7 @@ VERSION = "v1"
 EXPORT_SCHEMA = "message-export/v1"
 MAX_BODY_BYTES = 256 * 1024
 MAX_RESULT_BYTES = 256 * 1024
+MAX_PLATFORM_BYTES = 256 * 1024
 MAX_JSON_DEPTH = 64
 DEFAULT_BASE_URL = "http://127.0.0.1:3100/api"
 TIMEOUT_SECONDS = 30
@@ -169,13 +170,15 @@ def _get(url, api_key, timeout=TIMEOUT_SECONDS):
         url, headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json"})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            raw = response.read()
+            raw = response.read(MAX_PLATFORM_BYTES + 1)
     except urllib.error.HTTPError as error:
         raise PlatformError(f"platform returned HTTP {error.code} for {url}") from None
     except urllib.error.URLError as error:
         raise PlatformError(f"platform unreachable: {error.reason}") from None
     except TimeoutError:
         raise PlatformError("platform request timed out") from None
+    if len(raw) > MAX_PLATFORM_BYTES:
+        raise PlatformError("platform response exceeds 256 KiB")
     try:
         payload = json.loads(raw.decode("utf-8"))
     except RecursionError:
