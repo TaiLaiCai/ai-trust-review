@@ -133,11 +133,42 @@ def require_valid_independent_verification(block, label):
         )
 
 
+def iter_capability_entries(root=ROOT):
+    """Yield last-component capability entries. Directory symlinks fail closed.
+
+    Parent directories stay as found. A capability folder whose last component
+    is a symlink is not treated as a real directory.
+    """
+    caps_root = root / "capabilities"
+    try:
+        names = sorted(os.listdir(caps_root))
+    except OSError as error:
+        raise AssertionError(f"{caps_root}: cannot list ({error.strerror})") from None
+    for name in names:
+        if name.startswith((".", "_")):
+            continue
+        path = caps_root / name
+        try:
+            mode = os.lstat(path).st_mode
+        except OSError as error:
+            raise AssertionError(f"capabilities/{name}: cannot stat ({error.strerror})") from None
+        if stat.S_ISLNK(mode):
+            raise AssertionError(f"capabilities/{name}: refusing symlink capability directory")
+        yield name, path, mode
+
+
 def glob_capability_maps(root=ROOT):
-    return sorted(
-        path.relative_to(root).as_posix()
-        for path in (root / "capabilities").glob("*/feature-map.json")
-    )
+    found = []
+    for name, path, mode in iter_capability_entries(root):
+        if not stat.S_ISDIR(mode):
+            continue
+        feature_map = path / "feature-map.json"
+        try:
+            os.lstat(feature_map)
+        except OSError:
+            continue
+        found.append(f"capabilities/{name}/feature-map.json")
+    return found
 
 
 def check_capability_feature_maps(root=ROOT):
@@ -158,9 +189,9 @@ def check_capability_feature_maps(root=ROOT):
 
 def list_capability_dirs(root=ROOT):
     return sorted(
-        path.name
-        for path in (root / "capabilities").iterdir()
-        if path.is_dir() and not path.name.startswith((".", "_"))
+        name
+        for name, _path, mode in iter_capability_entries(root)
+        if stat.S_ISDIR(mode)
     )
 
 
