@@ -691,9 +691,40 @@ def verify(cfg, export, self_name, unit_id, export_sha256):
                                "evidence_ref": evidence_ref})
 
 
+def read_own_bytes():
+    """Hash only this file. A symlink, FIFO, or other non-regular path is refused."""
+    path = __file__
+    try:
+        mode = os.lstat(path).st_mode
+    except OSError as error:
+        raise InputError(f"unreadable check.py: {error.strerror}") from None
+    if stat.S_ISLNK(mode):
+        raise InputError("check.py must not be a symbolic link")
+    if not stat.S_ISREG(mode):
+        raise InputError("check.py must be a regular file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as error:
+        raise InputError(f"unreadable check.py: {error.strerror}") from None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise InputError("check.py must be a regular file")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks)
+    except OSError as error:
+        raise InputError(f"unreadable check.py: {error.strerror}") from None
+    finally:
+        os.close(fd)
+
+
 def self_fingerprint():
-    with open(__file__, "rb") as handle:
-        digest = hashlib.sha256(handle.read()).hexdigest()
+    digest = hashlib.sha256(read_own_bytes()).hexdigest()
     return f"{VERSION} {digest}"
 
 
@@ -743,7 +774,13 @@ def main(argv=None):
         sub.add_argument("--unit", required=True, help="unit_id being attested")
     args = parser.parse_args(argv)
     if args.version:
-        print(self_fingerprint())
+        try:
+            print(self_fingerprint())
+        except InputError as error:
+            print(json.dumps(
+                {"verdict": "INPUT_ERROR", "reason": str(error), "scope": SCOPE},
+                ensure_ascii=False, sort_keys=True))
+            return 5
         return 0
     if not args.cmd:
         parser.print_help()

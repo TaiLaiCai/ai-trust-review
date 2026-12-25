@@ -45,6 +45,8 @@ python3 capabilities/message_identity/check.py attest \
 | 5 | INPUT_ERROR | 配置坏、导出坏、未知 unit/身份、未知 adapter/instance/company/platform_build、别名撞名、重复 JSON 键、超限 → 输入问题，不是关于发件人的判定 |
 
 `--config` 与 `--export` 的最后一段必须是普通文件。最后一段是符号链接时不跟随，记 `INPUT_ERROR`，退出 5，不给出关于发件人的判定。配置与导出 JSON 嵌套超过 64 层时同样记 `INPUT_ERROR`，退出 5；64 层仍走原 schema 判定。正文 JSON 片段仍按原来的 8 层可读上限拒绝。
+
+`--version` 打印 `v1` 与 `check.py` 的 sha256。`check.py` 最后一段必须是普通文件；符号链接、FIFO 或其他非普通文件退出 5 `INPUT_ERROR`，不跟随、不挂起。若 `check.py` 本身已是 FIFO，解释器在加载脚本时仍会挂起。父目录符号链接仍由调用方选择。
 | 6 | SELF_VERIFICATION | 发件人与该 unit 的生产者归一后是同一主体（含别名） → 不能自验 |
 
 `5` 与 `3` 的分工是刻意的：输入坏了说不出关于发件人的结论，坏输入不得冒充一次拒绝。
