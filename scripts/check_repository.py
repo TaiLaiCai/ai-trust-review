@@ -8,6 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_JSON_DEPTH = 64
+MAX_BYTES = 256 * 1024
 
 # Every capability map under capabilities/ must carry the independent_verification triple.
 # The set is discovered by glob, not hardcoded, so merging other capability PRs stays green.
@@ -61,15 +62,19 @@ def read_regular_text(path):
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise AssertionError(f"{path}: path must be a regular file")
         chunks = []
-        while True:
+        remaining = MAX_BYTES + 1
+        while remaining > 0:
             try:
-                chunk = os.read(fd, 65536)
+                chunk = os.read(fd, min(65536, remaining))
             except BlockingIOError:
                 break
             if not chunk:
                 break
             chunks.append(chunk)
+            remaining -= len(chunk)
         raw = b"".join(chunks)
+        if len(raw) > MAX_BYTES:
+            raise AssertionError(f"{path}: exceeds 256 KiB")
     except OSError as error:
         raise AssertionError(f"{path}: cannot read ({error.strerror})") from None
     finally:
