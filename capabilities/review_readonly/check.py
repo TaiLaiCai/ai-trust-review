@@ -20,6 +20,7 @@ MAX_FILE = 64 * 1024 * 1024
 MAX_TOTAL = 256 * 1024 * 1024
 MAX_MANIFEST = 1024 * 1024
 MAX_FILES = 1024
+MAX_JSON_DEPTH = 64
 
 
 class InputError(ValueError):
@@ -37,6 +38,21 @@ def unique(pairs):
             raise InputError("duplicate JSON key")
         out[key] = value
     return out
+
+
+def json_depth_exceeds(value, limit=MAX_JSON_DEPTH):
+    stack = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > limit:
+            return True
+        if isinstance(current, dict):
+            for child in current.values():
+                stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            for child in current:
+                stack.append((child, depth + 1))
+    return False
 
 
 def path_parts(path):
@@ -292,6 +308,8 @@ def verify(root, raw, expected_sha256, forbidden_id=None):
     if hashlib.sha256(raw).hexdigest() != expected_sha256:
         raise InputError("baseline SHA256 mismatch")
     baseline = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
+    if json_depth_exceeds(baseline):
+        raise InputError("JSON nested too deeply")
     root = directory_root(root)
     if not isinstance(baseline, dict) or baseline.get("schema_version") != SCHEMA or baseline.get("root") != root:
         raise InputError("baseline schema or root mismatch")

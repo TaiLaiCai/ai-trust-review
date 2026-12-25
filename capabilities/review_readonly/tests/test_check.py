@@ -176,6 +176,30 @@ class ReadonlyReview(unittest.TestCase):
             code, out = self.verify_cli(hashlib.sha256(raw).hexdigest())
             self.assertEqual((code, out["delivery_allowed"]), (5, False))
 
+    def test_nested_baseline_json_fail_closed(self):
+        nested64 = ("[" * 64 + "]" * 64).encode()
+        nested65 = ("[" * 65 + "]" * 65).encode()
+        nested100000 = ("[" * 100000 + "]" * 100000).encode()
+        self.baseline.write_bytes(nested64)
+        code, out = self.verify_cli(hashlib.sha256(nested64).hexdigest())
+        self.assertEqual((code, out["verdict"], out["delivery_allowed"]), (5, "INPUT_ERROR", False))
+        self.assertIn("baseline schema or root mismatch", out["reason"])
+        self.baseline.write_bytes(nested65)
+        code, out = self.verify_cli(hashlib.sha256(nested65).hexdigest())
+        self.assertEqual((code, out["verdict"], out["delivery_allowed"]), (5, "INPUT_ERROR", False))
+        self.assertIn("nested too deeply", out["reason"])
+        self.baseline.write_bytes(nested100000)
+        code, out = self.verify_cli(hashlib.sha256(nested100000).hexdigest())
+        self.assertEqual((code, out["verdict"], out["delivery_allowed"]), (5, "INPUT_ERROR", False))
+        self.assertTrue(
+            "nested too deeply" in out["reason"] or "RecursionError" in out["reason"]
+            or "Stack overflow" in out["reason"],
+            out["reason"],
+        )
+        self.baseline.write_bytes(self.raw)
+        code, out = self.verify_cli()
+        self.assertEqual((code, out["verdict"], out["delivery_allowed"]), (0, "UNCHANGED", True))
+
     def test_bounded_file_and_manifest_size(self):
         with (self.root / "huge").open("wb") as f:
             f.truncate(c.MAX_FILE + 1)
