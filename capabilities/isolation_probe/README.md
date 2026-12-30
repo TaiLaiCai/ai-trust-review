@@ -105,7 +105,7 @@ python3 capabilities/isolation_probe/probe.py readback \
 }
 ```
 
-必需键：`senders`（非空，每项带 `uid`）、`stages`（每阶段带 `tools` 数组）、`reserved_tools`。阶段键在 JSON 里是字符串、在命令行是整数，探针在策略边界统一归一。每个 sender 还必须有**数值型 `max_stage`**（缺失或类型不对都退出 5 `PROBE_ERROR`——「没写上限」不等于「没有上限」，坏类型也不能占用退出码 1 与「拒绝该调用」混同）；`expires_at` 若给出同样必须是数值或 null。
+必需键：`senders`（非空，每项带 `uid`）、`stages`（每阶段带 `tools` 数组）、`reserved_tools`。阶段键在 JSON 里是字符串、在命令行是整数，探针在策略边界统一归一。每个 sender 还必须有**数值型 `max_stage`**（缺失或类型不对都退出 5 `PROBE_ERROR`——「没写上限」不等于「没有上限」，坏类型也不能占用退出码 1 与「拒绝该调用」混同）；`expires_at` 若给出同样必须是数值或 null。每个 sender 若写出 `tools`、每个 stage 的 `tools`、以及顶层 `reserved_tools`，都必须是**字符串数组**：`null`、字符串、对象或非字符串元素一律退出 5。sender 缺省 `tools` 键仍按空数组判定，不把缺键当成探针错误。
 
 `readback` 的 `effective_whitelist` 与门禁用同一条过期判定：**已过期 sender 不计入有效白名单**（`--now` 可回放判定时刻，缺省为当前时间）。
 
@@ -131,7 +131,7 @@ python3 capabilities/isolation_probe/probe.py egress
 | 1 | 判定不通过：`write` 出现未满足的要求；`tool` 拒绝该调用；`egress` 未隔离；`allowlist.py` 发现放宽或基线不是冻结字节 |
 | 2 | 命令行用法错误（argparse） |
 | 3 | `write` 边界弱于要求（朴素写入被拒，但仍有逃逸口子） |
-| 5 | 探针跑不起来：根目录缺失或重叠、策略坏、策略可写因而拒绝判定；`max_stage` 或 `expires_at` 为 NaN/Infinity |
+| 5 | 探针跑不起来：根目录缺失或重叠、策略坏、策略可写因而拒绝判定；`max_stage` 或 `expires_at` 为 NaN/Infinity；`tools` 或 `reserved_tools` 不是字符串数组 |
 
 `tool` 的 0/1 是**门禁**：`verify && deliver` 这种写法只是 shell 的一种用法，不是另一套检查。不调用本工具、或把非 0 吃掉再放行，本工具拦不住。
 
@@ -149,7 +149,7 @@ python3 capabilities/isolation_probe/probe.py egress
 python3 -m unittest discover -s capabilities/isolation_probe/tests -v
 ```
 
-43 项测试，全部起真实子进程、断言真实退出码与真实 errno。其中带 `POSIX` 的用例断言的是**逃逸成功**（owner 改权限后写进去了）——那正是 `posix` 后端必须报 `WEAK` 的原因；带 `seatbelt` 的用例断言 chmod 逃逸**被拒**。（修订后套件为 53 项，新增：seatbelt+keep 组合永不 PASS、符号链接 root 拒绝、缺文件布局 CLI 锁、过期 sender 剔除出有效白名单、属主策略判定拒绝与 chmod 翻转回归锁、`max_stage` 缺失/坏类型退出 5。）
+73 项测试，全部起真实子进程、断言真实退出码与真实 errno。其中带 `POSIX` 的用例断言的是**逃逸成功**（owner 改权限后写进去了）——那正是 `posix` 后端必须报 `WEAK` 的原因；带 `seatbelt` 的用例断言 chmod 逃逸**被拒**。（修订后套件为 73 项，含：seatbelt+keep 组合永不 PASS、符号链接 root 拒绝、缺文件布局 CLI 锁、过期 sender 剔除出有效白名单、属主策略判定拒绝与 chmod 翻转回归锁、`max_stage` 缺失/坏类型退出 5、白名单比较、`tools`/`reserved_tools` 坏类型退出 5。）
 
 ### 复跑：探针必须能重建自己锁死的布局
 

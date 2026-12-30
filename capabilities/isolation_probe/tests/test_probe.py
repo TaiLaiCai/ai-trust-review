@@ -826,6 +826,48 @@ class ToolPermissionTest(unittest.TestCase):
         self.assertEqual(report["verdict"], "PROBE_ERROR")
         self.assertNotIn("Traceback", err)
 
+    def test_bad_list_field_types_exit_five_not_a_traceback(self):
+        """Null, string, object, or non-string list entries are unusable.
+
+        A missing sender tools key still means [] and is judged, not refused
+        as a probe error. Present values that are not string arrays must
+        exit 5 with PROBE_ERROR and no traceback, never occupy exit 1.
+        """
+        cases = []
+        for value in (None, "read_repo", {"read_repo": True}, ["read_repo", 1]):
+            policy = self.base_policy()
+            policy["senders"]["current"]["tools"] = value
+            cases.append(("sender-tools", value, policy))
+        for value in (None, "promote", {"promote": True}, ["promote", 1]):
+            policy = self.base_policy()
+            policy["reserved_tools"] = value
+            cases.append(("reserved-tools", value, policy))
+        policy = self.base_policy()
+        policy["stages"]["1"]["tools"] = ["read_repo", 1]
+        cases.append(("stage-tools-element", 1, policy))
+
+        for index, (label, value, policy) in enumerate(cases):
+            with self.subTest(field=label, value=value):
+                os.chmod(self.policy_dir, 0o700)
+                path = self.write_policy(f"bad-list-{index}.json", policy)
+                rc, report, out, err = run_probe(
+                    "tool", "--policy", path, "--tool", "read_repo", "--stage", "1")
+                self.assertEqual(rc, 5, out + err)
+                self.assertEqual(report["verdict"], "PROBE_ERROR")
+                self.assertNotIn("Traceback", err)
+
+        os.chmod(self.policy_dir, 0o700)
+        missing = self.base_policy()
+        del missing["senders"]["current"]["tools"]
+        path = self.write_policy("missing-tools.json", missing)
+        rc, report, out, err = run_probe(
+            "tool", "--policy", path, "--tool", "read_repo", "--stage", "1",
+            "--allow-writable-policy")
+        self.assertEqual(rc, 1, out + err)
+        self.assertEqual(report["verdict"], "DENY")
+        self.assertEqual(report["reason"], "tool-not-in-sender-scope")
+        self.assertNotIn("Traceback", err)
+
     def test_broken_policy_exits_five(self):
         path = os.path.join(self.policy_dir, "bad.json")
         with open(path, "w") as handle:
@@ -942,6 +984,43 @@ class ReadbackTest(unittest.TestCase):
         rc, report, out, err = run_probe("readback", "--policy", path, "--stage", "1")
         self.assertEqual(rc, 5, out + err)
         self.assertEqual(report["verdict"], "REFUSED_TO_JUDGE")
+
+    def test_readback_bad_list_field_types_exit_five_not_a_traceback(self):
+        """Readback uses the same parse_policy contract as tool judgment."""
+        cases = []
+        base = {
+            "senders": {
+                "current": {"uid": os.getuid(), "gid": os.getgid(), "max_stage": 2,
+                            "tools": ["read_repo"]},
+            },
+            "stages": {"1": {"tools": ["read_repo"]}},
+            "reserved_tools": [],
+        }
+        for value in (None, "read_repo", {"read_repo": True}, ["read_repo", 1]):
+            policy = json.loads(json.dumps(base))
+            policy["senders"]["current"]["tools"] = value
+            cases.append(("sender-tools", value, policy))
+        for value in (None, "promote", {"promote": True}, ["promote", 1]):
+            policy = json.loads(json.dumps(base))
+            policy["reserved_tools"] = value
+            cases.append(("reserved-tools", value, policy))
+        policy = json.loads(json.dumps(base))
+        policy["stages"]["1"]["tools"] = ["read_repo", 1]
+        cases.append(("stage-tools-element", 1, policy))
+
+        for index, (label, value, policy) in enumerate(cases):
+            with self.subTest(field=label, value=value):
+                os.chmod(self.policy_dir, 0o700)
+                path = os.path.join(self.policy_dir, f"policy-{index}.json")
+                with open(path, "w") as handle:
+                    json.dump(policy, handle)
+                os.chmod(path, 0o400)
+                os.chmod(self.policy_dir, 0o500)
+                rc, report, out, err = run_probe(
+                    "readback", "--policy", path, "--stage", "1")
+                self.assertEqual(rc, 5, out + err)
+                self.assertEqual(report["verdict"], "PROBE_ERROR")
+                self.assertNotIn("Traceback", err)
 
 
 class ShippedFixtureTest(unittest.TestCase):

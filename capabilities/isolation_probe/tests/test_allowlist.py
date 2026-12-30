@@ -87,6 +87,29 @@ class AllowlistTests(unittest.TestCase):
                     self.assertEqual(proc.returncode, 5, proc.stdout + proc.stderr)
                     self.assertEqual(json.loads(proc.stdout)["result"], "INPUT_ERROR")
 
+    def test_null_or_string_list_fields_are_input_errors(self):
+        """Candidate tools/reserved_tools must be string arrays, not null or text."""
+        cases = []
+        for field, value in (("tools", None), ("tools", "read_repo"),
+                             ("reserved_tools", None), ("reserved_tools", "promote")):
+            candidate = json.loads(FIXTURE.read_text(encoding="utf-8"))
+            if field == "tools":
+                candidate["senders"]["执行·Grok"]["tools"] = value
+            else:
+                candidate["reserved_tools"] = value
+            cases.append((field, value, candidate))
+        for field, value, candidate in cases:
+            with self.subTest(field=field, value=value):
+                path = self.write("bad-list.json", candidate)
+                proc = subprocess.run(
+                    [sys.executable, str(SCRIPT), "--baseline", str(FIXTURE),
+                     "--candidate", str(path)],
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(proc.returncode, 5, proc.stdout + proc.stderr)
+                self.assertEqual(json.loads(proc.stdout)["result"], "INPUT_ERROR")
+                self.assertNotIn("Traceback", proc.stderr)
+
     def test_the_compared_baseline_is_the_hashed_bytes(self):
         path = Path(self.temp.name) / "swapped.json"
         path.write_bytes(FIXTURE.read_bytes())

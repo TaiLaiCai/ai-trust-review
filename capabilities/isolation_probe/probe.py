@@ -608,6 +608,15 @@ def _non_finite(value):
     return isinstance(value, float) and not math.isfinite(value)
 
 
+def _is_string_list(value):
+    """True only for a JSON array whose every element is a string.
+
+    `in` on a string is substring matching, and `in` / `set()` on null
+    raises TypeError. Both would leave the probe's exit-5 contract.
+    """
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
 def parse_policy(raw):
     """Validate policy bytes that have already been read."""
     try:
@@ -643,6 +652,11 @@ def parse_policy(raw):
             raise ProbeError(f"sender {name} expires_at must be a number or null")
         if _non_finite(expires):
             raise ProbeError(f"sender {name} expires_at must be finite")
+        # A missing tools key still means [] at judgment time. A present
+        # value must be a string array: null crashes later on exit 1, and a
+        # string turns membership into substring matching.
+        if "tools" in sender and not _is_string_list(sender["tools"]):
+            raise ProbeError(f"sender {name} tools must be a list of strings")
     if not isinstance(data["stages"], dict):
         raise ProbeError("policy stages must be an object")
     # Stage keys are strings in JSON; the CLI passes an integer. Normalise
@@ -651,6 +665,10 @@ def parse_policy(raw):
     for stage_spec in data["stages"].values():
         if not isinstance(stage_spec, dict) or not isinstance(stage_spec.get("tools"), list):
             raise ProbeError("each policy stage needs a tools list")
+        if not all(isinstance(item, str) for item in stage_spec["tools"]):
+            raise ProbeError("each policy stage tools entry must be a string")
+    if not _is_string_list(data["reserved_tools"]):
+        raise ProbeError("reserved_tools must be a list of strings")
     return data
 
 
