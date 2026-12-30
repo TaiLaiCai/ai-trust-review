@@ -91,6 +91,8 @@ class AdmissionInventoryTest(unittest.TestCase):
             self.assertNotIn("missing_author", item["findings"], item["path"])
             self.assertNotIn("empty_steps", item["findings"], item["path"])
             self.assertNotIn("missing_measured_source", item["findings"], item["path"])
+            self.assertNotIn("missing_command", item["findings"], item["path"])
+            self.assertNotIn("missing_expected", item["findings"], item["path"])
             raw = (ROOT / item["path"]).read_bytes()
             mapped = json.loads(raw)
             self.assertEqual(
