@@ -1,0 +1,12 @@
+{
+  "note": "Repository fallback sample of 2026-11-08 (submissions/s1-evidence-pack-addendum-20261108/replay-kit/alt-inputs). Its counts apply to that sample only and must not be bound as S1-05 business input.",
+  "items": [
+    {"id": "issue-1", "source": "https://github.com/TaiLaiCai/ai-trust-review/issues/1"},
+    {"id": "issue-2", "source": "https://github.com/TaiLaiCai/ai-trust-review/issues/2"},
+    {"id": "issue-3", "source": "https://github.com/TaiLaiCai/ai-trust-review/issues/3"},
+    {"id": "pr-4", "source": "https://github.com/TaiLaiCai/ai-trust-review/pull/4"},
+    {"id": "pr-5", "source": "https://github.com/TaiLaiCai/ai-trust-review/pull/5"},
+    {"id": "pr-4-contract-ci", "source": "https://github.com/TaiLaiCai/ai-trust-review/actions/runs/41365753835"},
+    {"id": "pr-5-candidate-ci", "source": "https://github.com/TaiLaiCai/ai-trust-review/actions/runs/41365757362"}
+  ]
+}
