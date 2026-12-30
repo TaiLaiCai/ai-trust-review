@@ -1026,8 +1026,14 @@ def _mask_hides(style):
 
 
 def _font_size_is_zero(value):
-    """True when font-size is numerically 0, with or without a unit."""
-    return _css_length_is_zero(value)
+    """True when font-size is 0, or a px length below 1 that Chrome does not paint."""
+    number = _css_length_number(value)
+    if number is None:
+        return False
+    if number == 0.0:
+        return True
+    stripped = value.strip().lower()
+    return stripped.endswith("px") and 0.0 < number < 1.0
 
 
 def _text_indent_hides(value):
