@@ -394,20 +394,30 @@ def core_filemode(root):
 
 
 def head_file_mode(root, relative):
+    """Return the index mode for one tracked path.
+
+    git ls-files treats its arguments as pathspecs, so a name such as a?
+    can match a different tracked file. Ask for a literal path and accept
+    only the record whose path is the requested name.
+    """
     listing = git_bytes(
         root,
-        ["ls-files", "-s", "-z", "--", relative],
+        ["ls-files", "-s", "-z", "--", f":(literal){relative}"],
         "git ls-files timed out",
         "git ls-files failed",
     )
-    record = listing.split(b"\0", 1)[0]
-    if not record:
-        raise InputError("git ls-files -s missed a tracked path")
-    try:
-        mode = record.split(b" ", 1)[0]
-    except ValueError:
-        raise InputError("git ls-files -s output is malformed") from None
-    return mode
+    wanted = os.fsencode(relative)
+    for record in listing.split(b"\0"):
+        if not record:
+            continue
+        try:
+            meta, raw_path = record.split(b"\t", 1)
+            mode = meta.split(b" ", 1)[0]
+        except ValueError:
+            raise InputError("git ls-files -s output is malformed") from None
+        if raw_path == wanted:
+            return mode
+    raise InputError("git ls-files -s missed a tracked path")
 
 
 def index_flags_hide_change(root):
