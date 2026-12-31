@@ -80,6 +80,9 @@ GIT_CONFIG_ENV = (
     "GIT_CONFIG_GLOBAL",
     "GIT_CONFIG_SYSTEM",
 )
+# Default global excludes live under HOME and XDG_CONFIG_HOME. Pointing those
+# at the caller can hide an untracked file even after GIT_CONFIG_* is stripped.
+GIT_ISOLATED_HOME = "/nonexistent/s2-admission-git-home"
 
 
 class InputError(ValueError):
@@ -297,6 +300,8 @@ def git_env():
     for key in list(env):
         if key.startswith("GIT_CONFIG_KEY_") or key.startswith("GIT_CONFIG_VALUE_"):
             env.pop(key, None)
+    env["HOME"] = GIT_ISOLATED_HOME
+    env.pop("XDG_CONFIG_HOME", None)
     return env
 
 

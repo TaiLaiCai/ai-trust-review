@@ -1264,6 +1264,92 @@ class AdmissionInventoryTest(unittest.TestCase):
             self.assertFalse(any(item["finding"] == "dirty_worktree" for item in parsed["findings"]))
             self.assertEqual(completed.stderr, b"")
 
+    def test_home_ignore_does_not_hide_dirty_worktree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "root"
+            root.mkdir()
+            head = init_repo(root)
+            (root / "dirty.txt").write_text("dirty\n", encoding="utf-8")
+            cases = []
+            home = base / "home-gitconfig"
+            home.mkdir()
+            exclude = home / "exclude"
+            exclude.write_text("dirty.txt\n", encoding="utf-8")
+            (home / ".gitconfig").write_text(
+                f"[core]\n\texcludesFile = {exclude}\n",
+                encoding="utf-8",
+            )
+            home_env = os.environ.copy()
+            home_env["HOME"] = str(home)
+            home_env.pop("XDG_CONFIG_HOME", None)
+            cases.append(("home-gitconfig-excludes", home_env))
+            ignore_home = base / "home-ignore"
+            (ignore_home / ".config" / "git").mkdir(parents=True)
+            (ignore_home / ".config" / "git" / "ignore").write_text("dirty.txt\n", encoding="utf-8")
+            ignore_env = os.environ.copy()
+            ignore_env["HOME"] = str(ignore_home)
+            ignore_env.pop("XDG_CONFIG_HOME", None)
+            cases.append(("home-default-ignore", ignore_env))
+            xdg = base / "xdg"
+            (xdg / "git").mkdir(parents=True)
+            (xdg / "git" / "ignore").write_text("dirty.txt\n", encoding="utf-8")
+            xdg_env = os.environ.copy()
+            xdg_env["XDG_CONFIG_HOME"] = str(xdg)
+            cases.append(("xdg-ignore", xdg_env))
+            for name, env in cases:
+                with self.subTest(name=name):
+                    completed = subprocess.run(
+                        [sys.executable, str(CHECK), "--root", str(root), "--head-sha", head],
+                        capture_output=True,
+                        timeout=20,
+                        env=env,
+                    )
+                    parsed = json.loads(completed.stdout)
+                    self.assertEqual(completed.returncode, 1)
+                    self.assertEqual(parsed["result"], "NOT_ADMITTED")
+                    self.assertIs(parsed["worktree_dirty"], True)
+                    self.assertTrue(any(item["finding"] == "dirty_worktree" for item in parsed["findings"]))
+                    self.assertIs(parsed["s2_admitted"], False)
+                    self.assertEqual(completed.stderr, b"")
+            clean = base / "clean"
+            clean.mkdir()
+            clean_head = init_repo(clean)
+            clean_env = os.environ.copy()
+            clean_env["HOME"] = str(home)
+            clean_env.pop("XDG_CONFIG_HOME", None)
+            completed = subprocess.run(
+                [sys.executable, str(CHECK), "--root", str(clean), "--head-sha", clean_head],
+                capture_output=True,
+                timeout=20,
+                env=clean_env,
+            )
+            parsed = json.loads(completed.stdout)
+            self.assertEqual(completed.returncode, 1)
+            self.assertIs(parsed["worktree_dirty"], False)
+            self.assertFalse(any(item["finding"] == "dirty_worktree" for item in parsed["findings"]))
+            self.assertEqual(completed.stderr, b"")
+            ignored = base / "ignored"
+            ignored.mkdir()
+            init_repo(ignored)
+            (ignored / ".gitignore").write_text("secret.txt\n", encoding="utf-8")
+            ignored_head = commit_all(ignored, "ignore")
+            (ignored / "secret.txt").write_text("secret\n", encoding="utf-8")
+            ignored_env = os.environ.copy()
+            ignored_env["HOME"] = str(home)
+            ignored_env["XDG_CONFIG_HOME"] = str(xdg)
+            completed = subprocess.run(
+                [sys.executable, str(CHECK), "--root", str(ignored), "--head-sha", ignored_head],
+                capture_output=True,
+                timeout=20,
+                env=ignored_env,
+            )
+            parsed = json.loads(completed.stdout)
+            self.assertEqual(completed.returncode, 1)
+            self.assertIs(parsed["worktree_dirty"], False)
+            self.assertFalse(any(item["finding"] == "dirty_worktree" for item in parsed["findings"]))
+            self.assertEqual(completed.stderr, b"")
+
     def test_fifo_loader_files_exit_five(self):
         loop = CHECK.parents[1] / "loop_closure"
         for name in ("detect.py", "map_coverage.py"):
