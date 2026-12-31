@@ -2060,6 +2060,69 @@ class AdmissionInventoryTest(unittest.TestCase):
             self.assertIs(parsed["s2_admitted"], False)
             self.assertEqual(completed.stderr, b"")
 
+    def test_symlink_parent_does_not_hide_dirty_worktree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_repo(root)
+            write(root / "dir" / "f.txt", "f\n")
+            write(root / "link", "target\n")
+            (root / "tracked-link").symlink_to("link")
+            head = commit_all(root, "tracked")
+            completed = subprocess.run(
+                [sys.executable, str(CHECK), "--root", str(root), "--head-sha", head],
+                capture_output=True,
+                timeout=20,
+            )
+            parsed = json.loads(completed.stdout)
+            self.assertEqual(completed.returncode, 1)
+            self.assertIs(parsed["worktree_dirty"], False)
+            self.assertFalse(any(item["finding"] == "dirty_worktree" for item in parsed["findings"]))
+            self.assertEqual(completed.stderr, b"")
+            write(root / ".gitignore", "dir\nother/\n")
+            head = commit_all(root, "ignore")
+            subprocess.run(
+                ["git", "-C", str(root), "update-index", "--assume-unchanged", "dir/f.txt"],
+                check=True,
+                capture_output=True,
+            )
+            (root / "other").mkdir()
+            write(root / "other" / "f.txt", "f\n")
+            shutil.rmtree(root / "dir")
+            (root / "dir").symlink_to("other")
+            status = subprocess.run(
+                ["git", "-C", str(root), "status", "--porcelain", "--untracked-files=all"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(status.stdout, "")
+            self.assertTrue((root / "dir").is_symlink())
+            self.assertEqual((root / "dir" / "f.txt").read_text(encoding="utf-8"), "f\n")
+            completed = subprocess.run(
+                [sys.executable, str(CHECK), "--root", str(root), "--head-sha", head],
+                capture_output=True,
+                timeout=20,
+            )
+            parsed = json.loads(completed.stdout)
+            self.assertEqual(completed.returncode, 1)
+            self.assertEqual(parsed["result"], "NOT_ADMITTED")
+            self.assertIs(parsed["worktree_dirty"], True)
+            self.assertTrue(any(item["finding"] == "dirty_worktree" for item in parsed["findings"]))
+            self.assertIs(parsed["s2_admitted"], False)
+            self.assertEqual(completed.stderr, b"")
+            (root / "dir").unlink()
+            write(root / "dir" / "f.txt", "f\n")
+            completed = subprocess.run(
+                [sys.executable, str(CHECK), "--root", str(root), "--head-sha", head],
+                capture_output=True,
+                timeout=20,
+            )
+            parsed = json.loads(completed.stdout)
+            self.assertEqual(completed.returncode, 1)
+            self.assertIs(parsed["worktree_dirty"], False)
+            self.assertFalse(any(item["finding"] == "dirty_worktree" for item in parsed["findings"]))
+            self.assertEqual(completed.stderr, b"")
+
     def test_fifo_loader_files_exit_five(self):
         loop = CHECK.parents[1] / "loop_closure"
         for name in ("detect.py", "map_coverage.py"):
