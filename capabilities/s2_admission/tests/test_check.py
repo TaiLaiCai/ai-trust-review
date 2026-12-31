@@ -1076,6 +1076,70 @@ class AdmissionInventoryTest(unittest.TestCase):
             self.assertIs(parsed["s2_admitted"], False)
             self.assertEqual(err, b"")
 
+    def test_unlistable_capability_child_is_not_no_maps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_repo(root)
+            write(root / "capabilities" / "hidden" / "feature-map.json", "{}\n")
+            head = commit_all(root)
+            blocked = root / "capabilities" / "hidden"
+            real_scandir = admission.os.scandir
+
+            def wrapped(path):
+                target = os.fspath(path)
+                if target == os.fspath(blocked) or os.path.realpath(target) == os.path.realpath(blocked):
+                    raise PermissionError("blocked")
+                return real_scandir(path)
+
+            admission.os.scandir = wrapped
+            try:
+                code, out = admission.assess(root, head)
+            finally:
+                admission.os.scandir = real_scandir
+            parsed = json.loads(out)
+            self.assertEqual(code, 1)
+            self.assertEqual(parsed["result"], "NOT_ADMITTED")
+            self.assertEqual(parsed["gates"]["S2-02"]["status"], "BLOCKED")
+            self.assertEqual(parsed["gates"]["S2-02"]["reasons"], ["capability_maps_unreadable"])
+            self.assertEqual(set(parsed["gates"]), set(admission.GATES))
+            self.assertIs(parsed["s2_admitted"], False)
+            cli_code, cli_out, cli_err = run_cli(["--root", str(root), "--head-sha", head])
+            restored = json.loads(cli_out)
+            self.assertEqual(cli_code, 1)
+            self.assertNotEqual(restored["gates"]["S2-02"]["reasons"], ["capability_maps_unreadable"])
+            self.assertNotEqual(restored["gates"]["S2-02"]["reasons"], ["no_capability_maps"])
+            self.assertEqual(cli_err, b"")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_repo(root)
+            write(root / "capabilities" / "demo" / "feature-map.json", "{}\n")
+            write(root / "capabilities" / "hidden" / "feature-map.json", "{}\n")
+            head = commit_all(root)
+            blocked = root / "capabilities" / "hidden"
+            real_scandir = admission.os.scandir
+
+            def wrapped_mixed(path):
+                target = os.fspath(path)
+                if target == os.fspath(blocked) or os.path.realpath(target) == os.path.realpath(blocked):
+                    raise PermissionError("blocked")
+                return real_scandir(path)
+
+            admission.os.scandir = wrapped_mixed
+            try:
+                code, out = admission.assess(root, head)
+            finally:
+                admission.os.scandir = real_scandir
+            parsed = json.loads(out)
+            self.assertEqual(code, 1)
+            self.assertEqual(parsed["gates"]["S2-02"]["status"], "BLOCKED")
+            self.assertIn("capability_maps_unreadable", parsed["gates"]["S2-02"]["reasons"])
+            self.assertEqual(
+                [item["path"] for item in parsed["gates"]["S2-02"]["evidence"]["maps"]],
+                ["capabilities/demo/feature-map.json"],
+            )
+            self.assertEqual(set(parsed["gates"]), set(admission.GATES))
+            self.assertIs(parsed["s2_admitted"], False)
+
     def test_git_dir_does_not_rebind_root(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

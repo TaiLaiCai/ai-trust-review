@@ -60,6 +60,7 @@
         "test_git_dir_does_not_rebind_root",
         "test_git_config_does_not_hide_dirty_worktree",
         "test_unlistable_capabilities_is_not_no_maps",
+        "test_unlistable_capability_child_is_not_no_maps",
         "test_invalid_map_records_input_error"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/s2_admission/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"

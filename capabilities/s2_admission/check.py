@@ -421,12 +421,79 @@ def capability_maps_listable(root):
     return True
 
 
+def capability_map_paths(root):
+    """List capabilities/*/feature-map.json without treating an unlistable child as absent.
+
+    pathlib.glob skips a child directory it cannot read. A map that exists
+    behind that directory would otherwise disappear, and if it is the only
+    map the inventory would report no_capability_maps.
+    """
+    caps = Path(root) / "capabilities"
+    paths = []
+    incomplete = False
+    if lstat_mode(caps) is None:
+        return [], False
+    try:
+        iterator = os.scandir(caps)
+    except OSError:
+        return [], True
+    try:
+        for entry in iterator:
+            try:
+                is_dir = entry.is_dir(follow_symlinks=True)
+            except OSError:
+                incomplete = True
+                continue
+            if not is_dir:
+                continue
+            child = Path(entry.path)
+            mapped = child / "feature-map.json"
+            try:
+                child_mode = os.lstat(child).st_mode
+            except OSError:
+                incomplete = True
+                continue
+            if stat.S_ISLNK(child_mode):
+                try:
+                    present = mapped.is_file()
+                except OSError:
+                    incomplete = True
+                    continue
+                if present:
+                    paths.append(mapped)
+                continue
+            try:
+                child_iter = os.scandir(child)
+            except OSError:
+                incomplete = True
+                continue
+            try:
+                names = {item.name for item in child_iter}
+            except OSError:
+                incomplete = True
+                continue
+            finally:
+                child_iter.close()
+            if "feature-map.json" in names:
+                paths.append(mapped)
+    except OSError:
+        incomplete = True
+    finally:
+        try:
+            iterator.close()
+        except OSError:
+            incomplete = True
+    return sorted(paths), incomplete
+
+
 def inventory_s2_02(root, maps):
     reasons = []
     evidence = {"maps": []}
     if not capability_maps_listable(root):
         return gate("BLOCKED", ["capability_maps_unreadable"])
-    paths = sorted((root / "capabilities").glob("*/feature-map.json"))
+    paths, incomplete = capability_map_paths(root)
+    if incomplete and not paths:
+        return gate("BLOCKED", ["capability_maps_unreadable"])
     if not paths:
         return gate("BLOCKED", ["no_capability_maps"])
     blocked = False
@@ -471,6 +538,9 @@ def inventory_s2_02(root, maps):
         })
         if code != 0:
             blocked = True
+    if incomplete:
+        reasons.append("capability_maps_unreadable")
+        blocked = True
     if blocked:
         reasons.append("capability_maps_not_independently_rerun")
         reasons.append("measured_source_or_receipt_missing")
