@@ -448,6 +448,10 @@ def inventory_s2_02(root, maps):
         code, out = maps.assess_capability_map(raw, None, None, None)
         parsed = json.loads(out)
         findings = sorted({item["finding"] for item in parsed.get("findings", [])})
+        # map_coverage exit 5 returns INPUT_ERROR without a findings list.
+        # An empty findings list would hide that the map was not assessed.
+        if code == 5 and not findings:
+            findings = ["map_input_error"]
         evidence["maps"].append({
             "path": rel,
             "sha256": sha256_bytes(raw),

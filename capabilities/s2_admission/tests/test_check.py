@@ -837,6 +837,35 @@ class AdmissionInventoryTest(unittest.TestCase):
             self.assertEqual(parsed["gates"]["S2-02"]["status"], "BLOCKED")
             self.assertIs(parsed["s2_admitted"], False)
 
+    def test_invalid_map_records_input_error(self):
+        cases = (
+            "{not json\n",
+            "[1]\n",
+            '{"author":"a","author":"b","steps":[]}\n',
+        )
+        for body in cases:
+            with self.subTest(body=body):
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    init_repo(root)
+                    write(root / "watch" / "s1-ruling-checklist.md", "S1-01～08 仍未闭合。\n")
+                    write(root / "capabilities" / "demo" / "feature-map.json", body)
+                    head = commit_all(root)
+                    code, out, err = run_cli(["--root", str(root), "--head-sha", head])
+                    parsed = json.loads(out)
+                    maps = parsed["gates"]["S2-02"]["evidence"]["maps"]
+                    self.assertEqual(code, 1)
+                    self.assertEqual(parsed["result"], "NOT_ADMITTED")
+                    self.assertEqual(set(parsed["gates"]), set(admission.GATES))
+                    self.assertEqual(len(maps), 1)
+                    self.assertEqual(maps[0]["exit_code"], 5)
+                    self.assertEqual(maps[0]["findings"], ["map_input_error"])
+                    self.assertEqual(parsed["gates"]["S2-02"]["status"], "BLOCKED")
+                    self.assertIs(parsed["s2_admitted"], False)
+                    self.assertIsNone(parsed["evidence_stage"])
+                    self.assertIsNone(parsed["effective_stage"])
+                    self.assertEqual(err, b"")
+
     def test_oversized_map_keeps_full_report(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
