@@ -155,8 +155,31 @@ def read_bounded(path, root=None):
     return raw
 
 
+def require_regular_loader_file(path, label):
+    """Refuse a non-regular map loader before importlib opens it.
+
+    map_coverage.py imports detect.py while the module loads. Opening a FIFO
+    there blocks the inventory. Only the last path component is checked;
+    parent directories stay caller-selected.
+    """
+    path = os.fspath(path)
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        raise InputError(f"{label} not found") from None
+    except OSError as error:
+        raise InputError(f"cannot read {label}: {error.strerror}") from None
+    if stat.S_ISLNK(mode):
+        raise InputError(f"refusing symlink {label} path")
+    if not stat.S_ISREG(mode):
+        raise InputError(f"{label} path must be a regular file")
+
+
 def load_map_coverage():
     path = Path(__file__).resolve().parents[1] / "loop_closure" / "map_coverage.py"
+    detect = path.with_name("detect.py")
+    require_regular_loader_file(path, "map_coverage.py")
+    require_regular_loader_file(detect, "detect.py")
     spec = importlib.util.spec_from_file_location("s2_admission_map_coverage", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

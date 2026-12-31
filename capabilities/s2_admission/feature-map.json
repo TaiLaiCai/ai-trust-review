@@ -44,7 +44,8 @@
         "test_stale_head_is_finding",
         "test_bad_head_is_input_error",
         "test_dirty_worktree_is_finding",
-        "test_oversized_map_keeps_full_report"
+        "test_oversized_map_keeps_full_report",
+        "test_fifo_loader_files_exit_five"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/s2_admission/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },
