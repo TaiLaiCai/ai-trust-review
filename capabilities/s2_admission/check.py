@@ -93,6 +93,10 @@ def canonical(value):
     return (json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode()
 
 
+def git_blob_sha(raw):
+    return hashlib.sha1(b"blob %d\0" % len(raw) + raw).hexdigest()
+
+
 def sha256_bytes(raw):
     return hashlib.sha256(raw).hexdigest()
 
@@ -343,7 +347,139 @@ def worktree_dirty(root):
         raise InputError(f"git status failed: {error}") from error
     if completed.returncode != 0:
         raise InputError("git status failed")
-    return bool(completed.stdout.strip())
+    if completed.stdout.strip():
+        return True
+    return index_flags_hide_change(root)
+
+
+def git_bytes(root, args, timeout_reason, fail_reason):
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(root), *args],
+            check=False,
+            capture_output=True,
+            timeout=GIT_TIMEOUT_SECONDS,
+            env=git_env(),
+        )
+    except subprocess.TimeoutExpired:
+        raise InputError(timeout_reason) from None
+    except OSError as error:
+        raise InputError(f"{fail_reason}: {error}") from error
+    if completed.returncode != 0:
+        raise InputError(fail_reason)
+    return completed.stdout
+
+
+def index_flags_hide_change(root):
+    """True when assume-unchanged or skip-worktree hides a tracked byte change.
+
+    git status --porcelain stays empty for those flags, so a modified tracked
+    file would otherwise be reported clean.
+    """
+    listing = git_bytes(
+        root,
+        ["ls-files", "-v", "-z"],
+        "git ls-files timed out",
+        "git ls-files failed",
+    )
+    for record in listing.split(b"\0"):
+        if not record:
+            continue
+        if len(record) < 3 or record[1:2] != b" ":
+            raise InputError("git ls-files -v output is malformed")
+        tag = record[0:1]
+        if not (tag.isalpha() and (tag.islower() or tag == b"S")):
+            continue
+        relative = os.fsdecode(record[2:])
+        path = Path(root) / relative
+        mode = lstat_mode(path)
+        if mode is None:
+            return True
+        head_blob = git_bytes(
+            root,
+            ["rev-parse", f"HEAD:{relative}"],
+            "git rev-parse timed out",
+            "git rev-parse HEAD path failed",
+        ).strip()
+        worktree_blob = flagged_worktree_blob(root, path, relative, mode)
+        if worktree_blob is None or worktree_blob != head_blob:
+            return True
+    return False
+
+
+def flagged_worktree_blob(root, path, relative, mode):
+    """Hash a flagged path without following a symlink.
+
+    git hash-object follows a symlink and fails on a dangling target, which
+    would turn a hidden retarget into INPUT_ERROR instead of dirty_worktree.
+    """
+    if stat.S_ISLNK(mode):
+        try:
+            return git_blob_sha(os.fsencode(os.readlink(path))).encode()
+        except OSError:
+            return None
+    if stat.S_ISDIR(mode):
+        return flagged_gitlink_blob(path)
+    if not stat.S_ISREG(mode):
+        return None
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(root), "hash-object", "--no-filters", "--", relative],
+            check=False,
+            capture_output=True,
+            timeout=GIT_TIMEOUT_SECONDS,
+            env=git_env(),
+        )
+    except subprocess.TimeoutExpired:
+        raise InputError("git hash-object timed out") from None
+    except OSError as error:
+        raise InputError(f"git hash-object failed: {error}") from error
+    if completed.returncode != 0:
+        return None
+    return completed.stdout.strip()
+
+
+def flagged_gitlink_blob(path):
+    """Return the gitlink commit when the submodule worktree still matches it.
+
+    A flagged gitlink is a directory, so treating every non-regular path as
+    unreadable would mark an unchanged submodule dirty. Compare the submodule
+    HEAD, and treat a dirty or unreadable submodule as a hidden change.
+    """
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(path), "rev-parse", "HEAD"],
+            check=False,
+            capture_output=True,
+            timeout=GIT_TIMEOUT_SECONDS,
+            env=git_env(),
+        )
+    except subprocess.TimeoutExpired:
+        raise InputError("git rev-parse timed out") from None
+    except OSError:
+        return None
+    if completed.returncode != 0:
+        return None
+    head = completed.stdout.strip()
+    if not HEAD.fullmatch(head.decode("ascii", "replace")):
+        return None
+    try:
+        status = subprocess.run(
+            ["git", "-C", str(path), "status", "--porcelain", "--untracked-files=all"],
+            check=False,
+            capture_output=True,
+            timeout=GIT_TIMEOUT_SECONDS,
+            env=git_env(),
+        )
+    except subprocess.TimeoutExpired:
+        raise InputError("git status timed out") from None
+    except OSError:
+        return None
+    if status.returncode != 0 or status.stdout.strip():
+        return None
+    if index_flags_hide_change(path):
+        return None
+    return head
 
 
 def gate(status, reasons, evidence=None):
