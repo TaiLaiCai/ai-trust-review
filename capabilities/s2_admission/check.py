@@ -12,6 +12,7 @@ import importlib.util
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -72,8 +73,83 @@ def sha256_bytes(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def read_bounded(path):
-    raw = path.read_bytes()
+def lstat_mode(path):
+    try:
+        return os.lstat(path).st_mode
+    except OSError:
+        return None
+
+
+def symlink_under_root(root, path):
+    """True if any component from root to path is a symlink.
+
+    Only the inventory root's descendants are checked. Ancestors of --root,
+    including /var on this host, stay trusted.
+    """
+    root = Path(root)
+    path = Path(path)
+    try:
+        relative = path.relative_to(root)
+    except ValueError:
+        return True
+    current = root
+    for part in relative.parts:
+        current = current / part
+        mode = lstat_mode(current)
+        if mode is None:
+            return False
+        if stat.S_ISLNK(mode):
+            return True
+    return False
+
+
+def is_regular_public_file(root, path):
+    if symlink_under_root(root, path):
+        return False
+    mode = lstat_mode(path)
+    return mode is not None and stat.S_ISREG(mode)
+
+
+def is_real_public_dir(root, path):
+    if symlink_under_root(root, path):
+        return False
+    mode = lstat_mode(path)
+    return mode is not None and stat.S_ISDIR(mode)
+
+
+def read_bounded(path, root=None):
+    if root is not None and symlink_under_root(root, path):
+        raise InputError(f"refusing symlink public path: {path}")
+    mode = lstat_mode(path)
+    if mode is None or not stat.S_ISREG(mode):
+        raise InputError(f"expected regular file bytes: {path}")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as error:
+        raise InputError(f"cannot read regular file: {path}") from error
+    chunks = []
+    total = 0
+    try:
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise InputError(f"expected regular file bytes: {path}")
+            while True:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                total += len(chunk)
+                if total > MAX_BYTES:
+                    break
+        except OSError as error:
+            raise InputError(f"cannot read regular file: {path}") from error
+    finally:
+        try:
+            os.close(fd)
+        except OSError as error:
+            raise InputError(f"cannot read regular file: {path}") from error
+    raw = b"".join(chunks)
     if not raw or len(raw) > MAX_BYTES:
         raise InputError(f"expected bounded non-empty bytes: {path}")
     return raw
@@ -131,18 +207,18 @@ def inventory_s2_01(root):
     reasons = []
     evidence = {}
     checklist = root / "watch" / "s1-ruling-checklist.md"
-    if not checklist.is_file():
+    if not is_regular_public_file(root, checklist):
         return gate("BLOCKED", ["s1_checklist_absent"])
-    raw = read_bounded(checklist)
+    raw = read_bounded(checklist, root)
     text = raw.decode("utf-8")
     evidence["s1_checklist_sha256"] = sha256_bytes(raw)
     if OPEN_GATES_MARK in text:
         reasons.append("s1_gates_still_open")
     if LIMITED_PASS_MARK in text:
         reasons.append("s1_limited_pass_is_not_baseline")
-    report_present = [rel for rel in S1_REPORT_CANDIDATES if (root / rel).is_file()]
-    zip_present = [rel for rel in FROZEN_ZIP_CANDIDATES if (root / rel).is_file()]
-    receipt_present = [rel for rel in S1_CLOSURE_RECEIPT_CANDIDATES if (root / rel).is_file()]
+    report_present = [rel for rel in S1_REPORT_CANDIDATES if is_regular_public_file(root, root / rel)]
+    zip_present = [rel for rel in FROZEN_ZIP_CANDIDATES if is_regular_public_file(root, root / rel)]
+    receipt_present = [rel for rel in S1_CLOSURE_RECEIPT_CANDIDATES if is_regular_public_file(root, root / rel)]
     evidence["s1_report_candidates_present"] = report_present
     evidence["frozen_zip_candidates_present"] = zip_present
     evidence["s1_closure_receipt_candidates_present"] = receipt_present
@@ -174,7 +250,7 @@ def inventory_s2_02(root, maps):
     for path in paths:
         rel = path.relative_to(root).as_posix()
         try:
-            raw = read_bounded(path)
+            raw = read_bounded(path, root)
         except InputError:
             evidence["maps"].append({
                 "path": rel,
@@ -208,13 +284,13 @@ def inventory_s2_03(root):
     evidence = {}
     detect = root / "capabilities" / "loop_closure" / "detect.py"
     history = root / "control" / "loop_status" / "history.py"
-    if not detect.is_file() or not history.is_file():
+    if not is_regular_public_file(root, detect) or not is_regular_public_file(root, history):
         return gate("BLOCKED", ["detector_component_absent"])
-    evidence["loop_closure_detect_sha256"] = sha256_bytes(read_bounded(detect))
-    evidence["loop_status_history_sha256"] = sha256_bytes(read_bounded(history))
+    evidence["loop_closure_detect_sha256"] = sha256_bytes(read_bounded(detect, root))
+    evidence["loop_status_history_sha256"] = sha256_bytes(read_bounded(history, root))
     readme = root / "capabilities" / "loop_closure" / "README.md"
-    if readme.is_file():
-        text = read_bounded(readme).decode("utf-8")
+    if is_regular_public_file(root, readme):
+        text = read_bounded(readme, root).decode("utf-8")
         evidence["loop_closure_readme_sha256"] = sha256_bytes(text.encode("utf-8"))
         if "LS-6" in text and "仍未实现" in text:
             reasons.append("loop_closure_records_ls6_unimplemented")
@@ -224,8 +300,8 @@ def inventory_s2_03(root):
 def inventory_s2_04(root):
     reasons = ["real_correction_loop_not_tested", "closed_ticket_registry_absent"]
     proto = root / "capabilities" / "maintenance_prototype"
-    evidence = {"maintenance_prototype_present": proto.is_dir()}
-    if proto.is_dir():
+    evidence = {"maintenance_prototype_present": is_real_public_dir(root, proto)}
+    if is_real_public_dir(root, proto):
         reasons.append("synthetic_prototype_is_not_real_c_loop")
     return gate("NOT_TESTED", reasons, evidence)
 
@@ -234,9 +310,9 @@ def inventory_s2_05(root):
     reasons = ["qualified_real_task_streak_not_tested", "fixture_ledger_does_not_count"]
     evidence = {"streak": 0, "fixture_ledgers_present": []}
     for rel in FIXTURE_LEDGERS:
-        if (root / rel).is_file():
+        if is_regular_public_file(root, root / rel):
             evidence["fixture_ledgers_present"].append(rel)
-    real = [rel for rel in REAL_LEDGER_CANDIDATES if (root / rel).is_file()]
+    real = [rel for rel in REAL_LEDGER_CANDIDATES if is_regular_public_file(root, root / rel)]
     evidence["real_ledger_candidates_present"] = real
     if real:
         reasons.append("real_ledger_present_but_events_not_authenticated_here")
@@ -251,8 +327,8 @@ def inventory_s2_06(root):
         "producer_verifier_separation_not_tested_on_real_tasks",
     ]
     identity = root / "capabilities" / "message_identity" / "check.py"
-    evidence = {"message_identity_present": identity.is_file()}
-    if identity.is_file():
+    evidence = {"message_identity_present": is_regular_public_file(root, identity)}
+    if is_regular_public_file(root, identity):
         reasons.append("adapter_present_is_not_real_sender_evidence")
     return gate("NOT_TESTED", reasons, evidence)
 
@@ -344,8 +420,8 @@ def inventory_s2_08(root):
         "rollback_path_not_tested_on_real_root",
     ]
     trigger = root / "capabilities" / "durable_trigger"
-    evidence = {"durable_trigger_present": trigger.is_dir()}
-    if trigger.is_dir():
+    evidence = {"durable_trigger_present": is_real_public_dir(root, trigger)}
+    if is_real_public_dir(root, trigger):
         reasons.append("tool_present_is_not_verified_rollback")
     return gate("NOT_TESTED", reasons, evidence)
 

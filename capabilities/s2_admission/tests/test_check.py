@@ -127,6 +127,73 @@ class AdmissionInventoryTest(unittest.TestCase):
         self.assertEqual(parsed["result"], "INPUT_ERROR")
         self.assertIs(parsed["s2_admitted"], False)
 
+    def test_symlink_checklist_is_not_followed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "repo"
+            root.mkdir()
+            init_repo(root)
+            outside = base / "outside-checklist.md"
+            outside.write_text("outside bytes, no open-gate sentence\n", encoding="utf-8")
+            checklist = root / "watch" / "s1-ruling-checklist.md"
+            checklist.parent.mkdir(parents=True, exist_ok=True)
+            checklist.symlink_to(outside)
+            head = commit_all(root)
+            code, out = admission.assess(root, head)
+            parsed = json.loads(out)
+            self.assertEqual(code, 1)
+            self.assertEqual(parsed["result"], "NOT_ADMITTED")
+            self.assertIs(parsed["s2_admitted"], False)
+            self.assertEqual(parsed["gates"]["S2-01"]["status"], "BLOCKED")
+            self.assertIn("s1_checklist_absent", parsed["gates"]["S2-01"]["reasons"])
+            self.assertNotIn(
+                hashlib.sha256(outside.read_bytes()).hexdigest(),
+                out.decode(),
+            )
+            self.assertEqual(outside.read_text(encoding="utf-8"), "outside bytes, no open-gate sentence\n")
+
+    def test_symlink_watch_directory_is_not_followed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "repo"
+            root.mkdir()
+            init_repo(root)
+            outside = base / "outside-watch"
+            outside.mkdir()
+            (outside / "s1-ruling-checklist.md").write_text(
+                "outside bytes, no open-gate sentence\n", encoding="utf-8"
+            )
+            (root / "watch").symlink_to(outside, target_is_directory=True)
+            head = commit_all(root)
+            code, out = admission.assess(root, head)
+            parsed = json.loads(out)
+            self.assertEqual(code, 1)
+            self.assertEqual(parsed["gates"]["S2-01"]["status"], "BLOCKED")
+            self.assertIn("s1_checklist_absent", parsed["gates"]["S2-01"]["reasons"])
+            self.assertNotIn("outside bytes, no open-gate sentence", out.decode())
+            self.assertIs(parsed["s2_admitted"], False)
+
+    def test_fifo_public_files_do_not_hang(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_repo(root)
+            write(root / "watch" / "s1-ruling-checklist.md", "S1-01～08 仍未闭合。\n")
+            mapped = root / "capabilities" / "demo" / "feature-map.json"
+            write(mapped, "{}\n")
+            head = commit_all(root)
+            mapped.unlink()
+            os.mkfifo(mapped)
+            code, out = admission.assess(root, head)
+            parsed = json.loads(out)
+            maps = parsed["gates"]["S2-02"]["evidence"]["maps"]
+            self.assertEqual(code, 1)
+            self.assertEqual(parsed["result"], "NOT_ADMITTED")
+            self.assertEqual(maps[0]["path"], "capabilities/demo/feature-map.json")
+            self.assertEqual(maps[0]["exit_code"], 5)
+            self.assertIn("map_unreadable", maps[0]["findings"])
+            self.assertEqual(parsed["gates"]["S2-02"]["status"], "BLOCKED")
+            self.assertIs(parsed["s2_admitted"], False)
+
     def test_missing_open_gate_sentence_is_not_closure(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -13,7 +13,7 @@ python3 -m unittest discover -s capabilities/s2_admission/tests -v
 ```
 
 - `--head-sha` 必须是 40 位小写十六进制，且等于该 `--root` 的 `git rev-parse HEAD`。不符记 `stale_head_sha`，退出 1。
-- `head_sha` 取自 `git rev-parse HEAD`。证据字节取自工作树。`git status --porcelain` 非空时输出 `worktree_dirty=true`，并记 finding `dirty_worktree`，退出 1。干净树才把这份盘点绑到该提交。
+- `head_sha` 取自 `git rev-parse HEAD`。证据字节取自工作树里的普通文件。从 `--root` 到该文件的任一段是符号链接时，不跟随，也不把链接目标的字节记进盘点。FIFO 或其他非普通文件不读取，也不挂起。清单因此缺失时 S2-01 记 `BLOCKED`。`git status --porcelain` 非空时输出 `worktree_dirty=true`，并记 finding `dirty_worktree`，退出 1。干净树才把这份盘点绑到该提交。`--root` 的祖先目录仍由调用方信任。
 - `--version` 打印 `v1` 与 `check.py` 的 sha256。
 - 输出为键排序 canonical JSON。`s2_admitted` 恒为 `false`。`evidence_stage` 与 `effective_stage` 恒为 `null`。
 
