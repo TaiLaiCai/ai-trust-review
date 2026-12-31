@@ -418,6 +418,8 @@ def flagged_worktree_blob(root, path, relative, mode):
             return git_blob_sha(os.fsencode(os.readlink(path))).encode()
         except OSError:
             return None
+    if stat.S_ISDIR(mode):
+        return flagged_gitlink_blob(path)
     if not stat.S_ISREG(mode):
         return None
     try:
@@ -435,6 +437,49 @@ def flagged_worktree_blob(root, path, relative, mode):
     if completed.returncode != 0:
         return None
     return completed.stdout.strip()
+
+
+def flagged_gitlink_blob(path):
+    """Return the gitlink commit when the submodule worktree still matches it.
+
+    A flagged gitlink is a directory, so treating every non-regular path as
+    unreadable would mark an unchanged submodule dirty. Compare the submodule
+    HEAD, and treat a dirty or unreadable submodule as a hidden change.
+    """
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(path), "rev-parse", "HEAD"],
+            check=False,
+            capture_output=True,
+            timeout=GIT_TIMEOUT_SECONDS,
+            env=git_env(),
+        )
+    except subprocess.TimeoutExpired:
+        raise InputError("git rev-parse timed out") from None
+    except OSError:
+        return None
+    if completed.returncode != 0:
+        return None
+    head = completed.stdout.strip()
+    if not HEAD.fullmatch(head.decode("ascii", "replace")):
+        return None
+    try:
+        status = subprocess.run(
+            ["git", "-C", str(path), "status", "--porcelain", "--untracked-files=all"],
+            check=False,
+            capture_output=True,
+            timeout=GIT_TIMEOUT_SECONDS,
+            env=git_env(),
+        )
+    except subprocess.TimeoutExpired:
+        raise InputError("git status timed out") from None
+    except OSError:
+        return None
+    if status.returncode != 0 or status.stdout.strip():
+        return None
+    if index_flags_hide_change(path):
+        return None
+    return head
 
 
 def gate(status, reasons, evidence=None):
