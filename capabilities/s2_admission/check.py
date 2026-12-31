@@ -374,6 +374,42 @@ def git_bytes(root, args, timeout_reason, fail_reason):
     return completed.stdout
 
 
+def core_filemode(root):
+    """True when this repository records the executable bit.
+
+    Unset core.filemode follows git's own probe. A false value keeps chmod
+    out of the dirty check, matching git status.
+    """
+    raw = git_bytes(
+        root,
+        ["config", "--bool", "--default", "true", "core.filemode"],
+        "git config timed out",
+        "git config core.filemode failed",
+    ).strip()
+    if raw == b"true":
+        return True
+    if raw == b"false":
+        return False
+    raise InputError("git config core.filemode is malformed")
+
+
+def head_file_mode(root, relative):
+    listing = git_bytes(
+        root,
+        ["ls-files", "-s", "-z", "--", relative],
+        "git ls-files timed out",
+        "git ls-files failed",
+    )
+    record = listing.split(b"\0", 1)[0]
+    if not record:
+        raise InputError("git ls-files -s missed a tracked path")
+    try:
+        mode = record.split(b" ", 1)[0]
+    except ValueError:
+        raise InputError("git ls-files -s output is malformed") from None
+    return mode
+
+
 def index_flags_hide_change(root):
     """True when assume-unchanged or skip-worktree hides a tracked byte change.
 
@@ -386,6 +422,7 @@ def index_flags_hide_change(root):
         "git ls-files timed out",
         "git ls-files failed",
     )
+    check_mode = core_filemode(root)
     for record in listing.split(b"\0"):
         if not record:
             continue
@@ -408,6 +445,12 @@ def index_flags_hide_change(root):
         worktree_blob = flagged_worktree_blob(root, path, relative, mode)
         if worktree_blob is None or worktree_blob != head_blob:
             return True
+        if check_mode and stat.S_ISREG(mode):
+            head_mode = head_file_mode(root, relative)
+            work_exec = bool(mode & 0o100)
+            head_exec = head_mode == b"100755"
+            if head_mode not in (b"100644", b"100755") or work_exec != head_exec:
+                return True
     return False
 
 
