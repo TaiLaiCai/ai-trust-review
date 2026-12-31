@@ -583,6 +583,67 @@ class AdmissionInventoryTest(unittest.TestCase):
             self.assertIs(parsed["s2_admitted"], False)
             self.assertIsNone(parsed["evidence_stage"])
 
+    def test_deep_map_keeps_full_report(self):
+        def measured_depth(value, depth=1):
+            if isinstance(value, dict):
+                return max([depth] + [measured_depth(child, depth + 1) for child in value.values()])
+            if isinstance(value, list):
+                return max([depth] + [measured_depth(child, depth + 1) for child in value])
+            return depth
+
+        def map_with_depth(target):
+            payload = {
+                "producer": "fixture",
+                "steps": [{
+                    "id": "one",
+                    "command": "true",
+                    "expected": "ok",
+                    "measured_source": "fixture",
+                }],
+                "independent_verification": {
+                    "status": "NOT_TESTED",
+                    "verifier": None,
+                    "head_sha": None,
+                },
+            }
+            current = payload
+            while measured_depth(payload) < target:
+                nxt = {"k": None}
+                current["extra"] = nxt
+                current = nxt
+            self.assertEqual(measured_depth(payload), target)
+            return payload
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_repo(root)
+            write(root / "watch" / "s1-ruling-checklist.md", "S1-01～08 仍未闭合。\n")
+            path = root / "capabilities" / "demo" / "feature-map.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write(path, json.dumps(map_with_depth(64)) + "\n")
+            head = commit_all(root)
+            code, out = admission.assess(root, head)
+            parsed = json.loads(out)
+            maps = parsed["gates"]["S2-02"]["evidence"]["maps"]
+            self.assertEqual(code, 1)
+            self.assertEqual(maps[0]["exit_code"], 1)
+            self.assertIn("coverage_missing", maps[0]["findings"])
+            self.assertNotIn("map_unreadable", maps[0]["findings"])
+            write(path, json.dumps(map_with_depth(65)) + "\n")
+            head = commit_all(root)
+            code, out = admission.assess(root, head)
+            parsed = json.loads(out)
+            self.assertEqual(code, 1)
+            self.assertEqual(parsed["result"], "NOT_ADMITTED")
+            self.assertEqual(set(parsed["gates"]), set(admission.GATES))
+            maps = parsed["gates"]["S2-02"]["evidence"]["maps"]
+            self.assertEqual(len(maps), 1)
+            self.assertEqual(maps[0]["path"], "capabilities/demo/feature-map.json")
+            self.assertEqual(maps[0]["exit_code"], 5)
+            self.assertIn("map_unreadable", maps[0]["findings"])
+            self.assertEqual(parsed["gates"]["S2-02"]["status"], "BLOCKED")
+            self.assertIs(parsed["s2_admitted"], False)
+
     def test_oversized_map_keeps_full_report(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
