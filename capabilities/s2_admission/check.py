@@ -349,7 +349,9 @@ def worktree_dirty(root):
         raise InputError("git status failed")
     if completed.stdout.strip():
         return True
-    return index_flags_hide_change(root)
+    if index_flags_hide_change(root):
+        return True
+    return filter_hide_change(root)
 
 
 def git_bytes(root, args, timeout_reason, fail_reason):
@@ -480,6 +482,64 @@ def flagged_gitlink_blob(path):
     if index_flags_hide_change(path):
         return None
     return head
+
+
+def filter_hide_change(root):
+    """True when a clean filter hides a tracked byte change.
+
+    git status hashes the filtered bytes, so a worktree file can differ from
+    HEAD while porcelain stays empty. Evidence bytes are the raw worktree
+    bytes, so those paths are compared without filters.
+    """
+    listing = git_bytes(
+        root,
+        ["ls-files", "-z"],
+        "git ls-files timed out",
+        "git ls-files failed",
+    )
+    paths = [record for record in listing.split(b"\0") if record]
+    if not paths:
+        return False
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(root), "check-attr", "-z", "--stdin", "filter"],
+            check=False,
+            capture_output=True,
+            input=b"\0".join(paths) + b"\0",
+            timeout=GIT_TIMEOUT_SECONDS,
+            env=git_env(),
+        )
+    except subprocess.TimeoutExpired:
+        raise InputError("git check-attr timed out") from None
+    except OSError as error:
+        raise InputError(f"git check-attr failed: {error}") from error
+    if completed.returncode != 0:
+        raise InputError("git check-attr failed")
+    fields = completed.stdout.split(b"\0")
+    if fields and fields[-1] == b"":
+        fields = fields[:-1]
+    if len(fields) % 3 != 0:
+        raise InputError("git check-attr output is malformed")
+    for index in range(0, len(fields), 3):
+        relative = os.fsdecode(fields[index])
+        attr = fields[index + 1]
+        value = fields[index + 2]
+        if attr != b"filter" or value in (b"", b"unspecified", b"unset"):
+            continue
+        path = Path(root) / relative
+        mode = lstat_mode(path)
+        if mode is None:
+            return True
+        head_blob = git_bytes(
+            root,
+            ["rev-parse", f"HEAD:{relative}"],
+            "git rev-parse timed out",
+            "git rev-parse HEAD path failed",
+        ).strip()
+        worktree_blob = flagged_worktree_blob(root, path, relative, mode)
+        if worktree_blob is None or worktree_blob != head_blob:
+            return True
+    return False
 
 
 def gate(status, reasons, evidence=None):
