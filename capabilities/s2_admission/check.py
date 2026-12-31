@@ -351,7 +351,9 @@ def worktree_dirty(root):
         return True
     if index_flags_hide_change(root):
         return True
-    return filter_hide_change(root)
+    if filter_hide_change(root):
+        return True
+    return gitlink_hide_change(root)
 
 
 def git_bytes(root, args, timeout_reason, fail_reason):
@@ -587,6 +589,46 @@ def filter_hide_change(root):
         if top is None or top.resolve() != path.resolve():
             continue
         if filter_hide_change(path):
+            return True
+    return False
+
+
+def gitlink_hide_change(root):
+    """True when a gitlink's submodule differs from the recorded commit.
+
+    submodule.<name>.ignore=all, .gitmodules ignore, and diff.ignoreSubmodules
+    can keep porcelain empty while the submodule worktree or HEAD has changed.
+    """
+    listing = git_bytes(
+        root,
+        ["ls-files", "-s", "-z"],
+        "git ls-files timed out",
+        "git ls-files failed",
+    )
+    for record in listing.split(b"\0"):
+        if not record:
+            continue
+        try:
+            meta, raw_path = record.split(b"\t", 1)
+            mode, recorded, stage = meta.split(b" ")
+        except ValueError:
+            raise InputError("git ls-files -s output is malformed") from None
+        if mode != b"160000" or stage != b"0":
+            continue
+        relative = os.fsdecode(raw_path)
+        path = Path(root) / relative
+        if lstat_mode(path) is None:
+            return True
+        head_blob = git_bytes(
+            root,
+            ["rev-parse", f"HEAD:{relative}"],
+            "git rev-parse timed out",
+            "git rev-parse HEAD path failed",
+        ).strip()
+        if head_blob != recorded:
+            return True
+        worktree_blob = flagged_gitlink_blob(path)
+        if worktree_blob is None or worktree_blob != head_blob:
             return True
     return False
 
