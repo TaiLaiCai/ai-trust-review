@@ -921,11 +921,20 @@ class AdmissionInventoryTest(unittest.TestCase):
             head = init_repo(root)
             write(root / "capabilities" / "demo" / "feature-map.json", "{}\n")
             head = commit_all(root)
-            os.chmod(root / "capabilities", 0)
+            blocked = root / "capabilities"
+            real_scandir = admission.os.scandir
+
+            def wrapped(path):
+                target = os.fspath(path)
+                if target == os.fspath(blocked) or os.path.realpath(target) == os.path.realpath(blocked):
+                    raise PermissionError("blocked")
+                return real_scandir(path)
+
+            admission.os.scandir = wrapped
             try:
                 code, out = admission.assess(root, head)
             finally:
-                os.chmod(root / "capabilities", 0o755)
+                admission.os.scandir = real_scandir
             parsed = json.loads(out)
             self.assertEqual(code, 1)
             self.assertEqual(parsed["result"], "NOT_ADMITTED")
