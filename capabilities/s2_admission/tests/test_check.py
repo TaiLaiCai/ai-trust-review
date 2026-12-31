@@ -63,6 +63,50 @@ class AdmissionInventoryTest(unittest.TestCase):
         self.assertEqual(out.decode(), f"v1 {digest}\n")
         self.assertEqual(err, b"")
 
+    def test_version_refuses_symlink_and_fifo(self):
+        source = CHECK.read_bytes()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            real = root / "real.py"
+            real.write_bytes(source)
+            link = root / "check.py"
+            link.symlink_to(real)
+            linked = subprocess.run(
+                [sys.executable, str(link), "--version"],
+                capture_output=True, timeout=3,
+            )
+            self.assertEqual(linked.returncode, 5)
+            self.assertEqual(linked.stdout, b"")
+            self.assertIn(b"regular file", linked.stderr)
+            self.assertNotIn(b"Traceback", linked.stderr)
+            self.assertEqual(real.read_bytes(), source)
+
+            copied = root / "copy.py"
+            copied.write_bytes(source)
+            script = (
+                "import importlib.util, os, sys\n"
+                "from pathlib import Path\n"
+                "path = Path(sys.argv[1])\n"
+                "spec = importlib.util.spec_from_file_location('admission', path)\n"
+                "mod = importlib.util.module_from_spec(spec)\n"
+                "spec.loader.exec_module(mod)\n"
+                "os.remove(path)\n"
+                "os.mkfifo(path)\n"
+                "holder = os.open(path, os.O_RDWR | os.O_NONBLOCK)\n"
+                "try:\n"
+                "    raise SystemExit(mod.main(['--version']))\n"
+                "finally:\n"
+                "    os.close(holder)\n"
+            )
+            fifo = subprocess.run(
+                [sys.executable, "-c", script, str(copied)],
+                capture_output=True, timeout=3,
+            )
+            self.assertEqual(fifo.returncode, 5)
+            self.assertEqual(fifo.stdout, b"")
+            self.assertIn(b"regular file", fifo.stderr)
+            self.assertNotIn(b"Traceback", fifo.stderr)
+
     def test_current_repo_is_not_admitted(self):
         # S2-01 BLOCKED is bound to the current checklist wording
         # 「S1-01～08 仍未闭合」and 「限域通过」. watch/README.md allows a
