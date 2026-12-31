@@ -323,7 +323,10 @@ def inventory_s2_01(root):
     checklist = root / "watch" / "s1-ruling-checklist.md"
     if not is_regular_public_file(root, checklist):
         return gate("BLOCKED", ["s1_checklist_absent"])
-    raw = read_bounded(checklist, root)
+    try:
+        raw = read_bounded(checklist, root)
+    except InputError:
+        return gate("BLOCKED", ["s1_checklist_unreadable"])
     evidence["s1_checklist_sha256"] = sha256_bytes(raw)
     try:
         text = raw.decode("utf-8")
