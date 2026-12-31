@@ -353,6 +353,8 @@ def worktree_dirty(root):
         return True
     if filter_hide_change(root):
         return True
+    if raw_bytes_hide_change(root):
+        return True
     return gitlink_hide_change(root)
 
 
@@ -540,6 +542,8 @@ def flagged_gitlink_blob(path):
         return None
     if gitlink_hide_change(path):
         return None
+    if raw_bytes_hide_change(path):
+        return None
     return head
 
 
@@ -644,6 +648,58 @@ def filter_hide_change(root):
         if top is None or top.resolve() != path.resolve():
             continue
         if filter_hide_change(path):
+            return True
+    return False
+
+
+def raw_bytes_hide_change(root):
+    """True when a tracked path's raw worktree bytes differ from HEAD.
+
+    git status hashes the bytes git would store after clean filters and
+    end-of-line conversion, so core.autocrlf, eol, ident, and
+    working-tree-encoding can leave porcelain empty while the worktree
+    file differs from the committed blob. Evidence bytes are the raw
+    worktree bytes, so those paths are compared without conversion.
+    Submodule worktrees are checked the same way.
+    """
+    listing = git_bytes(
+        root,
+        ["ls-files", "-s", "-z"],
+        "git ls-files timed out",
+        "git ls-files failed",
+    )
+    for record in listing.split(b"\0"):
+        if not record:
+            continue
+        try:
+            meta, raw_path = record.split(b"\t", 1)
+            mode, _recorded, stage = meta.split(b" ")
+        except ValueError:
+            raise InputError("git ls-files -s output is malformed") from None
+        if stage != b"0":
+            continue
+        relative = os.fsdecode(raw_path)
+        path = Path(root) / relative
+        if mode == b"160000":
+            if not path.is_dir():
+                return True
+            top = git_worktree_root(path)
+            if top is None or top.resolve() != path.resolve():
+                continue
+            if raw_bytes_hide_change(path):
+                return True
+            continue
+        file_mode = lstat_mode(path)
+        if file_mode is None:
+            return True
+        head_blob = git_bytes(
+            root,
+            ["rev-parse", f"HEAD:{relative}"],
+            "git rev-parse timed out",
+            "git rev-parse HEAD path failed",
+        ).strip()
+        worktree_blob = flagged_worktree_blob(root, path, relative, file_mode)
+        if worktree_blob is None or worktree_blob != head_blob:
             return True
     return False
 
