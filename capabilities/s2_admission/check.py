@@ -324,8 +324,11 @@ def inventory_s2_01(root):
     if not is_regular_public_file(root, checklist):
         return gate("BLOCKED", ["s1_checklist_absent"])
     raw = read_bounded(checklist, root)
-    text = raw.decode("utf-8")
     evidence["s1_checklist_sha256"] = sha256_bytes(raw)
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return gate("BLOCKED", ["s1_checklist_unreadable"], evidence)
     if OPEN_GATES_MARK in text:
         reasons.append("s1_gates_still_open")
     if LIMITED_PASS_MARK in text:
@@ -417,10 +420,15 @@ def inventory_s2_03(root):
     evidence["loop_status_history_sha256"] = sha256_bytes(read_bounded(history, root))
     readme = root / "capabilities" / "loop_closure" / "README.md"
     if is_regular_public_file(root, readme):
-        text = read_bounded(readme, root).decode("utf-8")
-        evidence["loop_closure_readme_sha256"] = sha256_bytes(text.encode("utf-8"))
-        if "LS-6" in text and "仍未实现" in text:
-            reasons.append("loop_closure_records_ls6_unimplemented")
+        raw = read_bounded(readme, root)
+        evidence["loop_closure_readme_sha256"] = sha256_bytes(raw)
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            reasons.append("loop_closure_readme_not_utf8")
+        else:
+            if "LS-6" in text and "仍未实现" in text:
+                reasons.append("loop_closure_records_ls6_unimplemented")
     return gate("NOT_TESTED", reasons, evidence)
 
 

@@ -269,6 +269,53 @@ class AdmissionInventoryTest(unittest.TestCase):
             self.assertEqual(parsed["gates"]["S2-02"]["status"], "BLOCKED")
             self.assertIs(parsed["s2_admitted"], False)
 
+    def test_non_utf8_checklist_keeps_full_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_repo(root)
+            checklist = root / "watch" / "s1-ruling-checklist.md"
+            checklist.parent.mkdir(parents=True, exist_ok=True)
+            checklist.write_bytes(b"\xff\xfe not utf8\n")
+            head = commit_all(root)
+            code, out = admission.assess(root, head)
+            parsed = json.loads(out)
+            self.assertEqual(code, 1)
+            self.assertEqual(parsed["result"], "NOT_ADMITTED")
+            self.assertEqual(set(parsed["gates"]), set(admission.GATES))
+            self.assertEqual(parsed["gates"]["S2-01"]["status"], "BLOCKED")
+            self.assertIn("s1_checklist_unreadable", parsed["gates"]["S2-01"]["reasons"])
+            self.assertEqual(
+                parsed["gates"]["S2-01"]["evidence"]["s1_checklist_sha256"],
+                hashlib.sha256(b"\xff\xfe not utf8\n").hexdigest(),
+            )
+            self.assertIs(parsed["s2_admitted"], False)
+            self.assertNotIn("codec", out.decode())
+
+    def test_non_utf8_loop_readme_keeps_full_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_repo(root)
+            write(root / "watch" / "s1-ruling-checklist.md", "S1-01～08 仍未闭合。\n")
+            write(root / "capabilities" / "loop_closure" / "detect.py", "# detect\n")
+            write(root / "control" / "loop_status" / "history.py", "# history\n")
+            readme = root / "capabilities" / "loop_closure" / "README.md"
+            readme.write_bytes(b"\xff\xfe")
+            head = commit_all(root)
+            code, out = admission.assess(root, head)
+            parsed = json.loads(out)
+            self.assertEqual(code, 1)
+            self.assertEqual(parsed["result"], "NOT_ADMITTED")
+            self.assertEqual(set(parsed["gates"]), set(admission.GATES))
+            self.assertEqual(parsed["gates"]["S2-03"]["status"], "NOT_TESTED")
+            self.assertIn("loop_closure_readme_not_utf8", parsed["gates"]["S2-03"]["reasons"])
+            self.assertNotIn("loop_closure_records_ls6_unimplemented", parsed["gates"]["S2-03"]["reasons"])
+            self.assertEqual(
+                parsed["gates"]["S2-03"]["evidence"]["loop_closure_readme_sha256"],
+                hashlib.sha256(b"\xff\xfe").hexdigest(),
+            )
+            self.assertIs(parsed["s2_admitted"], False)
+            self.assertNotIn("codec", out.decode())
+
     def test_missing_open_gate_sentence_is_not_closure(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
