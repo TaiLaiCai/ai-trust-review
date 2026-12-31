@@ -606,6 +606,61 @@ class AdmissionInventoryTest(unittest.TestCase):
             self.assertEqual(parsed["gates"]["S2-02"]["status"], "BLOCKED")
             self.assertIs(parsed["s2_admitted"], False)
 
+    def test_hung_git_exits_five(self):
+        real_git = shutil.which("git")
+        self.assertIsNotNone(real_git)
+        script = (
+            "import importlib.util, sys\n"
+            "spec = importlib.util.spec_from_file_location('admission', sys.argv[1])\n"
+            "mod = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(mod)\n"
+            "mod.GIT_TIMEOUT_SECONDS = 1\n"
+            "raise SystemExit(mod.main(sys.argv[2:]))\n"
+        )
+        cases = (
+            ("#!/bin/sh\nsleep 30\nexit 0\n", "git rev-parse HEAD timed out"),
+            (
+                "#!/bin/sh\n"
+                "for arg in \"$@\"; do\n"
+                "  if [ \"$arg\" = status ]; then\n"
+                "    sleep 30\n"
+                "    exit 0\n"
+                "  fi\n"
+                "done\n"
+                f"exec {real_git} \"$@\"\n",
+                "git status timed out",
+            ),
+        )
+        for body, reason in cases:
+            with self.subTest(reason=reason):
+                with tempfile.TemporaryDirectory() as tmp:
+                    base = Path(tmp)
+                    root = base / "repo"
+                    root.mkdir()
+                    head = init_repo(root)
+                    bindir = base / "bin"
+                    bindir.mkdir()
+                    fake = bindir / "git"
+                    fake.write_text(body, encoding="utf-8")
+                    fake.chmod(0o755)
+                    env = os.environ.copy()
+                    env["PATH"] = str(bindir) + os.pathsep + env.get("PATH", "")
+                    completed = subprocess.run(
+                        [sys.executable, "-c", script, str(CHECK), "--root", str(root), "--head-sha", head],
+                        capture_output=True,
+                        timeout=5,
+                        env=env,
+                    )
+                    parsed = json.loads(completed.stdout)
+                    self.assertEqual(completed.returncode, 5)
+                    self.assertEqual(parsed["result"], "INPUT_ERROR")
+                    self.assertEqual(parsed["reason"], reason)
+                    self.assertIs(parsed["s2_admitted"], False)
+                    self.assertIsNone(parsed["evidence_stage"])
+                    self.assertIsNone(parsed["effective_stage"])
+                    self.assertEqual(completed.stderr, b"")
+                    self.assertNotIn(b"Traceback", completed.stderr)
+
     def test_fifo_loader_files_exit_five(self):
         loop = CHECK.parents[1] / "loop_closure"
         for name in ("detect.py", "map_coverage.py"):
