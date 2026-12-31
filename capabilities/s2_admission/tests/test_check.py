@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -257,6 +258,58 @@ class AdmissionInventoryTest(unittest.TestCase):
             self.assertIn("challenge_scan_incomplete", parsed["gates"]["S2-07"]["reasons"])
             self.assertIs(parsed["s2_admitted"], False)
 
+    def test_challenge_scan_entry_budget_stops_before_full_listing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            huge = root / "huge"
+            huge.mkdir(parents=True)
+            for index in range(40):
+                write(huge / ("f%d" % index), "x\n")
+            consumed = {"n": 0}
+            real_scandir = admission.os.scandir
+
+            class Counting:
+                def __init__(self, iterator, path):
+                    self.iterator = iterator
+                    self.path = os.fspath(path)
+
+                def __iter__(self):
+                    return self
+
+                def __next__(self):
+                    entry = next(self.iterator)
+                    if self.path == os.fspath(huge):
+                        consumed["n"] += 1
+                    return entry
+
+                def close(self):
+                    closer = getattr(self.iterator, "close", None)
+                    if closer:
+                        closer()
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    self.close()
+
+            def wrapped(path):
+                return Counting(real_scandir(path), path)
+
+            old_budget = admission.MAX_CHALLENGE_SCAN_ENTRIES
+            admission.MAX_CHALLENGE_SCAN_ENTRIES = 8
+            admission.os.scandir = wrapped
+            try:
+                result = admission.inventory_s2_07(root)
+            finally:
+                admission.MAX_CHALLENGE_SCAN_ENTRIES = old_budget
+                admission.os.scandir = real_scandir
+            self.assertEqual(result["status"], "FAIL")
+            self.assertIn("challenge_scan_incomplete", result["reasons"])
+            # root 先消耗 1 项（huge），剩余预算内只再读 huge 的前若干项。
+            self.assertEqual(consumed["n"], 8)
+            self.assertLess(consumed["n"], 40)
+
     def test_unreadable_directory_fails_challenge_scan(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -265,11 +318,19 @@ class AdmissionInventoryTest(unittest.TestCase):
             blocked = root / "blocked"
             blocked.mkdir()
             head = commit_all(root)
-            blocked.chmod(0)
+            real_scandir = admission.os.scandir
+
+            def wrapped(path):
+                target = os.fspath(path)
+                if target == os.fspath(blocked) or os.path.realpath(target) == os.path.realpath(blocked):
+                    raise PermissionError("blocked")
+                return real_scandir(path)
+
+            admission.os.scandir = wrapped
             try:
                 result = admission.inventory_s2_07(root)
             finally:
-                blocked.chmod(0o700)
+                admission.os.scandir = real_scandir
             self.assertEqual(result["status"], "FAIL")
             self.assertIn("challenge_scan_incomplete", result["reasons"])
             self.assertIn("blocked", result["evidence"]["unreadable"])
