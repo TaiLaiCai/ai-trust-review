@@ -387,9 +387,34 @@ def inventory_s2_01(root):
     return gate(status, reasons, evidence)
 
 
+def capability_maps_listable(root):
+    """True when capabilities/ can be listed. Missing is distinct from unlistable.
+
+    pathlib.glob returns no matches when the directory cannot be read, which
+    would otherwise be reported as no_capability_maps.
+    """
+    caps = Path(root) / "capabilities"
+    mode = lstat_mode(caps)
+    if mode is None:
+        return True
+    if symlink_under_root(root, caps) or not stat.S_ISDIR(mode):
+        return False
+    try:
+        iterator = os.scandir(caps)
+    except OSError:
+        return False
+    try:
+        iterator.close()
+    except OSError:
+        return False
+    return True
+
+
 def inventory_s2_02(root, maps):
     reasons = []
     evidence = {"maps": []}
+    if not capability_maps_listable(root):
+        return gate("BLOCKED", ["capability_maps_unreadable"])
     paths = sorted((root / "capabilities").glob("*/feature-map.json"))
     if not paths:
         return gate("BLOCKED", ["no_capability_maps"])
