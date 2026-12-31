@@ -291,6 +291,27 @@ class AdmissionInventoryTest(unittest.TestCase):
             self.assertIs(parsed["s2_admitted"], False)
             self.assertNotIn("codec", out.decode())
 
+    def test_empty_or_oversized_checklist_keeps_full_report(self):
+        cases = (b"", b"x" * (1024 * 1024 + 1))
+        for raw in cases:
+            with self.subTest(size=len(raw)):
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    init_repo(root)
+                    checklist = root / "watch" / "s1-ruling-checklist.md"
+                    checklist.parent.mkdir(parents=True, exist_ok=True)
+                    checklist.write_bytes(raw)
+                    head = commit_all(root)
+                    code, out = admission.assess(root, head)
+                    parsed = json.loads(out)
+                    self.assertEqual(code, 1)
+                    self.assertEqual(parsed["result"], "NOT_ADMITTED")
+                    self.assertEqual(set(parsed["gates"]), set(admission.GATES))
+                    self.assertEqual(parsed["gates"]["S2-01"]["status"], "BLOCKED")
+                    self.assertIn("s1_checklist_unreadable", parsed["gates"]["S2-01"]["reasons"])
+                    self.assertIs(parsed["s2_admitted"], False)
+                    self.assertNotIn("expected bounded", out.decode())
+
     def test_non_utf8_loop_readme_keeps_full_report(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
