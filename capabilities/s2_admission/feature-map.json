@@ -49,6 +49,7 @@
         "test_bad_head_is_input_error",
         "test_dirty_worktree_is_finding",
         "test_oversized_map_keeps_full_report",
+        "test_unreadable_s2_03_files_keep_full_report",
         "test_deep_map_keeps_full_report",
         "test_fifo_loader_files_exit_five",
         "test_hung_git_exits_five"
