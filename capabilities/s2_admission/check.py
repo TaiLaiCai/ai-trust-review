@@ -519,7 +519,11 @@ def flagged_gitlink_blob(path):
     A flagged gitlink is a directory, so treating every non-regular path as
     unreadable would mark an unchanged submodule dirty. Compare the submodule
     HEAD, and treat a dirty or unreadable submodule as a hidden change.
+    A symlink is not a gitlink checkout: git -C would follow it.
     """
+    mode = lstat_mode(path)
+    if mode is None or not stat.S_ISDIR(mode):
+        return None
     try:
         completed = subprocess.run(
             ["git", "-C", str(path), "rev-parse", "HEAD"],
@@ -661,8 +665,9 @@ def filter_hide_change(root):
         path = Path(root) / os.fsdecode(raw_path)
         if symlink_parent_under_root(root, path):
             return True
-        if not path.is_dir():
-            continue
+        mode_now = lstat_mode(path)
+        if mode_now is None or not stat.S_ISDIR(mode_now):
+            return True
         top = git_worktree_root(path)
         if top is None or top.resolve() != path.resolve():
             continue
@@ -702,7 +707,8 @@ def raw_bytes_hide_change(root):
         if symlink_parent_under_root(root, path):
             return True
         if mode == b"160000":
-            if not path.is_dir():
+            file_mode = lstat_mode(path)
+            if file_mode is None or not stat.S_ISDIR(file_mode):
                 return True
             top = git_worktree_root(path)
             if top is None or top.resolve() != path.resolve():
@@ -753,7 +759,8 @@ def gitlink_hide_change(root):
         path = Path(root) / relative
         if symlink_parent_under_root(root, path):
             return True
-        if lstat_mode(path) is None:
+        mode_now = lstat_mode(path)
+        if mode_now is None or not stat.S_ISDIR(mode_now):
             return True
         head_blob = git_bytes(
             root,
