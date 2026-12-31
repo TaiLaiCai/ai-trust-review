@@ -60,6 +60,7 @@ CHALLENGE_DIR_NAMES = frozenset({
 MAX_CHALLENGE_SCAN_DIRS = 4096
 MAX_CHALLENGE_SCAN_ENTRIES = 65536
 GIT_TIMEOUT_SECONDS = 30
+MAX_JSON_DEPTH = 64
 
 
 class InputError(ValueError):
@@ -255,6 +256,21 @@ def load_map_coverage():
     return module
 
 
+def json_depth_exceeds(value, limit=MAX_JSON_DEPTH):
+    stack = [(value, 1)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > limit:
+            return True
+        if isinstance(current, dict):
+            for child in current.values():
+                stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            for child in current:
+                stack.append((child, depth + 1))
+    return False
+
+
 def git_head(root):
     try:
         completed = subprocess.run(
@@ -353,6 +369,19 @@ def inventory_s2_02(root, maps):
             evidence["maps"].append({
                 "path": rel,
                 "sha256": None,
+                "exit_code": 5,
+                "findings": ["map_unreadable"],
+            })
+            blocked = True
+            continue
+        try:
+            parsed_map = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            parsed_map = None
+        if parsed_map is not None and json_depth_exceeds(parsed_map):
+            evidence["maps"].append({
+                "path": rel,
+                "sha256": sha256_bytes(raw),
                 "exit_code": 5,
                 "findings": ["map_unreadable"],
             })
