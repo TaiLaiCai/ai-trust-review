@@ -321,21 +321,28 @@ def inventory_s2_01(root):
     reasons = []
     evidence = {}
     checklist = root / "watch" / "s1-ruling-checklist.md"
+    checklist_blocked = False
     if not is_regular_public_file(root, checklist):
-        return gate("BLOCKED", ["s1_checklist_absent"])
-    try:
-        raw = read_bounded(checklist, root)
-    except InputError:
-        return gate("BLOCKED", ["s1_checklist_unreadable"])
-    evidence["s1_checklist_sha256"] = sha256_bytes(raw)
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        return gate("BLOCKED", ["s1_checklist_unreadable"], evidence)
-    if OPEN_GATES_MARK in text:
-        reasons.append("s1_gates_still_open")
-    if LIMITED_PASS_MARK in text:
-        reasons.append("s1_limited_pass_is_not_baseline")
+        reasons.append("s1_checklist_absent")
+        checklist_blocked = True
+    else:
+        try:
+            raw = read_bounded(checklist, root)
+        except InputError:
+            reasons.append("s1_checklist_unreadable")
+            checklist_blocked = True
+        else:
+            evidence["s1_checklist_sha256"] = sha256_bytes(raw)
+            try:
+                text = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                reasons.append("s1_checklist_unreadable")
+                checklist_blocked = True
+            else:
+                if OPEN_GATES_MARK in text:
+                    reasons.append("s1_gates_still_open")
+                if LIMITED_PASS_MARK in text:
+                    reasons.append("s1_limited_pass_is_not_baseline")
     report_present = [rel for rel in S1_REPORT_CANDIDATES if is_regular_public_file(root, root / rel)]
     zip_present = [rel for rel in FROZEN_ZIP_CANDIDATES if is_regular_public_file(root, root / rel)]
     receipt_present = [rel for rel in S1_CLOSURE_RECEIPT_CANDIDATES if is_regular_public_file(root, root / rel)]
@@ -356,7 +363,7 @@ def inventory_s2_01(root):
         reasons.append("s1_closure_receipt_present_but_not_authenticated_here")
     # Absence of the open-gate sentence is not closure. Presence of a public
     # file is not authentication. This version never marks S2-01 EVIDENCE_PRESENT.
-    status = "BLOCKED" if "s1_gates_still_open" in reasons or "s1_limited_pass_is_not_baseline" in reasons else "NOT_TESTED"
+    status = "BLOCKED" if checklist_blocked or "s1_gates_still_open" in reasons or "s1_limited_pass_is_not_baseline" in reasons else "NOT_TESTED"
     return gate(status, reasons, evidence)
 
 

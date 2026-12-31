@@ -221,6 +221,7 @@ class AdmissionInventoryTest(unittest.TestCase):
             self.assertIs(parsed["s2_admitted"], False)
             self.assertEqual(parsed["gates"]["S2-01"]["status"], "BLOCKED")
             self.assertIn("s1_checklist_absent", parsed["gates"]["S2-01"]["reasons"])
+            self.assertIn("s1_report_original_absent", parsed["gates"]["S2-01"]["reasons"])
             self.assertNotIn(
                 hashlib.sha256(outside.read_bytes()).hexdigest(),
                 out.decode(),
@@ -284,12 +285,20 @@ class AdmissionInventoryTest(unittest.TestCase):
             self.assertEqual(set(parsed["gates"]), set(admission.GATES))
             self.assertEqual(parsed["gates"]["S2-01"]["status"], "BLOCKED")
             self.assertIn("s1_checklist_unreadable", parsed["gates"]["S2-01"]["reasons"])
+            self.assertIn("s1_report_original_absent", parsed["gates"]["S2-01"]["reasons"])
+            self.assertEqual(parsed["gates"]["S2-01"]["evidence"]["s1_report_candidates_present"], [])
             self.assertEqual(
                 parsed["gates"]["S2-01"]["evidence"]["s1_checklist_sha256"],
                 hashlib.sha256(b"\xff\xfe not utf8\n").hexdigest(),
             )
             self.assertIs(parsed["s2_admitted"], False)
             self.assertNotIn("codec", out.decode())
+            cli_code, cli_out, cli_err = run_cli(["--root", str(root), "--head-sha", head])
+            cli = json.loads(cli_out)
+            self.assertEqual(cli_code, 1)
+            self.assertEqual(cli["gates"]["S2-01"]["status"], "BLOCKED")
+            self.assertIn("s1_report_original_absent", cli["gates"]["S2-01"]["reasons"])
+            self.assertEqual(cli_err, b"")
 
     def test_empty_or_oversized_checklist_keeps_full_report(self):
         cases = (b"", b"x" * (1024 * 1024 + 1))
@@ -309,6 +318,8 @@ class AdmissionInventoryTest(unittest.TestCase):
                     self.assertEqual(set(parsed["gates"]), set(admission.GATES))
                     self.assertEqual(parsed["gates"]["S2-01"]["status"], "BLOCKED")
                     self.assertIn("s1_checklist_unreadable", parsed["gates"]["S2-01"]["reasons"])
+                    self.assertIn("frozen_zip_rerun_not_tested", parsed["gates"]["S2-01"]["reasons"])
+                    self.assertEqual(parsed["gates"]["S2-01"]["evidence"]["frozen_zip_candidates_present"], [])
                     self.assertIs(parsed["s2_admitted"], False)
                     self.assertNotIn("expected bounded", out.decode())
 
@@ -658,7 +669,31 @@ class AdmissionInventoryTest(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertEqual(parsed["gates"]["S2-01"]["status"], "BLOCKED")
             self.assertIn("s1_checklist_absent", parsed["gates"]["S2-01"]["reasons"])
+            self.assertIn("s1_closure_receipt_absent", parsed["gates"]["S2-01"]["reasons"])
+            self.assertEqual(parsed["gates"]["S2-01"]["evidence"]["s1_closure_receipt_candidates_present"], [])
             self.assertIs(parsed["s2_admitted"], False)
+
+    def test_unreadable_checklist_still_checks_public_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_repo(root)
+            checklist = root / "watch" / "s1-ruling-checklist.md"
+            checklist.parent.mkdir(parents=True, exist_ok=True)
+            checklist.write_bytes(b"\xff\xfe\n")
+            write(root / "watch" / "s1-report-original.md", "original report bytes\n")
+            head = commit_all(root)
+            code, out, err = run_cli(["--root", str(root), "--head-sha", head])
+            parsed = json.loads(out)
+            reasons = parsed["gates"]["S2-01"]["reasons"]
+            evidence = parsed["gates"]["S2-01"]["evidence"]
+            self.assertEqual(code, 1)
+            self.assertEqual(parsed["result"], "NOT_ADMITTED")
+            self.assertEqual(parsed["gates"]["S2-01"]["status"], "BLOCKED")
+            self.assertIn("s1_checklist_unreadable", reasons)
+            self.assertIn("s1_report_present_but_not_authenticated_here", reasons)
+            self.assertEqual(evidence["s1_report_candidates_present"], ["watch/s1-report-original.md"])
+            self.assertIs(parsed["s2_admitted"], False)
+            self.assertEqual(err, b"")
 
     def test_dirty_worktree_is_finding(self):
         with tempfile.TemporaryDirectory() as tmp:
