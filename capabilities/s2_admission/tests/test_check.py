@@ -188,6 +188,66 @@ class AdmissionInventoryTest(unittest.TestCase):
                 self.assertIs(parsed["s2_admitted"], False)
                 self.assertEqual(err, b"")
 
+    def test_root_edge_cases_follow_last_component(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "repo"
+            root.mkdir()
+            (root / "sub").mkdir()
+            head = init_repo(root)
+
+            dangling = base / "dangling"
+            dangling.symlink_to(base / "missing")
+            code, out, err = run_cli(["--root", str(dangling), "--head-sha", head])
+            parsed = json.loads(out)
+            self.assertEqual(code, 5)
+            self.assertEqual(parsed["reason"], "refusing symlink root")
+            self.assertIs(parsed["s2_admitted"], False)
+            self.assertEqual(err, b"")
+
+            target = base / "afile"
+            target.write_text("x\n", encoding="utf-8")
+            filelink = base / "filelink"
+            filelink.symlink_to(target)
+            code, out, err = run_cli(["--root", str(filelink), "--head-sha", head])
+            parsed = json.loads(out)
+            self.assertEqual(code, 5)
+            self.assertEqual(parsed["reason"], "refusing symlink root")
+            self.assertIs(parsed["s2_admitted"], False)
+            self.assertEqual(err, b"")
+
+            real = base / "real"
+            real.mkdir()
+            nested = real / "repo"
+            nested.mkdir()
+            nested_head = init_repo(nested)
+            ancestor = base / "anc"
+            ancestor.symlink_to(real, target_is_directory=True)
+            code, out, err = run_cli(["--root", str(ancestor / "repo"), "--head-sha", nested_head])
+            parsed = json.loads(out)
+            self.assertEqual(code, 1)
+            self.assertEqual(parsed["result"], "NOT_ADMITTED")
+            self.assertEqual(parsed["head_sha"], nested_head)
+            self.assertIs(parsed["s2_admitted"], False)
+            self.assertEqual(err, b"")
+
+            to_sub = base / "to-sub"
+            to_sub.symlink_to(root / "sub", target_is_directory=True)
+            code, out, err = run_cli(["--root", str(to_sub), "--head-sha", head])
+            parsed = json.loads(out)
+            self.assertEqual(code, 5)
+            self.assertEqual(parsed["reason"], "refusing symlink root")
+            self.assertIs(parsed["s2_admitted"], False)
+            self.assertEqual(err, b"")
+
+            code, out, err = run_cli(["--root", str(to_sub) + "/..", "--head-sha", head])
+            parsed = json.loads(out)
+            self.assertEqual(code, 1)
+            self.assertEqual(parsed["result"], "NOT_ADMITTED")
+            self.assertEqual(parsed["head_sha"], head)
+            self.assertIs(parsed["s2_admitted"], False)
+            self.assertEqual(err, b"")
+
     def test_stale_head_is_finding(self):
         code, out = admission.assess(ROOT, "0" * 40)
         parsed = json.loads(out)
