@@ -383,6 +383,72 @@ class AdmissionInventoryTest(unittest.TestCase):
                     self.assertIs(parsed["s2_admitted"], False)
                     self.assertNotIn("expected bounded", out.decode())
 
+    def test_readme_exit_table_keeps_unreadable_public_files_on_exit_one(self):
+        readme = (CHECK.parent / "README.md").read_text(encoding="utf-8")
+        self.assertNotIn("清单、检测器等盘点所读公开文件无法按 1MiB 上限读取", readme)
+        self.assertIn("清单为空、超过 1MiB、无法按上限读取或不是 UTF-8 时，记入 S2-01 并保留整份报告", readme)
+        self.assertIn("`--root` 里的 `history.py` 或 `loop_closure/README.md` 为空、超过 1MiB 或无法按上限读取时，记入 S2-03 并保留整份报告", readme)
+        self.assertIn("同树 `detect.py` 缺失、为空、超过 1MiB、无法读取或导入失败", readme)
+        self.assertNotIn("`detect.py`、`history.py` 或 `loop_closure/README.md` 为空、超过 1MiB 或无法按上限读取时，记入 S2-03 并保留整份报告，进程退出 1", readme)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_repo(root)
+            checklist = root / "watch" / "s1-ruling-checklist.md"
+            checklist.parent.mkdir(parents=True, exist_ok=True)
+            checklist.write_bytes(b"")
+            head = commit_all(root)
+            code, out, err = run_cli(["--root", str(root), "--head-sha", head])
+            parsed = json.loads(out)
+            self.assertEqual(code, 1)
+            self.assertEqual(parsed["result"], "NOT_ADMITTED")
+            self.assertEqual(set(parsed["gates"]), set(admission.GATES))
+            self.assertEqual(parsed["gates"]["S2-01"]["status"], "BLOCKED")
+            self.assertIn("s1_checklist_unreadable", parsed["gates"]["S2-01"]["reasons"])
+            self.assertIs(parsed["s2_admitted"], False)
+            self.assertEqual(err, b"")
+
+    def test_same_tree_empty_detect_exits_five(self):
+        loop = CHECK.parents[1] / "loop_closure"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_repo(root)
+            dest_check = root / "capabilities" / "s2_admission" / "check.py"
+            dest_loop = root / "capabilities" / "loop_closure"
+            dest_check.parent.mkdir(parents=True, exist_ok=True)
+            dest_loop.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(CHECK, dest_check)
+            shutil.copy2(loop / "map_coverage.py", dest_loop / "map_coverage.py")
+            shutil.copy2(loop / "detect.py", dest_loop / "detect.py")
+            write(root / "control" / "loop_status" / "history.py", "# history\n")
+            (dest_loop / "detect.py").write_bytes(b"")
+            head = commit_all(root)
+            code, out, err = run_cli(
+                ["--root", str(root), "--head-sha", head],
+                check=dest_check,
+            )
+            parsed = json.loads(out)
+            self.assertEqual(code, 5)
+            self.assertEqual(parsed["result"], "INPUT_ERROR")
+            self.assertNotIn("gates", parsed)
+            self.assertIs(parsed["s2_admitted"], False)
+            self.assertEqual(err, b"")
+            self.assertNotIn(b"Traceback", err)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_repo(root)
+            write(root / "capabilities" / "loop_closure" / "detect.py", "")
+            write(root / "control" / "loop_status" / "history.py", "# history\n")
+            head = commit_all(root)
+            code, out, err = run_cli(["--root", str(root), "--head-sha", head])
+            parsed = json.loads(out)
+            self.assertEqual(code, 1)
+            self.assertEqual(parsed["result"], "NOT_ADMITTED")
+            self.assertEqual(set(parsed["gates"]), set(admission.GATES))
+            self.assertEqual(parsed["gates"]["S2-03"]["status"], "BLOCKED")
+            self.assertIn("detector_component_unreadable", parsed["gates"]["S2-03"]["reasons"])
+            self.assertIs(parsed["s2_admitted"], False)
+            self.assertEqual(err, b"")
+
     def test_non_utf8_loop_readme_keeps_full_report(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

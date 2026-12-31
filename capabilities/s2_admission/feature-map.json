@@ -30,6 +30,8 @@
         "test_fifo_public_files_do_not_hang",
         "test_non_utf8_checklist_keeps_full_report",
         "test_empty_or_oversized_checklist_keeps_full_report",
+        "test_readme_exit_table_keeps_unreadable_public_files_on_exit_one",
+        "test_same_tree_empty_detect_exits_five",
         "test_non_utf8_loop_readme_keeps_full_report"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/s2_admission/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"

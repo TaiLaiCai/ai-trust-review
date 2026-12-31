@@ -21,9 +21,9 @@ python3 -m unittest discover -s capabilities/s2_admission/tests -v
 | 退出码 | result | 含义 |
 |---|---|---|
 | 0 | PENDING_OWNER_RULING | 保留给后续版本：八项都标成 EVIDENCE_PRESENT 时仍待主人裁定。本版不可达 |
-| 1 | NOT_ADMITTED | 至少一项未满足，或 head 过期，或工作树相对 HEAD 不干净 |
+| 1 | NOT_ADMITTED | 至少一项未满足，或 head 过期，或工作树相对 HEAD 不干净。清单为空、超过 1MiB、无法按上限读取或不是 UTF-8 时，记入 S2-01 并保留整份报告。`--root` 里的 `history.py` 或 `loop_closure/README.md` 为空、超过 1MiB 或无法按上限读取时，记入 S2-03 并保留整份报告。用本检查器盘点另一棵 `--root` 时，那棵树上的 `detect.py` 为空、超过 1MiB 或无法读取，同样记入 S2-03 并保留整份报告。单张 `feature-map.json` 读失败、嵌套超过 64 层，或 map_coverage 退出 5 时，记入 S2-02，保留整份报告 |
 | 2 | 用法错误 | 缺参数 |
-| 5 | INPUT_ERROR | 根目录、SHA、git HEAD 或 `git status` 不可用，或这两条 git 命令超过 30 秒；`--root` 最后一段是符号链接；或清单、检测器等盘点所读公开文件无法按 1MiB 上限读取；或同树 `map_coverage.py` / `detect.py` 不是普通文件；或 `--version` 所读 `check.py` 不是普通文件。单张 `feature-map.json` 读失败记入 S2-02，保留整份报告 |
+| 5 | INPUT_ERROR | 根目录、SHA、git HEAD 或 `git status` 不可用，或这两条 git 命令超过 30 秒；`--root` 最后一段是符号链接；或同树 `map_coverage.py` / `detect.py` 不是普通文件；或同树 `detect.py` 缺失、为空、超过 1MiB、无法读取或导入失败；或 `--version` 所读 `check.py` 不是普通文件。冻结命令 `--root .` 走同树加载，这时同树 `detect.py` 读失败退出 5，不保留八项报告 |
 
 ## 各项怎么判
 
@@ -31,7 +31,7 @@ python3 -m unittest discover -s capabilities/s2_admission/tests -v
 |---|---|
 | S2-01 | 清单缺失 → `BLOCKED`。清单为空、超过 1MiB、无法按上限读取，或不是 UTF-8 → `BLOCKED`，理由 `s1_checklist_unreadable`，其余门槛继续报告。清单缺失或无法解读时，仍按固定公开路径实查 S1 报告原件、冻结 ZIP、闭合回执。清单仍写「S1-01～08 仍未闭合」或「限域通过」→ `BLOCKED`。这两句是当前清单措辞；改写后状态可以变成 `NOT_TESTED`，仍退出 1，也不等于闭合。文件缺失或出现都不标齐证，也不得 PASS |
 | S2-02 | 调用 [loop_closure map_coverage](../loop_closure/map_coverage.py) 检查现有能力地图。本版对每张地图固定传入回执与钉住 SHA 为 `None`。缺实测来源、缺回执、`independent_verification` 不是 reproduced → `BLOCKED`。生产者补上的 `measured_source` 只记录同账号自测，不是独立复跑。`capabilities/` 缺失或其中没有 `feature-map.json` → `no_capability_maps`。`capabilities/` 不是可列出的真实目录，包括权限拒绝、普通文件或符号链接 → `capability_maps_unreadable`，不写成没有地图。单张地图空文件、超 1MiB 或无法读取 → 该图 `map_unreadable`，S2-02 仍 `BLOCKED`，其余门槛继续报告。能解析且嵌套超过 64 层的地图同样记 `map_unreadable`，不交给 map_coverage。地图能读取但 map_coverage 退出 5 时，该图记 `map_input_error`，不留空 findings。即使夹具地图自称 reproduced，本版仍因缺仓内回执与钉住 SHA 记 `BLOCKED` |
-| S2-03 | 检测器组件在库不等于已受审。`detect.py` 或 `history.py` 缺失 → `BLOCKED`。这两个文件为空、超过 1MiB 或无法按上限读取 → `BLOCKED`，理由 `detector_component_unreadable`，其余门槛继续报告。独立审阅与 LS-6/9/10 记 `NOT_TESTED`。`loop_closure/README.md` 若存在但为空、超过 1MiB 或无法按上限读取，记 `loop_closure_readme_unreadable`；若不是 UTF-8，记 `loop_closure_readme_not_utf8`。这两种情况都不据此改写 LS-6 句子，其余门槛继续报告 |
+| S2-03 | 检测器组件在库不等于已受审。盘点先加载检查器同树的 `map_coverage.py`，该模块再导入同树 `detect.py`。同树 `detect.py` 缺失、不是普通文件、为空、超过 1MiB、无法读取或导入失败 → 退出 5 / `INPUT_ERROR`，不保留八项报告。`--root` 与检查器不是同一棵树时，`--root` 里的 `detect.py` 或任一侧的 `history.py` 缺失 → `BLOCKED`。这些文件为空、超过 1MiB 或无法按上限读取 → `BLOCKED`，理由 `detector_component_unreadable`，其余门槛继续报告。独立审阅与 LS-6/9/10 记 `NOT_TESTED`。`loop_closure/README.md` 若存在但为空、超过 1MiB 或无法按上限读取，记 `loop_closure_readme_unreadable`；若不是 UTF-8，记 `loop_closure_readme_not_utf8`。这两种情况都不据此改写 LS-6 句子，其余门槛继续报告 |
 | S2-04 | 合成维护原型不是真实闭环 C。真实纠正单登记缺失 → `NOT_TESTED` |
 | S2-05 | `control/gate/example` 与 `event_gate/example` 是夹具，连胜记 0。没有经认证的真实合格任务账本 → `NOT_TESTED` |
 | S2-06 | 身份适配器在库不等于真实业务回执已核 → `NOT_TESTED` |
