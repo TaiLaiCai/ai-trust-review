@@ -59,6 +59,7 @@
         "test_hung_git_exits_five",
         "test_git_dir_does_not_rebind_root",
         "test_git_config_does_not_hide_dirty_worktree",
+        "test_home_ignore_does_not_hide_dirty_worktree",
         "test_unlistable_capabilities_is_not_no_maps",
         "test_unlistable_capability_child_is_not_no_maps",
         "test_invalid_map_records_input_error"
