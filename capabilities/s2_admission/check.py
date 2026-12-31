@@ -359,6 +359,13 @@ def worktree_dirty(root):
     except OSError as error:
         raise InputError(f"git status failed: {error}") from error
     if completed.returncode != 0:
+        # git status exits 128 when a gitlink path is a symlink. The index can
+        # still be listed, and that path is dirty, so keep the full report.
+        try:
+            if gitlink_not_real_directory(root):
+                return True
+        except InputError:
+            pass
         raise InputError("git status failed")
     if completed.stdout.strip():
         return True
@@ -727,6 +734,31 @@ def raw_bytes_hide_change(root):
         ).strip()
         worktree_blob = flagged_worktree_blob(root, path, relative, file_mode)
         if worktree_blob is None or worktree_blob != head_blob:
+            return True
+    return False
+
+
+def gitlink_not_real_directory(root):
+    """True when a recorded gitlink path is missing or not a real directory."""
+    listing = git_bytes(
+        root,
+        ["ls-files", "-s", "-z"],
+        "git ls-files timed out",
+        "git ls-files failed",
+    )
+    for record in listing.split(b"\0"):
+        if not record:
+            continue
+        try:
+            meta, raw_path = record.split(b"\t", 1)
+            mode, _recorded, stage = meta.split(b" ")
+        except ValueError:
+            raise InputError("git ls-files -s output is malformed") from None
+        if mode != b"160000" or stage != b"0":
+            continue
+        path = Path(root) / os.fsdecode(raw_path)
+        mode_now = lstat_mode(path)
+        if mode_now is None or not stat.S_ISDIR(mode_now):
             return True
     return False
 

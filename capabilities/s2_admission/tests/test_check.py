@@ -2201,6 +2201,109 @@ class AdmissionInventoryTest(unittest.TestCase):
             self.assertFalse(any(item["finding"] == "dirty_worktree" for item in parsed["findings"]))
             self.assertEqual(completed.stderr, b"")
 
+    def test_symlink_gitlink_status_failure_keeps_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            sub = base / "sub"
+            sub.mkdir()
+            init_repo(sub)
+            write(sub / "i.txt", "i\n")
+            commit_all(sub, "inner")
+            inner_head = subprocess.run(
+                ["git", "-C", str(sub), "rev-parse", "HEAD"],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            root = base / "repo"
+            root.mkdir()
+            init_repo(root)
+            write(root / "p.txt", "p\n")
+            commit_all(root, "parent")
+            subprocess.run(
+                ["git", "clone", str(sub), str(root / "mod")],
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(root),
+                    "update-index",
+                    "--add",
+                    "--cacheinfo",
+                    f"160000,{inner_head},mod",
+                ],
+                check=True,
+                capture_output=True,
+            )
+            write(root / ".gitmodules", "[submodule \"mod\"]\n\tpath = mod\n\turl = ./mod\n")
+            head = commit_all(root, "gitlink")
+            completed = subprocess.run(
+                [sys.executable, str(CHECK), "--root", str(root), "--head-sha", head],
+                capture_output=True,
+                timeout=20,
+            )
+            parsed = json.loads(completed.stdout)
+            self.assertEqual(completed.returncode, 1)
+            self.assertIs(parsed["worktree_dirty"], False)
+            self.assertEqual(completed.stderr, b"")
+            replacement = base / "replacement"
+            subprocess.run(
+                ["git", "clone", str(sub), str(replacement)],
+                check=True,
+                capture_output=True,
+            )
+            shutil.rmtree(root / "mod")
+            (root / "mod").symlink_to(replacement)
+            status = subprocess.run(
+                ["git", "-C", str(root), "status", "--porcelain", "--untracked-files=all"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(status.returncode, 128)
+            self.assertTrue((root / "mod").is_symlink())
+            completed = subprocess.run(
+                [sys.executable, str(CHECK), "--root", str(root), "--head-sha", head],
+                capture_output=True,
+                timeout=20,
+            )
+            parsed = json.loads(completed.stdout)
+            self.assertEqual(completed.returncode, 1)
+            self.assertEqual(parsed["result"], "NOT_ADMITTED")
+            self.assertIs(parsed["worktree_dirty"], True)
+            self.assertTrue(any(item["finding"] == "dirty_worktree" for item in parsed["findings"]))
+            self.assertEqual(sorted(parsed["gates"]), ["S2-01", "S2-02", "S2-03", "S2-04", "S2-05", "S2-06", "S2-07", "S2-08"])
+            self.assertIs(parsed["s2_admitted"], False)
+            self.assertEqual(completed.stderr, b"")
+            (root / "mod").unlink()
+            subprocess.run(
+                ["git", "clone", str(sub), str(root / "mod")],
+                check=True,
+                capture_output=True,
+            )
+            completed = subprocess.run(
+                [sys.executable, str(CHECK), "--root", str(root), "--head-sha", head],
+                capture_output=True,
+                timeout=20,
+            )
+            parsed = json.loads(completed.stdout)
+            self.assertEqual(completed.returncode, 1)
+            self.assertIs(parsed["worktree_dirty"], False)
+            self.assertEqual(completed.stderr, b"")
+            (root / ".git" / "index").write_bytes(b"not an index")
+            completed = subprocess.run(
+                [sys.executable, str(CHECK), "--root", str(root), "--head-sha", head],
+                capture_output=True,
+                timeout=20,
+            )
+            parsed = json.loads(completed.stdout)
+            self.assertEqual(completed.returncode, 5)
+            self.assertEqual(parsed["result"], "INPUT_ERROR")
+            self.assertEqual(parsed["reason"], "git status failed")
+            self.assertEqual(completed.stderr, b"")
+
     def test_fifo_loader_files_exit_five(self):
         loop = CHECK.parents[1] / "loop_closure"
         for name in ("detect.py", "map_coverage.py"):
