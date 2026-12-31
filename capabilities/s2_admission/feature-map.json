@@ -65,6 +65,7 @@
         "test_reserved_filter_names_do_not_hide_dirty_worktree",
         "test_submodule_clean_filter_does_not_hide_dirty_worktree",
         "test_submodule_ignore_does_not_hide_dirty_worktree",
+        "test_nested_submodule_ignore_does_not_hide_dirty_worktree",
         "test_index_flags_do_not_hide_chmod",
         "test_index_flags_chmod_uses_literal_path",
         "test_unlistable_capabilities_is_not_no_maps",
