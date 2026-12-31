@@ -1350,6 +1350,62 @@ class AdmissionInventoryTest(unittest.TestCase):
             self.assertFalse(any(item["finding"] == "dirty_worktree" for item in parsed["findings"]))
             self.assertEqual(completed.stderr, b"")
 
+    def test_index_flags_do_not_hide_dirty_worktree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            for flag, name in (("--assume-unchanged", "assume-unchanged"), ("--skip-worktree", "skip-worktree")):
+                with self.subTest(name=name):
+                    root = base / name
+                    root.mkdir()
+                    init_repo(root)
+                    write(root / "tracked.txt", "clean\n")
+                    head = commit_all(root, "tracked")
+                    subprocess.run(
+                        ["git", "-C", str(root), "update-index", flag, "tracked.txt"],
+                        check=True,
+                        capture_output=True,
+                    )
+                    write(root / "tracked.txt", "changed\n")
+                    status = subprocess.run(
+                        ["git", "-C", str(root), "status", "--porcelain", "--untracked-files=all"],
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(status.stdout, "")
+                    completed = subprocess.run(
+                        [sys.executable, str(CHECK), "--root", str(root), "--head-sha", head],
+                        capture_output=True,
+                        timeout=20,
+                    )
+                    parsed = json.loads(completed.stdout)
+                    self.assertEqual(completed.returncode, 1)
+                    self.assertEqual(parsed["result"], "NOT_ADMITTED")
+                    self.assertIs(parsed["worktree_dirty"], True)
+                    self.assertTrue(any(item["finding"] == "dirty_worktree" for item in parsed["findings"]))
+                    self.assertIs(parsed["s2_admitted"], False)
+                    self.assertEqual(completed.stderr, b"")
+            clean = base / "flagged-clean"
+            clean.mkdir()
+            init_repo(clean)
+            write(clean / "tracked.txt", "clean\n")
+            clean_head = commit_all(clean, "tracked")
+            subprocess.run(
+                ["git", "-C", str(clean), "update-index", "--assume-unchanged", "tracked.txt"],
+                check=True,
+                capture_output=True,
+            )
+            completed = subprocess.run(
+                [sys.executable, str(CHECK), "--root", str(clean), "--head-sha", clean_head],
+                capture_output=True,
+                timeout=20,
+            )
+            parsed = json.loads(completed.stdout)
+            self.assertEqual(completed.returncode, 1)
+            self.assertIs(parsed["worktree_dirty"], False)
+            self.assertFalse(any(item["finding"] == "dirty_worktree" for item in parsed["findings"]))
+            self.assertEqual(completed.stderr, b"")
+
     def test_fifo_loader_files_exit_five(self):
         loop = CHECK.parents[1] / "loop_closure"
         for name in ("detect.py", "map_coverage.py"):

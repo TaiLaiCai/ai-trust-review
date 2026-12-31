@@ -343,7 +343,68 @@ def worktree_dirty(root):
         raise InputError(f"git status failed: {error}") from error
     if completed.returncode != 0:
         raise InputError("git status failed")
-    return bool(completed.stdout.strip())
+    if completed.stdout.strip():
+        return True
+    return index_flags_hide_change(root)
+
+
+def git_bytes(root, args, timeout_reason, fail_reason):
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(root), *args],
+            check=False,
+            capture_output=True,
+            timeout=GIT_TIMEOUT_SECONDS,
+            env=git_env(),
+        )
+    except subprocess.TimeoutExpired:
+        raise InputError(timeout_reason) from None
+    except OSError as error:
+        raise InputError(f"{fail_reason}: {error}") from error
+    if completed.returncode != 0:
+        raise InputError(fail_reason)
+    return completed.stdout
+
+
+def index_flags_hide_change(root):
+    """True when assume-unchanged or skip-worktree hides a tracked byte change.
+
+    git status --porcelain stays empty for those flags, so a modified tracked
+    file would otherwise be reported clean.
+    """
+    listing = git_bytes(
+        root,
+        ["ls-files", "-v", "-z"],
+        "git ls-files timed out",
+        "git ls-files failed",
+    )
+    for record in listing.split(b"\0"):
+        if not record:
+            continue
+        if len(record) < 3 or record[1:2] != b" ":
+            raise InputError("git ls-files -v output is malformed")
+        tag = record[0:1]
+        if not (tag.isalpha() and (tag.islower() or tag == b"S")):
+            continue
+        relative = os.fsdecode(record[2:])
+        path = Path(root) / relative
+        if lstat_mode(path) is None:
+            return True
+        head_blob = git_bytes(
+            root,
+            ["rev-parse", f"HEAD:{relative}"],
+            "git rev-parse timed out",
+            "git rev-parse HEAD path failed",
+        ).strip()
+        worktree_blob = git_bytes(
+            root,
+            ["hash-object", "--no-filters", "--", relative],
+            "git hash-object timed out",
+            "git hash-object failed",
+        ).strip()
+        if worktree_blob != head_blob:
+            return True
+    return False
 
 
 def gate(status, reasons, evidence=None):
