@@ -1563,6 +1563,134 @@ class AdmissionInventoryTest(unittest.TestCase):
             self.assertFalse(any(item["finding"] == "dirty_worktree" for item in parsed["findings"]))
             self.assertEqual(completed.stderr, b"")
 
+    def test_reserved_filter_names_do_not_hide_dirty_worktree(self):
+        for name in ("unset", "unspecified"):
+            with self.subTest(name=name):
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    init_repo(root)
+                    write(root / ".gitattributes", f"tracked.txt filter={name}\n")
+                    write(root / "tracked.txt", "clean\n")
+                    subprocess.run(
+                        ["git", "-C", str(root), "config", f"filter.{name}.clean", "sed s/dirty/clean/"],
+                        check=True,
+                        capture_output=True,
+                    )
+                    subprocess.run(
+                        ["git", "-C", str(root), "config", f"filter.{name}.smudge", "cat"],
+                        check=True,
+                        capture_output=True,
+                    )
+                    head = commit_all(root, "filtered")
+                    write(root / "tracked.txt", "dirty\n")
+                    status = subprocess.run(
+                        ["git", "-C", str(root), "status", "--porcelain", "--untracked-files=all"],
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(status.stdout, "")
+                    self.assertEqual((root / "tracked.txt").read_text(encoding="utf-8"), "dirty\n")
+                    completed = subprocess.run(
+                        [sys.executable, str(CHECK), "--root", str(root), "--head-sha", head],
+                        capture_output=True,
+                        timeout=20,
+                    )
+                    parsed = json.loads(completed.stdout)
+                    self.assertEqual(completed.returncode, 1)
+                    self.assertEqual(parsed["result"], "NOT_ADMITTED")
+                    self.assertIs(parsed["worktree_dirty"], True)
+                    self.assertTrue(any(item["finding"] == "dirty_worktree" for item in parsed["findings"]))
+                    self.assertIs(parsed["s2_admitted"], False)
+                    self.assertEqual(completed.stderr, b"")
+                    write(root / "tracked.txt", "clean\n")
+                    completed = subprocess.run(
+                        [sys.executable, str(CHECK), "--root", str(root), "--head-sha", head],
+                        capture_output=True,
+                        timeout=20,
+                    )
+                    parsed = json.loads(completed.stdout)
+                    self.assertEqual(completed.returncode, 1)
+                    self.assertIs(parsed["worktree_dirty"], False)
+                    self.assertFalse(any(item["finding"] == "dirty_worktree" for item in parsed["findings"]))
+                    self.assertEqual(completed.stderr, b"")
+
+    def test_submodule_clean_filter_does_not_hide_dirty_worktree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            sub = base / "sub"
+            sub.mkdir()
+            init_repo(sub)
+            write(sub / ".gitattributes", "s.txt filter=hide\n")
+            write(sub / "s.txt", "clean\n")
+            subprocess.run(
+                ["git", "-C", str(sub), "config", "filter.hide.clean", "sed s/dirty/clean/"],
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "-C", str(sub), "config", "filter.hide.smudge", "cat"],
+                check=True,
+                capture_output=True,
+            )
+            sub_head = commit_all(sub, "sub")
+            root = base / "root"
+            root.mkdir()
+            init_repo(root)
+            subprocess.run(
+                ["git", "clone", str(sub), str(root / "mod")],
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "-C", str(root / "mod"), "config", "filter.hide.clean", "sed s/dirty/clean/"],
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "-C", str(root / "mod"), "config", "filter.hide.smudge", "cat"],
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "-C", str(root), "update-index", "--add", "--cacheinfo", f"160000,{sub_head},mod"],
+                check=True,
+                capture_output=True,
+            )
+            write(root / ".gitmodules", "[submodule \"mod\"]\n\tpath = mod\n\turl = ./mod\n")
+            head = commit_all(root, "gitlink")
+            completed = subprocess.run(
+                [sys.executable, str(CHECK), "--root", str(root), "--head-sha", head],
+                capture_output=True,
+                timeout=20,
+            )
+            parsed = json.loads(completed.stdout)
+            self.assertEqual(completed.returncode, 1)
+            self.assertIs(parsed["worktree_dirty"], False)
+            self.assertFalse(any(item["finding"] == "dirty_worktree" for item in parsed["findings"]))
+            self.assertEqual(completed.stderr, b"")
+            write(root / "mod" / "s.txt", "dirty\n")
+            status = subprocess.run(
+                ["git", "-C", str(root), "status", "--porcelain", "--untracked-files=all"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(status.stdout, "")
+            self.assertEqual((root / "mod" / "s.txt").read_text(encoding="utf-8"), "dirty\n")
+            completed = subprocess.run(
+                [sys.executable, str(CHECK), "--root", str(root), "--head-sha", head],
+                capture_output=True,
+                timeout=20,
+            )
+            parsed = json.loads(completed.stdout)
+            self.assertEqual(completed.returncode, 1)
+            self.assertEqual(parsed["result"], "NOT_ADMITTED")
+            self.assertIs(parsed["worktree_dirty"], True)
+            self.assertTrue(any(item["finding"] == "dirty_worktree" for item in parsed["findings"]))
+            self.assertIs(parsed["s2_admitted"], False)
+            self.assertEqual(completed.stderr, b"")
+
     def test_fifo_loader_files_exit_five(self):
         loop = CHECK.parents[1] / "loop_closure"
         for name in ("detect.py", "map_coverage.py"):
