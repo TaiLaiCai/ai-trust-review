@@ -199,6 +199,19 @@ def symlink_under_root(root, path):
     return False
 
 
+def symlink_parent_under_root(root, path):
+    """True if a parent directory from root to path is a symlink.
+
+    The last component may itself be a tracked symlink. A parent symlink is
+    not followed when deciding whether the worktree still matches HEAD.
+    """
+    root = Path(root)
+    parent = Path(path).parent
+    if parent == root:
+        return False
+    return symlink_under_root(root, parent)
+
+
 def is_regular_public_file(root, path):
     if symlink_under_root(root, path):
         return False
@@ -445,6 +458,8 @@ def index_flags_hide_change(root):
             continue
         relative = os.fsdecode(record[2:])
         path = Path(root) / relative
+        if symlink_parent_under_root(root, path):
+            return True
         mode = lstat_mode(path)
         if mode is None:
             return True
@@ -613,6 +628,8 @@ def filter_hide_change(root):
             if attr != b"filter":
                 continue
             path = Path(root) / relative
+            if symlink_parent_under_root(root, path):
+                return True
             mode = lstat_mode(path)
             if mode is None:
                 return True
@@ -642,6 +659,8 @@ def filter_hide_change(root):
         if mode != b"160000" or stage != b"0":
             continue
         path = Path(root) / os.fsdecode(raw_path)
+        if symlink_parent_under_root(root, path):
+            return True
         if not path.is_dir():
             continue
         top = git_worktree_root(path)
@@ -680,6 +699,8 @@ def raw_bytes_hide_change(root):
             continue
         relative = os.fsdecode(raw_path)
         path = Path(root) / relative
+        if symlink_parent_under_root(root, path):
+            return True
         if mode == b"160000":
             if not path.is_dir():
                 return True
@@ -730,6 +751,8 @@ def gitlink_hide_change(root):
             continue
         relative = os.fsdecode(raw_path)
         path = Path(root) / relative
+        if symlink_parent_under_root(root, path):
+            return True
         if lstat_mode(path) is None:
             return True
         head_blob = git_bytes(
