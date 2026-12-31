@@ -72,6 +72,14 @@ GIT_LOCATION_ENV = (
     "GIT_INDEX_FILE",
     "GIT_PREFIX",
 )
+# Caller config can hide untracked files or inject an excludes file, so a
+# dirty --root would be reported clean. Repo-local .git/config and .gitignore stay.
+GIT_CONFIG_ENV = (
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_SYSTEM",
+)
 
 
 class InputError(ValueError):
@@ -284,8 +292,11 @@ def json_depth_exceeds(value, limit=MAX_JSON_DEPTH):
 
 def git_env():
     env = os.environ.copy()
-    for key in GIT_LOCATION_ENV:
+    for key in GIT_LOCATION_ENV + GIT_CONFIG_ENV:
         env.pop(key, None)
+    for key in list(env):
+        if key.startswith("GIT_CONFIG_KEY_") or key.startswith("GIT_CONFIG_VALUE_"):
+            env.pop(key, None)
     return env
 
 
@@ -314,7 +325,7 @@ def git_head(root):
 def worktree_dirty(root):
     try:
         completed = subprocess.run(
-            ["git", "-C", str(root), "status", "--porcelain"],
+            ["git", "-C", str(root), "status", "--porcelain", "--untracked-files=all"],
             check=False,
             capture_output=True,
             text=True,
