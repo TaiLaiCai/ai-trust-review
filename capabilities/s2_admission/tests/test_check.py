@@ -1139,6 +1139,67 @@ class AdmissionInventoryTest(unittest.TestCase):
             self.assertEqual(linked_parsed["result"], "NOT_ADMITTED")
             self.assertIs(linked_parsed["s2_admitted"], False)
 
+    def test_git_config_does_not_hide_dirty_worktree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "root"
+            root.mkdir()
+            head = init_repo(root)
+            (root / "dirty.txt").write_text("dirty\n", encoding="utf-8")
+            cases = []
+            count_env = os.environ.copy()
+            count_env["GIT_CONFIG_COUNT"] = "1"
+            count_env["GIT_CONFIG_KEY_0"] = "status.showUntrackedFiles"
+            count_env["GIT_CONFIG_VALUE_0"] = "no"
+            cases.append(("count-untracked", count_env))
+            outside = base / "outside"
+            outside.mkdir()
+            global_cfg = outside / "caller-global.gitconfig"
+            global_cfg.write_text("[status]\n\tshowUntrackedFiles = no\n", encoding="utf-8")
+            global_env = os.environ.copy()
+            global_env["GIT_CONFIG_GLOBAL"] = str(global_cfg)
+            cases.append(("global-untracked", global_env))
+            exclude = outside / "caller-exclude"
+            exclude.write_text("dirty.txt\n", encoding="utf-8")
+            exclude_env = os.environ.copy()
+            exclude_env["GIT_CONFIG_COUNT"] = "1"
+            exclude_env["GIT_CONFIG_KEY_0"] = "core.excludesFile"
+            exclude_env["GIT_CONFIG_VALUE_0"] = str(exclude)
+            cases.append(("count-excludes", exclude_env))
+            for name, env in cases:
+                with self.subTest(name=name):
+                    completed = subprocess.run(
+                        [sys.executable, str(CHECK), "--root", str(root), "--head-sha", head],
+                        capture_output=True,
+                        timeout=20,
+                        env=env,
+                    )
+                    parsed = json.loads(completed.stdout)
+                    self.assertEqual(completed.returncode, 1)
+                    self.assertEqual(parsed["result"], "NOT_ADMITTED")
+                    self.assertIs(parsed["worktree_dirty"], True)
+                    self.assertTrue(any(item["finding"] == "dirty_worktree" for item in parsed["findings"]))
+                    self.assertIs(parsed["s2_admitted"], False)
+                    self.assertEqual(completed.stderr, b"")
+            clean = base / "clean"
+            clean.mkdir()
+            clean_head = init_repo(clean)
+            clean_env = os.environ.copy()
+            clean_env["GIT_CONFIG_COUNT"] = "1"
+            clean_env["GIT_CONFIG_KEY_0"] = "status.showUntrackedFiles"
+            clean_env["GIT_CONFIG_VALUE_0"] = "no"
+            completed = subprocess.run(
+                [sys.executable, str(CHECK), "--root", str(clean), "--head-sha", clean_head],
+                capture_output=True,
+                timeout=20,
+                env=clean_env,
+            )
+            parsed = json.loads(completed.stdout)
+            self.assertEqual(completed.returncode, 1)
+            self.assertIs(parsed["worktree_dirty"], False)
+            self.assertFalse(any(item["finding"] == "dirty_worktree" for item in parsed["findings"]))
+            self.assertEqual(completed.stderr, b"")
+
     def test_fifo_loader_files_exit_five(self):
         loop = CHECK.parents[1] / "loop_closure"
         for name in ("detect.py", "map_coverage.py"):
