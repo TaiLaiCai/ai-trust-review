@@ -61,6 +61,17 @@ MAX_CHALLENGE_SCAN_DIRS = 4096
 MAX_CHALLENGE_SCAN_ENTRIES = 65536
 GIT_TIMEOUT_SECONDS = 30
 MAX_JSON_DEPTH = 64
+# git -C does not override these. A caller GIT_DIR can make rev-parse and
+# status describe another repository while inventory bytes still come from --root.
+GIT_LOCATION_ENV = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_INDEX_FILE",
+    "GIT_PREFIX",
+)
 
 
 class InputError(ValueError):
@@ -271,6 +282,13 @@ def json_depth_exceeds(value, limit=MAX_JSON_DEPTH):
     return False
 
 
+def git_env():
+    env = os.environ.copy()
+    for key in GIT_LOCATION_ENV:
+        env.pop(key, None)
+    return env
+
+
 def git_head(root):
     try:
         completed = subprocess.run(
@@ -279,6 +297,7 @@ def git_head(root):
             capture_output=True,
             text=True,
             timeout=GIT_TIMEOUT_SECONDS,
+            env=git_env(),
         )
     except subprocess.TimeoutExpired:
         raise InputError("git rev-parse HEAD timed out") from None
@@ -300,6 +319,7 @@ def worktree_dirty(root):
             capture_output=True,
             text=True,
             timeout=GIT_TIMEOUT_SECONDS,
+            env=git_env(),
         )
     except subprocess.TimeoutExpired:
         raise InputError("git status timed out") from None

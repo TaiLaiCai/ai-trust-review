@@ -54,7 +54,8 @@
         "test_unreadable_s2_03_files_keep_full_report",
         "test_deep_map_keeps_full_report",
         "test_fifo_loader_files_exit_five",
-        "test_hung_git_exits_five"
+        "test_hung_git_exits_five",
+        "test_git_dir_does_not_rebind_root"
       ],
       "measured_source": "producer self-run on shared TaiLaiCai account: python3 -m unittest discover -s capabilities/s2_admission/tests -v; independent rerun NOT_TESTED; no loop-map-receipt/v1; map SHA not pinned"
     },

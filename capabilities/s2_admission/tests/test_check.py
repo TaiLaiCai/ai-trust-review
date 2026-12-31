@@ -915,6 +915,69 @@ class AdmissionInventoryTest(unittest.TestCase):
                     self.assertEqual(completed.stderr, b"")
                     self.assertNotIn(b"Traceback", completed.stderr)
 
+    def test_git_dir_does_not_rebind_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "root"
+            other = base / "other"
+            root.mkdir()
+            other.mkdir()
+            head = init_repo(root)
+            other_head = init_repo(other)
+            write(other / "README.md", "other fixture\n")
+            other_head = commit_all(other, "other")
+            self.assertNotEqual(head, other_head)
+            (other / "README.md").write_text("dirty other\n", encoding="utf-8")
+            env = os.environ.copy()
+            env["GIT_DIR"] = str(other / ".git")
+            env["GIT_WORK_TREE"] = str(other)
+            mismatched = subprocess.run(
+                [sys.executable, str(CHECK), "--root", str(root), "--head-sha", other_head],
+                capture_output=True,
+                timeout=20,
+                env=env,
+            )
+            parsed = json.loads(mismatched.stdout)
+            self.assertEqual(mismatched.returncode, 1)
+            self.assertEqual(parsed["result"], "NOT_ADMITTED")
+            self.assertEqual(parsed["head_sha"], head)
+            self.assertEqual(parsed["expected_head_sha"], other_head)
+            self.assertIs(parsed["worktree_dirty"], False)
+            self.assertTrue(any(item["finding"] == "stale_head_sha" for item in parsed["findings"]))
+            self.assertIs(parsed["s2_admitted"], False)
+            self.assertIsNone(parsed["evidence_stage"])
+            self.assertIsNone(parsed["effective_stage"])
+            self.assertEqual(set(parsed["gates"]), set(admission.GATES))
+            matched = subprocess.run(
+                [sys.executable, str(CHECK), "--root", str(root), "--head-sha", head],
+                capture_output=True,
+                timeout=20,
+                env=env,
+            )
+            matched_parsed = json.loads(matched.stdout)
+            self.assertEqual(matched.returncode, 1)
+            self.assertEqual(matched_parsed["head_sha"], head)
+            self.assertIs(matched_parsed["worktree_dirty"], False)
+            self.assertFalse(any(item["finding"] == "stale_head_sha" for item in matched_parsed["findings"]))
+            self.assertEqual(matched.stderr, b"")
+            linked = base / "linked"
+            subprocess.run(
+                ["git", "-C", str(root), "worktree", "add", "--detach", str(linked)],
+                check=True,
+                capture_output=True,
+            )
+            linked_head = git_head(linked)
+            linked_run = subprocess.run(
+                [sys.executable, str(CHECK), "--root", str(linked), "--head-sha", linked_head],
+                capture_output=True,
+                timeout=20,
+            )
+            linked_parsed = json.loads(linked_run.stdout)
+            self.assertEqual(linked_run.returncode, 1)
+            self.assertEqual(linked_parsed["head_sha"], linked_head)
+            self.assertEqual(linked_parsed["result"], "NOT_ADMITTED")
+            self.assertIs(linked_parsed["s2_admitted"], False)
+
     def test_fifo_loader_files_exit_five(self):
         loop = CHECK.parents[1] / "loop_closure"
         for name in ("detect.py", "map_coverage.py"):
