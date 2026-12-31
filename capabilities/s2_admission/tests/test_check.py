@@ -337,6 +337,36 @@ class AdmissionInventoryTest(unittest.TestCase):
             self.assertIs(parsed["s2_admitted"], False)
             self.assertNotIn("codec", out.decode())
 
+    def test_unreadable_s2_03_files_keep_full_report(self):
+        cases = (
+            ("detect", "capabilities/loop_closure/detect.py", b"", "BLOCKED", "detector_component_unreadable"),
+            ("detect-big", "capabilities/loop_closure/detect.py", b"x" * (1024 * 1024 + 1), "BLOCKED", "detector_component_unreadable"),
+            ("history", "control/loop_status/history.py", b"", "BLOCKED", "detector_component_unreadable"),
+            ("readme", "capabilities/loop_closure/README.md", b"", "NOT_TESTED", "loop_closure_readme_unreadable"),
+            ("readme-big", "capabilities/loop_closure/README.md", b"x" * (1024 * 1024 + 1), "NOT_TESTED", "loop_closure_readme_unreadable"),
+        )
+        for label, rel, raw, status, reason in cases:
+            with self.subTest(label=label):
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    init_repo(root)
+                    write(root / "watch" / "s1-ruling-checklist.md", "S1-01～08 仍未闭合。\n")
+                    write(root / "capabilities" / "loop_closure" / "detect.py", "# detect\n")
+                    write(root / "control" / "loop_status" / "history.py", "# history\n")
+                    write(root / "capabilities" / "loop_closure" / "README.md", "LS-6 仍未实现。\n")
+                    target = root / rel
+                    target.write_bytes(raw)
+                    head = commit_all(root)
+                    code, out = admission.assess(root, head)
+                    parsed = json.loads(out)
+                    self.assertEqual(code, 1)
+                    self.assertEqual(parsed["result"], "NOT_ADMITTED")
+                    self.assertEqual(set(parsed["gates"]), set(admission.GATES))
+                    self.assertEqual(parsed["gates"]["S2-03"]["status"], status)
+                    self.assertIn(reason, parsed["gates"]["S2-03"]["reasons"])
+                    self.assertIs(parsed["s2_admitted"], False)
+                    self.assertNotIn("expected bounded", out.decode())
+
     def test_missing_open_gate_sentence_is_not_closure(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

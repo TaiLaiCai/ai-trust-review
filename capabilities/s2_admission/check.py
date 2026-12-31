@@ -419,19 +419,28 @@ def inventory_s2_03(root):
     history = root / "control" / "loop_status" / "history.py"
     if not is_regular_public_file(root, detect) or not is_regular_public_file(root, history):
         return gate("BLOCKED", ["detector_component_absent"])
-    evidence["loop_closure_detect_sha256"] = sha256_bytes(read_bounded(detect, root))
-    evidence["loop_status_history_sha256"] = sha256_bytes(read_bounded(history, root))
+    try:
+        detect_raw = read_bounded(detect, root)
+        history_raw = read_bounded(history, root)
+    except InputError:
+        return gate("BLOCKED", ["detector_component_unreadable"])
+    evidence["loop_closure_detect_sha256"] = sha256_bytes(detect_raw)
+    evidence["loop_status_history_sha256"] = sha256_bytes(history_raw)
     readme = root / "capabilities" / "loop_closure" / "README.md"
     if is_regular_public_file(root, readme):
-        raw = read_bounded(readme, root)
-        evidence["loop_closure_readme_sha256"] = sha256_bytes(raw)
         try:
-            text = raw.decode("utf-8")
-        except UnicodeDecodeError:
-            reasons.append("loop_closure_readme_not_utf8")
+            raw = read_bounded(readme, root)
+        except InputError:
+            reasons.append("loop_closure_readme_unreadable")
         else:
-            if "LS-6" in text and "仍未实现" in text:
-                reasons.append("loop_closure_records_ls6_unimplemented")
+            evidence["loop_closure_readme_sha256"] = sha256_bytes(raw)
+            try:
+                text = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                reasons.append("loop_closure_readme_not_utf8")
+            else:
+                if "LS-6" in text and "仍未实现" in text:
+                    reasons.append("loop_closure_records_ls6_unimplemented")
     return gate("NOT_TESTED", reasons, evidence)
 
 
