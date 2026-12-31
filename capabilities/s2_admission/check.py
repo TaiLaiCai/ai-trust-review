@@ -538,6 +538,8 @@ def flagged_gitlink_blob(path):
         return None
     if filter_hide_change(path):
         return None
+    if gitlink_hide_change(path):
+        return None
     return head
 
 
@@ -651,6 +653,8 @@ def gitlink_hide_change(root):
 
     submodule.<name>.ignore=all, .gitmodules ignore, and diff.ignoreSubmodules
     can keep porcelain empty while the submodule worktree or HEAD has changed.
+    Nested gitlinks are checked the same way, because a submodule can hide its
+    own submodule behind the same ignore settings.
     """
     listing = git_bytes(
         root,

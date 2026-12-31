@@ -1745,6 +1745,81 @@ class AdmissionInventoryTest(unittest.TestCase):
             self.assertIs(parsed["s2_admitted"], False)
             self.assertEqual(completed.stderr, b"")
 
+    def test_nested_submodule_ignore_does_not_hide_dirty_worktree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            inner = base / "inner"
+            inner.mkdir()
+            init_repo(inner)
+            write(inner / "i.txt", "i\n")
+            inner_head = commit_all(inner, "inner")
+            mid = base / "mid"
+            mid.mkdir()
+            init_repo(mid)
+            subprocess.run(
+                ["git", "clone", str(inner), str(mid / "inner")],
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "-C", str(mid), "update-index", "--add", "--cacheinfo", f"160000,{inner_head},inner"],
+                check=True,
+                capture_output=True,
+            )
+            write(mid / ".gitmodules", "[submodule \"inner\"]\n\tpath = inner\n\turl = ./inner\n\tignore = all\n")
+            mid_head = commit_all(mid, "nested")
+            root = base / "root"
+            root.mkdir()
+            init_repo(root)
+            subprocess.run(
+                ["git", "clone", str(mid), str(root / "mod")],
+                check=True,
+                capture_output=True,
+            )
+            if not (root / "mod" / "inner" / "i.txt").exists():
+                subprocess.run(
+                    ["git", "clone", str(inner), str(root / "mod" / "inner")],
+                    check=True,
+                    capture_output=True,
+                )
+            subprocess.run(
+                ["git", "-C", str(root), "update-index", "--add", "--cacheinfo", f"160000,{mid_head},mod"],
+                check=True,
+                capture_output=True,
+            )
+            write(root / ".gitmodules", "[submodule \"mod\"]\n\tpath = mod\n\turl = ./mod\n\tignore = all\n")
+            head = commit_all(root, "gitlink")
+            completed = subprocess.run(
+                [sys.executable, str(CHECK), "--root", str(root), "--head-sha", head],
+                capture_output=True,
+                timeout=20,
+            )
+            parsed = json.loads(completed.stdout)
+            self.assertEqual(completed.returncode, 1)
+            self.assertIs(parsed["worktree_dirty"], False)
+            self.assertFalse(any(item["finding"] == "dirty_worktree" for item in parsed["findings"]))
+            self.assertEqual(completed.stderr, b"")
+            write(root / "mod" / "inner" / "i.txt", "changed\n")
+            status = subprocess.run(
+                ["git", "-C", str(root), "status", "--porcelain", "--untracked-files=all"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(status.stdout, "")
+            completed = subprocess.run(
+                [sys.executable, str(CHECK), "--root", str(root), "--head-sha", head],
+                capture_output=True,
+                timeout=20,
+            )
+            parsed = json.loads(completed.stdout)
+            self.assertEqual(completed.returncode, 1)
+            self.assertEqual(parsed["result"], "NOT_ADMITTED")
+            self.assertIs(parsed["worktree_dirty"], True)
+            self.assertTrue(any(item["finding"] == "dirty_worktree" for item in parsed["findings"]))
+            self.assertIs(parsed["s2_admitted"], False)
+            self.assertEqual(completed.stderr, b"")
+
     def test_index_flags_do_not_hide_chmod(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
