@@ -349,7 +349,9 @@ def worktree_dirty(root):
         raise InputError("git status failed")
     if completed.stdout.strip():
         return True
-    return index_flags_hide_change(root)
+    if index_flags_hide_change(root):
+        return True
+    return filter_hide_change(root)
 
 
 def git_bytes(root, args, timeout_reason, fail_reason):
@@ -479,7 +481,114 @@ def flagged_gitlink_blob(path):
         return None
     if index_flags_hide_change(path):
         return None
+    if filter_hide_change(path):
+        return None
     return head
+
+
+def git_worktree_root(path):
+    """Return the worktree root for path, or None when git cannot name one."""
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(path), "rev-parse", "--show-toplevel"],
+            check=False,
+            capture_output=True,
+            timeout=GIT_TIMEOUT_SECONDS,
+            env=git_env(),
+        )
+    except subprocess.TimeoutExpired:
+        raise InputError("git rev-parse timed out") from None
+    except OSError:
+        return None
+    if completed.returncode != 0:
+        return None
+    top = completed.stdout.strip()
+    if not top:
+        return None
+    return Path(os.fsdecode(top))
+
+
+def filter_hide_change(root):
+    """True when a clean filter hides a tracked byte change.
+
+    git status hashes the filtered bytes, so a worktree file can differ from
+    HEAD while porcelain stays empty. Evidence bytes are the raw worktree
+    bytes, so those paths are compared without filters. git check-attr writes
+    the same words for a missing filter and for a driver named unset or
+    unspecified, so --all is used: it lists filter only when the attribute is
+    set. Submodule worktrees are checked the same way.
+    """
+    listing = git_bytes(
+        root,
+        ["ls-files", "-z"],
+        "git ls-files timed out",
+        "git ls-files failed",
+    )
+    paths = [record for record in listing.split(b"\0") if record]
+    if paths:
+        try:
+            completed = subprocess.run(
+                ["git", "-C", str(root), "check-attr", "-z", "--all", "--stdin"],
+                check=False,
+                capture_output=True,
+                input=b"\0".join(paths) + b"\0",
+                timeout=GIT_TIMEOUT_SECONDS,
+                env=git_env(),
+            )
+        except subprocess.TimeoutExpired:
+            raise InputError("git check-attr timed out") from None
+        except OSError as error:
+            raise InputError(f"git check-attr failed: {error}") from error
+        if completed.returncode != 0:
+            raise InputError("git check-attr failed")
+        fields = completed.stdout.split(b"\0")
+        if fields and fields[-1] == b"":
+            fields = fields[:-1]
+        if len(fields) % 3 != 0:
+            raise InputError("git check-attr output is malformed")
+        for index in range(0, len(fields), 3):
+            relative = os.fsdecode(fields[index])
+            attr = fields[index + 1]
+            if attr != b"filter":
+                continue
+            path = Path(root) / relative
+            mode = lstat_mode(path)
+            if mode is None:
+                return True
+            head_blob = git_bytes(
+                root,
+                ["rev-parse", f"HEAD:{relative}"],
+                "git rev-parse timed out",
+                "git rev-parse HEAD path failed",
+            ).strip()
+            worktree_blob = flagged_worktree_blob(root, path, relative, mode)
+            if worktree_blob is None or worktree_blob != head_blob:
+                return True
+    staged = git_bytes(
+        root,
+        ["ls-files", "-s", "-z"],
+        "git ls-files timed out",
+        "git ls-files failed",
+    )
+    for record in staged.split(b"\0"):
+        if not record:
+            continue
+        try:
+            meta, raw_path = record.split(b"\t", 1)
+            mode, _recorded, stage = meta.split(b" ")
+        except ValueError:
+            raise InputError("git ls-files -s output is malformed") from None
+        if mode != b"160000" or stage != b"0":
+            continue
+        path = Path(root) / os.fsdecode(raw_path)
+        if not path.is_dir():
+            continue
+        top = git_worktree_root(path)
+        if top is None or top.resolve() != path.resolve():
+            continue
+        if filter_hide_change(path):
+            return True
+    return False
 
 
 def gate(status, reasons, evidence=None):
