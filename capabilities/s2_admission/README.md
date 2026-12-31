@@ -23,7 +23,7 @@ python3 -m unittest discover -s capabilities/s2_admission/tests -v
 | 0 | PENDING_OWNER_RULING | 保留给后续版本：八项都标成 EVIDENCE_PRESENT 时仍待主人裁定。本版不可达 |
 | 1 | NOT_ADMITTED | 至少一项未满足，或 head 过期，或工作树相对 HEAD 不干净 |
 | 2 | 用法错误 | 缺参数 |
-| 5 | INPUT_ERROR | 根目录、SHA、git HEAD 或 `git status` 不可用，或这两条 git 命令超过 30 秒；`--root` 最后一段是符号链接；或清单、检测器等盘点所读公开文件无法按 1MiB 上限读取；或同树 `map_coverage.py` / `detect.py` 不是普通文件；或 `--version` 所读 `check.py` 不是普通文件。单张 `feature-map.json` 读失败记入 S2-02，保留整份报告 |
+| 5 | INPUT_ERROR | 根目录、SHA、git HEAD 或 `git status` 不可用，或这两条 git 命令超过 30 秒；`--root` 最后一段是符号链接；或同树 `map_coverage.py` / `detect.py` 不是普通文件；或 `--version` 所读 `check.py` 不是普通文件。清单为空、超过 1MiB、无法按上限读取或不是 UTF-8 时，记入 S2-01 并保留整份报告，进程退出 1。`detect.py`、`history.py` 或 `loop_closure/README.md` 为空、超过 1MiB 或无法按上限读取时，记入 S2-03 并保留整份报告，进程退出 1。单张 `feature-map.json` 读失败、嵌套超过 64 层，或 map_coverage 退出 5 时，记入 S2-02，保留整份报告，进程退出 1 |
 
 ## 各项怎么判
 

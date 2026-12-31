@@ -383,6 +383,28 @@ class AdmissionInventoryTest(unittest.TestCase):
                     self.assertIs(parsed["s2_admitted"], False)
                     self.assertNotIn("expected bounded", out.decode())
 
+    def test_readme_exit_table_keeps_unreadable_public_files_on_exit_one(self):
+        readme = (CHECK.parent / "README.md").read_text(encoding="utf-8")
+        self.assertNotIn("清单、检测器等盘点所读公开文件无法按 1MiB 上限读取", readme)
+        self.assertIn("清单为空、超过 1MiB、无法按上限读取或不是 UTF-8 时，记入 S2-01 并保留整份报告，进程退出 1", readme)
+        self.assertIn("`detect.py`、`history.py` 或 `loop_closure/README.md` 为空、超过 1MiB 或无法按上限读取时，记入 S2-03 并保留整份报告，进程退出 1", readme)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_repo(root)
+            checklist = root / "watch" / "s1-ruling-checklist.md"
+            checklist.parent.mkdir(parents=True, exist_ok=True)
+            checklist.write_bytes(b"")
+            head = commit_all(root)
+            code, out, err = run_cli(["--root", str(root), "--head-sha", head])
+            parsed = json.loads(out)
+            self.assertEqual(code, 1)
+            self.assertEqual(parsed["result"], "NOT_ADMITTED")
+            self.assertEqual(set(parsed["gates"]), set(admission.GATES))
+            self.assertEqual(parsed["gates"]["S2-01"]["status"], "BLOCKED")
+            self.assertIn("s1_checklist_unreadable", parsed["gates"]["S2-01"]["reasons"])
+            self.assertIs(parsed["s2_admitted"], False)
+            self.assertEqual(err, b"")
+
     def test_non_utf8_loop_readme_keeps_full_report(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
