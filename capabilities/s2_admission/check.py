@@ -359,8 +359,9 @@ def worktree_dirty(root):
     except OSError as error:
         raise InputError(f"git status failed: {error}") from error
     if completed.returncode != 0:
-        # git status exits 128 when a gitlink path is a symlink. The index can
-        # still be listed, and that path is dirty, so keep the full report.
+        # git status exits 128 when a gitlink path, including a nested one, is a
+        # symlink. The index can still be listed, and that path is dirty, so
+        # keep the full report.
         try:
             if gitlink_not_real_directory(root):
                 return True
@@ -757,8 +758,15 @@ def gitlink_not_real_directory(root):
         if mode != b"160000" or stage != b"0":
             continue
         path = Path(root) / os.fsdecode(raw_path)
+        if symlink_parent_under_root(root, path):
+            return True
         mode_now = lstat_mode(path)
         if mode_now is None or not stat.S_ISDIR(mode_now):
+            return True
+        top = git_worktree_root(path)
+        if top is None or top.resolve() != path.resolve():
+            continue
+        if gitlink_not_real_directory(path):
             return True
     return False
 
