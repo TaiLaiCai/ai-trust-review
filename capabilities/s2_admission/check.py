@@ -59,6 +59,7 @@ CHALLENGE_DIR_NAMES = frozenset({
 # 跟随目录符号链接后必须有上限，避免别名指向宿主大树时扫描停不下来。
 MAX_CHALLENGE_SCAN_DIRS = 4096
 MAX_CHALLENGE_SCAN_ENTRIES = 65536
+GIT_TIMEOUT_SECONDS = 30
 
 
 class InputError(ValueError):
@@ -261,7 +262,10 @@ def git_head(root):
             check=False,
             capture_output=True,
             text=True,
+            timeout=GIT_TIMEOUT_SECONDS,
         )
+    except subprocess.TimeoutExpired:
+        raise InputError("git rev-parse HEAD timed out") from None
     except OSError as error:
         raise InputError(f"git rev-parse failed: {error}") from error
     if completed.returncode != 0:
@@ -279,7 +283,10 @@ def worktree_dirty(root):
             check=False,
             capture_output=True,
             text=True,
+            timeout=GIT_TIMEOUT_SECONDS,
         )
+    except subprocess.TimeoutExpired:
+        raise InputError("git status timed out") from None
     except OSError as error:
         raise InputError(f"git status failed: {error}") from error
     if completed.returncode != 0:
