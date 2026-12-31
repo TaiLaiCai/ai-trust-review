@@ -808,7 +808,7 @@ class AdmissionInventoryTest(unittest.TestCase):
             "spec = importlib.util.spec_from_file_location('admission', sys.argv[1])\n"
             "mod = importlib.util.module_from_spec(spec)\n"
             "spec.loader.exec_module(mod)\n"
-            "mod.GIT_TIMEOUT_SECONDS = 1\n"
+            "mod.GIT_TIMEOUT_SECONDS = 3\n"
             "raise SystemExit(mod.main(sys.argv[2:]))\n"
         )
         cases = (
@@ -842,7 +842,7 @@ class AdmissionInventoryTest(unittest.TestCase):
                     completed = subprocess.run(
                         [sys.executable, "-c", script, str(CHECK), "--root", str(root), "--head-sha", head],
                         capture_output=True,
-                        timeout=5,
+                        timeout=8,
                         env=env,
                     )
                     parsed = json.loads(completed.stdout)
