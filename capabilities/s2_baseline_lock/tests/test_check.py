@@ -1690,6 +1690,60 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_color_hsl_100_ruling_blocks(self):
+        checklist = self.write(
+            "color-hsl-100-ruling.md",
+            '清单备注。\n<div style="color:hsl(0,0%,100%)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_color_hsl_100_spaced_ruling_blocks(self):
+        checklist = self.write(
+            "color-hsl-100-spaced-ruling.md",
+            '清单备注。\n<div style="color:hsl(0, 0%, 100%)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_color_hsl_100_modern_ruling_blocks(self):
+        checklist = self.write(
+            "color-hsl-100-modern-ruling.md",
+            '清单备注。\n<div style="color:hsl(0 0% 100%)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_color_hsla_100_1_ruling_blocks(self):
+        checklist = self.write(
+            "color-hsla-100-1-ruling.md",
+            '清单备注。\n<div style="color:hsla(0,0%,100%,1)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_color_hsl_slash_1_ruling_blocks(self):
+        checklist = self.write(
+            "color-hsl-slash-1-ruling.md",
+            '清单备注。\n<div style="color:hsl(0 0% 100% / 1)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_color_hsl_sat_100_light_100_ruling_blocks(self):
+        checklist = self.write(
+            "color-hsl-sat-100-light-100-ruling.md",
+            '清单备注。\n<div style="color:hsl(0,100%,100%)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_color_hex_0000_ruling_blocks(self):
         checklist = self.write(
             "color-hex-0000-ruling.md",
@@ -3494,6 +3548,33 @@ class TestStructuredGrammar(BaselineCase):
         checklist = self.write(
             "visible-ruling-plus-color-rgb-white.md",
             '<div style="color:rgb(255,255,255)">清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_color_hsl_50_ruling_still_counts(self):
+        checklist = self.write(
+            "color-hsl-50-ruling.md",
+            '清单备注。\n<div style="color:hsl(0,0%,50%)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_color_hsl_99_ruling_still_counts(self):
+        checklist = self.write(
+            "color-hsl-99-ruling.md",
+            '清单备注。\n<div style="color:hsl(0,0%,99%)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_color_hsl_white_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-color-hsl-white.md",
+            '<div style="color:hsl(0,0%,100%)">清单备注。</div>\n'
             + ruling_line() + "\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)

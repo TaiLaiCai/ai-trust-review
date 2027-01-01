@@ -801,12 +801,80 @@ def _functional_rgb_opaque_white(value):
     return False
 
 
+def _hsl_hue_token(token):
+    """True when an hsl hue token is a number, optionally with an angle unit."""
+    token = token.strip().lower()
+    for unit in ("deg", "grad", "rad", "turn"):
+        if token.endswith(unit):
+            token = token[:-len(unit)]
+            break
+    try:
+        float(token)
+        return True
+    except ValueError:
+        return False
+
+
+def _hsl_percent_token(token):
+    """True when an hsl saturation or lightness token is a percentage."""
+    token = token.strip()
+    if not token.endswith("%"):
+        return False
+    try:
+        float(token[:-1])
+        return True
+    except ValueError:
+        return False
+
+
+def _hsl_lightness_is_full(token):
+    """True when hsl lightness is 100%."""
+    token = token.strip()
+    if not token.endswith("%"):
+        return False
+    try:
+        return float(token[:-1]) == 100.0
+    except ValueError:
+        return False
+
+
+def _functional_hsl_opaque_white(value):
+    """True when hsl()/hsla() has lightness 100% and opaque alpha."""
+    value = value.strip().lower()
+    for name in ("hsla(", "hsl("):
+        if not (value.startswith(name) and value.endswith(")")):
+            continue
+        inner = value[len(name):-1].strip()
+        alpha = None
+        if "/" in inner:
+            inner, alpha = (part.strip() for part in inner.rsplit("/", 1))
+        if "," in inner:
+            parts = [part.strip() for part in inner.split(",")]
+        else:
+            parts = inner.split()
+        if alpha is None and len(parts) == 4:
+            alpha = parts[3]
+            parts = parts[:3]
+        if len(parts) != 3:
+            return False
+        if not (
+            _hsl_hue_token(parts[0])
+            and _hsl_percent_token(parts[1])
+            and _hsl_lightness_is_full(parts[2])
+        ):
+            return False
+        if alpha is None:
+            return True
+        return _alpha_is_opaque(alpha)
+    return False
+
+
 def _color_is_opaque_white(value):
     """True when color is opaque white, which disappears on a white page."""
     value = value.strip().lower()
     if value in ("white", "#fff", "#ffffff"):
         return True
-    return _functional_rgb_opaque_white(value)
+    return _functional_rgb_opaque_white(value) or _functional_hsl_opaque_white(value)
 
 
 def _scale_declaration(style):
