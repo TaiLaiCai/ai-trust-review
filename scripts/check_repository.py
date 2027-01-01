@@ -246,7 +246,14 @@ def main():
             if "://" in target or target.startswith("#"):
                 continue
             target = target.split("#")[0]
-            assert (path.parent / target).is_file(), f"{path}: missing {target}"
+            linked = path.parent / target
+            try:
+                mode = os.lstat(linked).st_mode
+            except OSError:
+                raise AssertionError(f"{path}: missing {target}") from None
+            if stat.S_ISLNK(mode):
+                raise AssertionError(f"{path}: refusing symlink link target {target}")
+            assert stat.S_ISREG(mode), f"{path}: missing {target}"
     check_capability_feature_maps()
     check_capability_index()
     print("PASS: repository structure and standard contracts; runtime trust review NOT_TESTED")
