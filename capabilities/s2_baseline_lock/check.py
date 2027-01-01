@@ -856,6 +856,17 @@ def _css_length_is_zero(value):
     return number is not None and number == 0.0
 
 
+def _css_px_height_unpainted(value):
+    """True when height is 0, or a px length below 3 that Chrome does not paint."""
+    if _css_length_is_zero(value):
+        return True
+    stripped = value.strip().lower()
+    if not stripped.endswith("px"):
+        return False
+    number = _css_length_number(stripped)
+    return number is not None and 0.0 < number < 3.0
+
+
 def _css_length_is_positive(value):
     """True when a CSS length is numerically greater than 0."""
     number = _css_length_number(value)
@@ -1192,8 +1203,8 @@ def _style_hides(style):
     if _alpha_is_zero(declarations.get("zoom", "")):
         return True
     if declarations.get("overflow") in ("hidden", "clip") and (
-        _css_length_is_zero(declarations.get("max-height", ""))
-        or _css_length_is_zero(declarations.get("height", ""))
+        _css_px_height_unpainted(declarations.get("max-height", ""))
+        or _css_px_height_unpainted(declarations.get("height", ""))
         or _css_length_is_zero(declarations.get("max-width", ""))
         or _css_length_is_zero(declarations.get("width", ""))
         or _css_length_is_zero(declarations.get("line-height", ""))
@@ -1211,14 +1222,14 @@ def _style_hides(style):
     ):
         return True
     if declarations.get("overflow-x") == "hidden" and (
-        _css_length_is_zero(declarations.get("height", ""))
-        or _css_length_is_zero(declarations.get("max-height", ""))
+        _css_px_height_unpainted(declarations.get("height", ""))
+        or _css_px_height_unpainted(declarations.get("max-height", ""))
         or _css_length_is_zero(declarations.get("line-height", ""))
     ):
         return True
     if declarations.get("overflow-y") in ("hidden", "clip") and (
-        _css_length_is_zero(declarations.get("height", ""))
-        or _css_length_is_zero(declarations.get("max-height", ""))
+        _css_px_height_unpainted(declarations.get("height", ""))
+        or _css_px_height_unpainted(declarations.get("max-height", ""))
         or _css_length_is_zero(declarations.get("line-height", ""))
     ):
         return True
