@@ -1420,6 +1420,69 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_transform_translatex_neg_100vw_ruling_blocks(self):
+        checklist = self.write(
+            "transform-translatex-neg-100vw-ruling.md",
+            '清单备注。\n<div style="transform:translateX(-100vw)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_transform_translatey_neg_100vh_ruling_blocks(self):
+        checklist = self.write(
+            "transform-translatey-neg-100vh-ruling.md",
+            '清单备注。\n<div style="transform:translateY(-100vh)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_transform_translate_neg_100vw_ruling_blocks(self):
+        checklist = self.write(
+            "transform-translate-neg-100vw-ruling.md",
+            '清单备注。\n<div style="transform:translate(-100vw)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_translate_property_neg_100vw_ruling_blocks(self):
+        checklist = self.write(
+            "translate-property-neg-100vw-ruling.md",
+            '清单备注。\n<div style="translate:-100vw">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_translate_property_neg_100vh_ruling_blocks(self):
+        checklist = self.write(
+            "translate-property-neg-100vh-ruling.md",
+            '清单备注。\n<div style="translate:0 -100vh">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_transform_translate3d_neg_100vw_ruling_blocks(self):
+        checklist = self.write(
+            "transform-translate3d-neg-100vw-ruling.md",
+            '清单备注。\n<div style="transform:translate3d(-100vw,0,0)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_transform_translatey_neg_100vw_ruling_blocks(self):
+        checklist = self.write(
+            "transform-translatey-neg-100vw-ruling.md",
+            '清单备注。\n<div style="transform:translateY(-100vw)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_position_relative_top_neg_9999_ruling_blocks(self):
         checklist = self.write(
             "position-relative-top-neg-9999-ruling.md",
@@ -3204,6 +3267,51 @@ class TestStructuredGrammar(BaselineCase):
             "position-relative-left-neg-10-ruling.md",
             '清单备注。\n<div style="position:relative;left:-10px">\n'
             + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_transform_translatex_neg_50vw_ruling_still_counts(self):
+        checklist = self.write(
+            "transform-translatex-neg-50vw-ruling.md",
+            '清单备注。\n<div style="transform:translateX(-50vw)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_transform_translatex_neg_10px_ruling_still_counts(self):
+        checklist = self.write(
+            "transform-translatex-neg-10px-ruling.md",
+            '清单备注。\n<div style="transform:translateX(-10px)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_transform_translatex_neg_100vh_ruling_still_counts(self):
+        checklist = self.write(
+            "transform-translatex-neg-100vh-ruling.md",
+            '清单备注。\n<div style="transform:translateX(-100vh)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_transform_translatex_0_ruling_still_counts(self):
+        checklist = self.write(
+            "transform-translatex-0-ruling.md",
+            '清单备注。\n<div style="transform:translateX(0)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_transform_translatex_neg_100vw_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-transform-translatex-neg-100vw.md",
+            '<div style="transform:translateX(-100vw)">清单备注。</div>\n'
+            + ruling_line() + "\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_locked_not_s2(code, out)

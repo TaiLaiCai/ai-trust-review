@@ -1529,6 +1529,78 @@ def _position_offset_hides(value):
     return (value.endswith("vw") or value.endswith("vh")) and number <= -100.0
 
 
+def _style_declaration(style, name):
+    """Return one declaration value with internal spaces kept."""
+    css = _css_unescape(_CSS_COMMENT.sub("", style)).lower().replace("!important", "")
+    for part in css.split(";"):
+        if ":" not in part:
+            continue
+        key, _, val = part.partition(":")
+        if re.sub(r"\s+", "", key) == name:
+            return re.sub(r"\s+", " ", val.strip())
+    return ""
+
+
+def _translate_axis_hides(token, axis):
+    """True when a translate shift moves the ruling fully off that axis."""
+    token = token.strip().lower()
+    number = _css_length_number(token)
+    if number is None or number > -100.0:
+        return False
+    if axis == "x":
+        return token.endswith("vw")
+    if axis == "y":
+        return token.endswith("vh") or token.endswith("vw")
+    return False
+
+
+def _translate_components_hide(parts):
+    """True when translate x or y components leave the viewport."""
+    if not parts:
+        return False
+    if _translate_axis_hides(parts[0], "x"):
+        return True
+    if len(parts) >= 2 and _translate_axis_hides(parts[1], "y"):
+        return True
+    return False
+
+
+def _split_translate_args(inner):
+    """Split translate() arguments on commas or spaces."""
+    inner = inner.strip()
+    if "," in inner:
+        return [part.strip() for part in inner.split(",") if part.strip()]
+    return inner.split()
+
+
+_TRANSLATE_FN = re.compile(
+    r"translate(3d|x|y)?\(([^)]*)\)"
+)
+
+
+def _transform_translate_hides(transform):
+    """True when transform translate functions move the ruling off-screen."""
+    transform = transform.strip().lower()
+    for match in _TRANSLATE_FN.finditer(transform):
+        kind = match.group(1) or ""
+        parts = _split_translate_args(match.group(2))
+        if kind == "x" and parts and _translate_axis_hides(parts[0], "x"):
+            return True
+        if kind == "y" and parts and _translate_axis_hides(parts[0], "y"):
+            return True
+        if kind in ("", "3d") and _translate_components_hide(parts):
+            return True
+    return False
+
+
+def _translate_property_hides(value):
+    """True when the translate property moves the ruling off-screen."""
+    value = value.strip().lower()
+    if not value or value == "none":
+        return False
+    return _translate_components_hide(value.split())
+
+
 def _functional_color_fully_transparent(value):
     """True when rgb()/rgba()/hsl()/hsla() has alpha 0."""
     value = value.strip()
@@ -1606,6 +1678,10 @@ def _style_hides(style):
             matched = re.search(r"-([0-9]+)", val)
             if matched and int(matched.group(1)) >= 999:
                 return True
+    if _transform_translate_hides(_style_declaration(style, "transform")):
+        return True
+    if _translate_property_hides(_style_declaration(style, "translate")):
+        return True
     if declarations.get("filter", "").startswith("opacity(0"):
         return True
     if declarations.get("-webkit-filter", "").startswith("opacity(0"):
