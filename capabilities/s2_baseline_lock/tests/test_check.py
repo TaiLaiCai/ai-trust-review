@@ -2014,6 +2014,24 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_color_canvas_ruling_blocks(self):
+        checklist = self.write(
+            "color-canvas-ruling.md",
+            '清单备注。\n<div style="color:canvas">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_webkit_fill_canvas_ruling_blocks(self):
+        checklist = self.write(
+            "webkit-fill-canvas-ruling.md",
+            '清单备注。\n<div style="color:black;-webkit-text-fill-color:canvas">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_color_hex_0000_ruling_blocks(self):
         checklist = self.write(
             "color-hex-0000-ruling.md",
@@ -3935,6 +3953,33 @@ class TestStructuredGrammar(BaselineCase):
         checklist = self.write(
             "visible-ruling-plus-color-oklch-white.md",
             '<div style="color:oklch(1 0 0)">清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_color_canvastext_ruling_still_counts(self):
+        checklist = self.write(
+            "color-canvastext-ruling.md",
+            '清单备注。\n<div style="color:canvastext">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_color_canvas_fill_black_ruling_still_counts(self):
+        checklist = self.write(
+            "color-canvas-fill-black-ruling.md",
+            '清单备注。\n<div style="color:canvas;-webkit-text-fill-color:black">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_color_canvas_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-color-canvas.md",
+            '<div style="color:canvas">清单备注。</div>\n'
             + ruling_line() + "\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
