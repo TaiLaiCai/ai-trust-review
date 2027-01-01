@@ -1582,6 +1582,51 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_webkit_text_fill_color_white_ruling_blocks(self):
+        checklist = self.write(
+            "webkit-text-fill-color-white-ruling.md",
+            '清单备注。\n<div style="-webkit-text-fill-color:white">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_webkit_text_fill_color_hex_fff_ruling_blocks(self):
+        checklist = self.write(
+            "webkit-text-fill-color-hex-fff-ruling.md",
+            '清单备注。\n<div style="-webkit-text-fill-color:#fff">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_webkit_text_fill_color_rgb_white_ruling_blocks(self):
+        checklist = self.write(
+            "webkit-text-fill-color-rgb-white-ruling.md",
+            '清单备注。\n<div style="-webkit-text-fill-color:rgb(255,255,255)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_webkit_text_fill_color_hsl_white_ruling_blocks(self):
+        checklist = self.write(
+            "webkit-text-fill-color-hsl-white-ruling.md",
+            '清单备注。\n<div style="-webkit-text-fill-color:hsl(0,0%,100%)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_color_black_webkit_fill_white_ruling_blocks(self):
+        checklist = self.write(
+            "color-black-webkit-fill-white-ruling.md",
+            '清单备注。\n<div style="color:black;-webkit-text-fill-color:white">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_webkit_filter_opacity_0_ruling_blocks(self):
         checklist = self.write(
             "webkit-filter-opacity-0-ruling.md",
@@ -3504,6 +3549,33 @@ class TestStructuredGrammar(BaselineCase):
             "webkit-text-fill-color-black-ruling.md",
             '清单备注。\n<div style="-webkit-text-fill-color:black">\n'
             + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_text_fill_color_white_ruling_still_counts(self):
+        checklist = self.write(
+            "text-fill-color-white-ruling.md",
+            '清单备注。\n<div style="text-fill-color:white">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_color_white_webkit_fill_black_ruling_still_counts(self):
+        checklist = self.write(
+            "color-white-webkit-fill-black-ruling.md",
+            '清单备注。\n<div style="color:white;-webkit-text-fill-color:black">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_webkit_text_fill_color_white_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-webkit-text-fill-color-white.md",
+            '<div style="-webkit-text-fill-color:white">清单备注。</div>\n'
+            + ruling_line() + "\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_locked_not_s2(code, out)

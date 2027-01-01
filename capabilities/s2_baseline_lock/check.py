@@ -926,6 +926,34 @@ def _color_declaration(style):
     return ""
 
 
+def _webkit_text_fill_declaration(style):
+    """Return -webkit-text-fill-color with internal spaces kept."""
+    css = _css_unescape(_CSS_COMMENT.sub("", style)).lower().replace("!important", "")
+    for part in css.split(";"):
+        if ":" not in part:
+            continue
+        key, _, val = part.partition(":")
+        if re.sub(r"\s+", "", key) == "-webkit-text-fill-color":
+            return re.sub(r"\s+", " ", val.strip())
+    return ""
+
+
+def _fill_overrides_color(fill):
+    """True when a webkit fill color paints the text and is not white."""
+    if not fill:
+        return False
+    stripped = re.sub(r"\s+", "", fill)
+    if stripped in ("transparent", "rgba(0,0,0,0)"):
+        return False
+    if _hex_color_fully_transparent(stripped):
+        return False
+    if _functional_color_fully_transparent(fill):
+        return False
+    if _color_is_opaque_white(fill):
+        return False
+    return True
+
+
 def _alpha_is_zero(token):
     """True when a CSS alpha token is numerically 0."""
     token = token.strip()
@@ -1278,13 +1306,16 @@ def _style_hides(style):
         return True
     if declarations.get("color") in ("transparent", "rgba(0,0,0,0)"):
         return True
-    if _color_is_opaque_white(_color_declaration(style)):
+    fill = _webkit_text_fill_declaration(style)
+    if _color_is_opaque_white(_color_declaration(style)) and not _fill_overrides_color(fill):
         return True
     if _hex_color_fully_transparent(declarations.get("color", "")):
         return True
     if _functional_color_fully_transparent(_color_declaration(style)):
         return True
     if declarations.get("-webkit-text-fill-color") in ("transparent", "rgba(0,0,0,0)"):
+        return True
+    if _color_is_opaque_white(_webkit_text_fill_declaration(style)):
         return True
     if declarations.get("text-fill-color") in ("transparent", "rgba(0,0,0,0)"):
         return True
