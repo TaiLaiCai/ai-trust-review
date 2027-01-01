@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Bootstrap checks only: this does not authenticate receipts or grade Bots."""
 import json
+import os
 import re
+import stat
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,6 +33,50 @@ CAPABILITY_INDEX_SPECS = (
         "capabilities/<name>/README.md",
     ),
 )
+
+
+def read_regular_text(path):
+    """Read one repository file. The last component must be a regular file.
+
+    Parent directories stay as found: on some hosts /tmp and /var are
+    symlinks, so refusing every ancestor would reject ordinary checkouts.
+    A FIFO or other non-regular file is refused without waiting for a writer.
+    """
+    path = Path(path)
+    try:
+        mode = os.lstat(path).st_mode
+    except OSError as error:
+        raise AssertionError(f"{path}: cannot read ({error.strerror})") from None
+    if stat.S_ISLNK(mode):
+        raise AssertionError(f"{path}: refusing symlink path")
+    if not stat.S_ISREG(mode):
+        raise AssertionError(f"{path}: path must be a regular file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as error:
+        raise AssertionError(f"{path}: cannot read ({error.strerror})") from None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise AssertionError(f"{path}: path must be a regular file")
+        chunks = []
+        while True:
+            try:
+                chunk = os.read(fd, 65536)
+            except BlockingIOError:
+                break
+            if not chunk:
+                break
+            chunks.append(chunk)
+        raw = b"".join(chunks)
+    except OSError as error:
+        raise AssertionError(f"{path}: cannot read ({error.strerror})") from None
+    finally:
+        os.close(fd)
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise AssertionError(f"{path}: not UTF-8") from None
 
 
 def require_valid_independent_verification(block, label):
@@ -72,10 +118,10 @@ def check_capability_feature_maps(root=ROOT):
     found = glob_capability_maps(root)
     assert found, "no capability feature maps found"
     for rel in found:
-        data = json.loads((root / rel).read_text())
+        data = json.loads(read_regular_text(root / rel))
         assert "independent_verification" in data, f"{rel}: missing independent_verification"
         require_valid_independent_verification(data["independent_verification"], rel)
-    review = json.loads((root / "capabilities/review_readonly/feature-map.json").read_text())
+    review = json.loads(read_regular_text(root / "capabilities/review_readonly/feature-map.json"))
     assert review["runtime_bot_integration"] == "NOT_TESTED"
     assert review["independent_acceptance"] == "NOT_TESTED"
     assert review["scope"] == REVIEW_READONLY_SCOPE
@@ -99,7 +145,7 @@ def check_capability_index(root=ROOT):
         )
     expected = set(caps)
     for rel, pattern, link_shape in CAPABILITY_INDEX_SPECS:
-        text = (root / rel).read_text(encoding="utf-8")
+        text = read_regular_text(root / rel)
         listed = pattern.findall(text)
         duplicates = sorted({name for name in listed if listed.count(name) > 1})
         assert not duplicates, (
@@ -119,7 +165,7 @@ def check_capability_index(root=ROOT):
 
 
 def main():
-    policy = json.loads((ROOT / "docs/standards/审查门槛.json").read_text())
+    policy = json.loads(read_regular_text(ROOT / "docs/standards/审查门槛.json"))
     assert policy["standard_version"] == "TRUST-REVIEW-1.0", "review standard-version changes explicitly"
     assert policy["automation"]["automatic_stage_upgrade_ceiling"] == 2
     assert policy["automation"]["automatic_enter_stage3_or_4_allowed"] is False
@@ -130,10 +176,10 @@ def main():
     assert policy["stages"]["3"]["min_shadow_days"] == 14
     assert policy["stages"]["4"]["min_healthy_ci_days"] == 30
     standards = ROOT / "docs/standards"
-    text06 = (standards / "06-Dune与CI上线门禁.md").read_text()
-    text00 = (standards / "00-入口与统一判定.md").read_text()
-    text02 = (standards / "02-阶段2-自证正确.md").read_text()
-    text03 = (standards / "03-阶段3-接收信号.md").read_text()
+    text06 = read_regular_text(standards / "06-Dune与CI上线门禁.md")
+    text00 = read_regular_text(standards / "00-入口与统一判定.md")
+    text02 = read_regular_text(standards / "02-阶段2-自证正确.md")
+    text03 = read_regular_text(standards / "03-阶段3-接收信号.md")
     assert "M2要求连续7个自然日" in text06
     assert "M2要求连续14个自然日" not in text06
     assert "检测器审阅、7天CI、持久触发实测" in text06
@@ -143,23 +189,23 @@ def main():
     assert "阶段 3：14 天、100 个真实影子信号" in text00
     assert "CI连续7天" in text02
     assert "连续14个自然日" in text03
-    manifest = json.loads((standards / "source-manifest.json").read_text())
+    manifest = json.loads(read_regular_text(standards / "source-manifest.json"))
     assert manifest["original_source_sha256"]["06-Dune与CI上线门禁.md"] == (
         "53c46caa23555f96f0cf3ca8c23ee290574c308c266d3503d4de6570c28772ec"
     )
-    workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+    workflow = read_regular_text(ROOT / ".github/workflows/ci.yml")
     assert "M2 窗口：连续 7 个自然日" in workflow
     assert "cron: '0 3 * * *'" in workflow
     assert "连续 14 个自然日" not in workflow
     for stage, spec in policy["stages"].items():
-        text = (ROOT / "docs/standards" / spec["file"]).read_text()
+        text = read_regular_text(ROOT / "docs/standards" / spec["file"])
         ids = re.findall(r"^\| (S\d-\d\d) \|", text, re.MULTILINE)
         assert ids == spec["gates"], f"stage {stage}: gate IDs differ"
         assert len(ids) == 8 and len(set(ids)) == 8
     for path in ROOT.rglob("*.md"):
         if ".git" in path.parts:
             continue
-        text = path.read_text()
+        text = read_regular_text(path)
         assert not re.search(r"^\d+\|", text, re.MULTILINE), f"{path}: copied reader line numbers"
         for target in re.findall(r"\]\(([^)]+)\)", text):
             if "://" in target or target.startswith("#"):
