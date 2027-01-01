@@ -748,6 +748,11 @@ def _hex_color_fully_transparent(value):
     return False
 
 
+def _color_is_opaque_white(value):
+    """True when color is opaque white, which disappears on a white page."""
+    return value in ("white", "#fff", "#ffffff")
+
+
 def _scale_declaration(style):
     """Return the scale property value with internal spaces kept."""
     css = _css_unescape(_CSS_COMMENT.sub("", style)).lower().replace("!important", "")
@@ -1087,6 +1092,8 @@ def _style_hides(style):
     if _font_size_is_zero(declarations.get("font-size", "")):
         return True
     if declarations.get("color") in ("transparent", "rgba(0,0,0,0)"):
+        return True
+    if _color_is_opaque_white(declarations.get("color", "")):
         return True
     if _hex_color_fully_transparent(declarations.get("color", "")):
         return True
