@@ -762,22 +762,46 @@ def _rgb_channel_is_full(token):
         return False
 
 
-def _alpha_is_opaque(token):
-    """True when a CSS alpha token is numerically 1."""
+def _alpha_number(token):
+    """Return a CSS alpha token as a 0-1 number, or None."""
     token = token.strip()
-    if token.endswith("%"):
-        try:
-            return float(token[:-1]) == 100.0
-        except ValueError:
-            return False
+    percent = token.endswith("%")
+    if percent:
+        token = token[:-1]
     try:
-        return float(token) == 1.0
+        value = float(token)
     except ValueError:
+        return None
+    if percent:
+        value = value / 100.0
+    return value
+
+
+def _alpha_is_positive(token):
+    """True when a CSS alpha token is greater than 0."""
+    value = _alpha_number(token)
+    return value is not None and value > 0.0
+
+
+def _hex_is_white(value):
+    """True when a hex color is white with alpha greater than 0."""
+    value = value.strip().lower()
+    if not value.startswith("#"):
         return False
+    hexpart = value[1:]
+    if any(ch not in "0123456789abcdef" for ch in hexpart):
+        return False
+    if len(hexpart) in (3, 6):
+        return hexpart in ("fff", "ffffff")
+    if len(hexpart) == 4:
+        return hexpart[:3] == "fff" and hexpart[3] != "0"
+    if len(hexpart) == 8:
+        return hexpart[:6] == "ffffff" and hexpart[6:] != "00"
+    return False
 
 
 def _functional_rgb_opaque_white(value):
-    """True when rgb()/rgba() is opaque white."""
+    """True when rgb()/rgba() is white with alpha greater than 0."""
     value = value.strip().lower()
     for name in ("rgba(", "rgb("):
         if not (value.startswith(name) and value.endswith(")")):
@@ -797,7 +821,7 @@ def _functional_rgb_opaque_white(value):
             return False
         if alpha is None:
             return True
-        return _alpha_is_opaque(alpha)
+        return _alpha_is_positive(alpha)
     return False
 
 
@@ -839,7 +863,7 @@ def _hsl_lightness_is_full(token):
 
 
 def _functional_hsl_opaque_white(value):
-    """True when hsl()/hsla() has lightness 100% and opaque alpha."""
+    """True when hsl()/hsla() has lightness 100% and alpha greater than 0."""
     value = value.strip().lower()
     for name in ("hsla(", "hsl("):
         if not (value.startswith(name) and value.endswith(")")):
@@ -865,14 +889,14 @@ def _functional_hsl_opaque_white(value):
             return False
         if alpha is None:
             return True
-        return _alpha_is_opaque(alpha)
+        return _alpha_is_positive(alpha)
     return False
 
 
 def _color_is_opaque_white(value):
-    """True when color is opaque white, which disappears on a white page."""
+    """True when color is white with alpha greater than 0 on a white page."""
     value = value.strip().lower()
-    if value in ("white", "#fff", "#ffffff"):
+    if value == "white" or _hex_is_white(value):
         return True
     return _functional_rgb_opaque_white(value) or _functional_hsl_opaque_white(value)
 
