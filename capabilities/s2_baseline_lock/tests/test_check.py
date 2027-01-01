@@ -1760,6 +1760,42 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_zoom_0_01_ruling_blocks(self):
+        checklist = self.write(
+            "zoom-0-01-ruling.md",
+            '清单备注。\n<div style="zoom:0.01">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_zoom_0_001_ruling_blocks(self):
+        checklist = self.write(
+            "zoom-0-001-ruling.md",
+            '清单备注。\n<div style="zoom:0.001">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_zoom_1_percent_ruling_blocks(self):
+        checklist = self.write(
+            "zoom-1-percent-ruling.md",
+            '清单备注。\n<div style="zoom:1%">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_zoom_0_04_ruling_blocks(self):
+        checklist = self.write(
+            "zoom-0-04-ruling.md",
+            '清单备注。\n<div style="zoom:0.04">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_font_size_0_0_ruling_blocks(self):
         checklist = self.write(
             "font-size-0-0-ruling.md",
@@ -3213,6 +3249,24 @@ class TestStructuredGrammar(BaselineCase):
             "zoom-1-ruling.md",
             '清单备注。\n<div style="zoom:1">\n'
             + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_zoom_0_05_ruling_still_counts(self):
+        checklist = self.write(
+            "zoom-0-05-ruling.md",
+            '清单备注。\n<div style="zoom:0.05">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_zoom_0_01_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-zoom-0-01.md",
+            '<div style="zoom:0.01">清单备注。</div>\n'
+            + ruling_line() + "\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_locked_not_s2(code, out)

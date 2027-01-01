@@ -813,6 +813,25 @@ def _alpha_is_zero(token):
         return False
 
 
+def _zoom_hides(token):
+    """True when zoom is 0, or a positive value below 0.05 that Chrome does not paint."""
+    if not token:
+        return False
+    raw = token.strip()
+    percent = raw.endswith("%")
+    if percent:
+        raw = raw[:-1]
+    try:
+        value = float(raw)
+    except ValueError:
+        return False
+    if percent:
+        value = value / 100.0
+    if value == 0.0:
+        return True
+    return 0.0 < value < 0.05
+
+
 def _opacity_hides(token):
     """True when opacity is 0, or a positive value below 0.01 that Chrome does not paint."""
     if not token:
@@ -1200,7 +1219,7 @@ def _style_hides(style):
         return True
     if _filter_blur_hides(declarations.get("-webkit-filter", "")):
         return True
-    if _alpha_is_zero(declarations.get("zoom", "")):
+    if _zoom_hides(declarations.get("zoom", "")):
         return True
     if declarations.get("overflow") in ("hidden", "clip") and (
         _css_px_height_unpainted(declarations.get("max-height", ""))
