@@ -748,9 +748,65 @@ def _hex_color_fully_transparent(value):
     return False
 
 
+def _rgb_channel_is_full(token):
+    """True when an rgb channel is 255 or 100%."""
+    token = token.strip()
+    if token.endswith("%"):
+        try:
+            return float(token[:-1]) == 100.0
+        except ValueError:
+            return False
+    try:
+        return float(token) == 255.0
+    except ValueError:
+        return False
+
+
+def _alpha_is_opaque(token):
+    """True when a CSS alpha token is numerically 1."""
+    token = token.strip()
+    if token.endswith("%"):
+        try:
+            return float(token[:-1]) == 100.0
+        except ValueError:
+            return False
+    try:
+        return float(token) == 1.0
+    except ValueError:
+        return False
+
+
+def _functional_rgb_opaque_white(value):
+    """True when rgb()/rgba() is opaque white."""
+    value = value.strip().lower()
+    for name in ("rgba(", "rgb("):
+        if not (value.startswith(name) and value.endswith(")")):
+            continue
+        inner = value[len(name):-1].strip()
+        alpha = None
+        if "/" in inner:
+            inner, alpha = (part.strip() for part in inner.rsplit("/", 1))
+        if "," in inner:
+            parts = [part.strip() for part in inner.split(",")]
+        else:
+            parts = inner.split()
+        if alpha is None and len(parts) == 4:
+            alpha = parts[3]
+            parts = parts[:3]
+        if len(parts) != 3 or not all(_rgb_channel_is_full(part) for part in parts):
+            return False
+        if alpha is None:
+            return True
+        return _alpha_is_opaque(alpha)
+    return False
+
+
 def _color_is_opaque_white(value):
     """True when color is opaque white, which disappears on a white page."""
-    return value in ("white", "#fff", "#ffffff")
+    value = value.strip().lower()
+    if value in ("white", "#fff", "#ffffff"):
+        return True
+    return _functional_rgb_opaque_white(value)
 
 
 def _scale_declaration(style):
@@ -1154,7 +1210,7 @@ def _style_hides(style):
         return True
     if declarations.get("color") in ("transparent", "rgba(0,0,0,0)"):
         return True
-    if _color_is_opaque_white(declarations.get("color", "")):
+    if _color_is_opaque_white(_color_declaration(style)):
         return True
     if _hex_color_fully_transparent(declarations.get("color", "")):
         return True
