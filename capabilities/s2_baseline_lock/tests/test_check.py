@@ -1861,6 +1861,96 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_color_oklch_white_ruling_blocks(self):
+        checklist = self.write(
+            "color-oklch-white-ruling.md",
+            '清单备注。\n<div style="color:oklch(1 0 0)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_color_oklch_white_percent_ruling_blocks(self):
+        checklist = self.write(
+            "color-oklch-white-percent-ruling.md",
+            '清单备注。\n<div style="color:oklch(100% 0 0)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_color_oklch_white_half_ruling_blocks(self):
+        checklist = self.write(
+            "color-oklch-white-half-ruling.md",
+            '清单备注。\n<div style="color:oklch(1 0 0 / 0.5)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_color_lab_white_ruling_blocks(self):
+        checklist = self.write(
+            "color-lab-white-ruling.md",
+            '清单备注。\n<div style="color:lab(100 0 0)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_color_lch_white_ruling_blocks(self):
+        checklist = self.write(
+            "color-lch-white-ruling.md",
+            '清单备注。\n<div style="color:lch(100 0 0)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_color_hwb_white_ruling_blocks(self):
+        checklist = self.write(
+            "color-hwb-white-ruling.md",
+            '清单备注。\n<div style="color:hwb(0 100% 0%)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_color_srgb_white_ruling_blocks(self):
+        checklist = self.write(
+            "color-srgb-white-ruling.md",
+            '清单备注。\n<div style="color:color(srgb 1 1 1)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_color_oklab_white_ruling_blocks(self):
+        checklist = self.write(
+            "color-oklab-white-ruling.md",
+            '清单备注。\n<div style="color:oklab(1 0 0)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_color_mix_white_white_ruling_blocks(self):
+        checklist = self.write(
+            "color-mix-white-white-ruling.md",
+            '清单备注。\n<div style="color:color-mix(in srgb, white, white)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_webkit_fill_oklch_white_ruling_blocks(self):
+        checklist = self.write(
+            "webkit-fill-oklch-white-ruling.md",
+            '清单备注。\n<div style="color:black;-webkit-text-fill-color:oklch(1 0 0)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_color_hex_0000_ruling_blocks(self):
         checklist = self.write(
             "color-hex-0000-ruling.md",
@@ -3683,6 +3773,60 @@ class TestStructuredGrammar(BaselineCase):
         checklist = self.write(
             "visible-ruling-plus-color-rgba-white-half.md",
             '<div style="color:rgba(255,255,255,0.5)">清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_color_oklch_black_ruling_still_counts(self):
+        checklist = self.write(
+            "color-oklch-black-ruling.md",
+            '清单备注。\n<div style="color:oklch(0 0 0)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_color_oklch_near_white_ruling_still_counts(self):
+        checklist = self.write(
+            "color-oklch-near-white-ruling.md",
+            '清单备注。\n<div style="color:oklch(0.99 0 0)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_color_hwb_black_ruling_still_counts(self):
+        checklist = self.write(
+            "color-hwb-black-ruling.md",
+            '清单备注。\n<div style="color:hwb(0 0% 100%)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_color_oklch_white_fill_black_ruling_still_counts(self):
+        checklist = self.write(
+            "color-oklch-white-fill-black-ruling.md",
+            '清单备注。\n<div style="color:oklch(1 0 0);-webkit-text-fill-color:black">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_color_mix_white_black_ruling_still_counts(self):
+        checklist = self.write(
+            "color-mix-white-black-ruling.md",
+            '清单备注。\n<div style="color:color-mix(in srgb, white, black)">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_color_oklch_white_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-color-oklch-white.md",
+            '<div style="color:oklch(1 0 0)">清单备注。</div>\n'
             + ruling_line() + "\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)

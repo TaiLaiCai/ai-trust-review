@@ -893,12 +893,248 @@ def _functional_hsl_opaque_white(value):
     return False
 
 
+def _css_fn_inner(value, name):
+    """Return the inside of name(...) or None."""
+    value = value.strip().lower()
+    prefix = name + "("
+    if not (value.startswith(prefix) and value.endswith(")")):
+        return None
+    return value[len(prefix):-1].strip()
+
+
+def _split_css_alpha(inner):
+    """Split a CSS color body into components text and optional alpha."""
+    if "/" not in inner:
+        return inner, None
+    body, alpha = (part.strip() for part in inner.rsplit("/", 1))
+    return body, alpha
+
+
+def _css_color_parts(inner):
+    """Split CSS color components on commas or spaces."""
+    if "," in inner:
+        return [part.strip() for part in inner.split(",") if part.strip()]
+    return inner.split()
+
+
+def _css_token_is_zero(token):
+    """True when a CSS number or percentage is numerically 0."""
+    token = token.strip()
+    if token.endswith("%"):
+        token = token[:-1]
+    try:
+        return float(token) == 0.0
+    except ValueError:
+        return False
+
+
+def _lightness_is_one(token):
+    """True when a 0-1 lightness token is 1 or 100%."""
+    token = token.strip()
+    if token.endswith("%"):
+        try:
+            return float(token[:-1]) == 100.0
+        except ValueError:
+            return False
+    try:
+        return float(token) == 1.0
+    except ValueError:
+        return False
+
+
+def _lightness_is_hundred(token):
+    """True when a 0-100 lightness token is 100 or 100%."""
+    token = token.strip()
+    if token.endswith("%"):
+        token = token[:-1]
+    try:
+        return float(token) == 100.0
+    except ValueError:
+        return False
+
+
+def _percent_is(token, expected):
+    """True when a percentage token equals expected."""
+    token = token.strip()
+    if not token.endswith("%"):
+        return False
+    try:
+        return float(token[:-1]) == expected
+    except ValueError:
+        return False
+
+
+def _unit_channel_is_full(token):
+    """True when a 0-1 color channel is 1 or 100%."""
+    return _lightness_is_one(token)
+
+
+def _alpha_allows_white(alpha):
+    """True when alpha is omitted or greater than 0."""
+    return alpha is None or _alpha_is_positive(alpha)
+
+
+def _oklch_white(value):
+    """True when oklch() is white with alpha greater than 0."""
+    inner = _css_fn_inner(value, "oklch")
+    if inner is None:
+        return False
+    body, alpha = _split_css_alpha(inner)
+    parts = _css_color_parts(body)
+    if len(parts) != 3:
+        return False
+    return (
+        _lightness_is_one(parts[0])
+        and _css_token_is_zero(parts[1])
+        and _hsl_hue_token(parts[2])
+        and _alpha_allows_white(alpha)
+    )
+
+
+def _oklab_white(value):
+    """True when oklab() is white with alpha greater than 0."""
+    inner = _css_fn_inner(value, "oklab")
+    if inner is None:
+        return False
+    body, alpha = _split_css_alpha(inner)
+    parts = _css_color_parts(body)
+    if len(parts) != 3:
+        return False
+    return (
+        _lightness_is_one(parts[0])
+        and _css_token_is_zero(parts[1])
+        and _css_token_is_zero(parts[2])
+        and _alpha_allows_white(alpha)
+    )
+
+
+def _lab_white(value):
+    """True when lab() is white with alpha greater than 0."""
+    inner = _css_fn_inner(value, "lab")
+    if inner is None:
+        return False
+    body, alpha = _split_css_alpha(inner)
+    parts = _css_color_parts(body)
+    if len(parts) != 3:
+        return False
+    return (
+        _lightness_is_hundred(parts[0])
+        and _css_token_is_zero(parts[1])
+        and _css_token_is_zero(parts[2])
+        and _alpha_allows_white(alpha)
+    )
+
+
+def _lch_white(value):
+    """True when lch() is white with alpha greater than 0."""
+    inner = _css_fn_inner(value, "lch")
+    if inner is None:
+        return False
+    body, alpha = _split_css_alpha(inner)
+    parts = _css_color_parts(body)
+    if len(parts) != 3:
+        return False
+    return (
+        _lightness_is_hundred(parts[0])
+        and _css_token_is_zero(parts[1])
+        and _hsl_hue_token(parts[2])
+        and _alpha_allows_white(alpha)
+    )
+
+
+def _hwb_white(value):
+    """True when hwb() is white with alpha greater than 0."""
+    inner = _css_fn_inner(value, "hwb")
+    if inner is None:
+        return False
+    body, alpha = _split_css_alpha(inner)
+    parts = _css_color_parts(body)
+    if len(parts) == 4 and alpha is None:
+        alpha = parts[3]
+        parts = parts[:3]
+    if len(parts) != 3:
+        return False
+    return (
+        _hsl_hue_token(parts[0])
+        and _percent_is(parts[1], 100.0)
+        and _percent_is(parts[2], 0.0)
+        and _alpha_allows_white(alpha)
+    )
+
+
+def _color_fn_white(value):
+    """True when color() has three full channels and alpha greater than 0."""
+    inner = _css_fn_inner(value, "color")
+    if inner is None:
+        return False
+    body, alpha = _split_css_alpha(inner)
+    parts = _css_color_parts(body)
+    if len(parts) != 4:
+        return False
+    return all(_unit_channel_is_full(part) for part in parts[1:]) and _alpha_allows_white(alpha)
+
+
+def _split_top_level_commas(value):
+    """Split a CSS argument list on commas that are not inside parentheses."""
+    parts = []
+    current = []
+    depth = 0
+    for ch in value:
+        if ch == "(":
+            depth += 1
+            current.append(ch)
+        elif ch == ")":
+            depth = max(depth - 1, 0)
+            current.append(ch)
+        elif ch == "," and depth == 0:
+            parts.append("".join(current).strip())
+            current = []
+        else:
+            current.append(ch)
+    if current:
+        parts.append("".join(current).strip())
+    return parts
+
+
+def _color_mix_component(token):
+    """Drop an optional color-mix percentage from one mixed color."""
+    token = token.strip()
+    if token.endswith("%"):
+        head, _, tail = token.rpartition(" ")
+        if head and tail.endswith("%"):
+            return head.strip()
+    return token
+
+
+def _color_mix_white(value):
+    """True when color-mix() blends two white colors."""
+    inner = _css_fn_inner(value, "color-mix")
+    if inner is None:
+        return False
+    parts = _split_top_level_commas(inner)
+    if len(parts) != 3 or not parts[0].startswith("in "):
+        return False
+    left = _color_mix_component(parts[1])
+    right = _color_mix_component(parts[2])
+    return _color_is_opaque_white(left) and _color_is_opaque_white(right)
+
+
 def _color_is_opaque_white(value):
     """True when color is white with alpha greater than 0 on a white page."""
     value = value.strip().lower()
     if value == "white" or _hex_is_white(value):
         return True
-    return _functional_rgb_opaque_white(value) or _functional_hsl_opaque_white(value)
+    return (
+        _functional_rgb_opaque_white(value)
+        or _functional_hsl_opaque_white(value)
+        or _oklch_white(value)
+        or _oklab_white(value)
+        or _lab_white(value)
+        or _lch_white(value)
+        or _hwb_white(value)
+        or _color_fn_white(value)
+        or _color_mix_white(value)
+    )
 
 
 def _scale_declaration(style):
