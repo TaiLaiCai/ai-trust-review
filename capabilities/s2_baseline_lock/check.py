@@ -813,6 +813,25 @@ def _alpha_is_zero(token):
         return False
 
 
+def _opacity_hides(token):
+    """True when opacity is 0, or a positive value below 0.01 that Chrome does not paint."""
+    if not token:
+        return False
+    if _alpha_is_zero(token):
+        return True
+    raw = token.strip()
+    percent = raw.endswith("%")
+    if percent:
+        raw = raw[:-1]
+    try:
+        value = float(raw)
+    except ValueError:
+        return False
+    if percent:
+        value = value / 100.0
+    return 0.0 < value < 0.01
+
+
 def _css_length_number(value):
     """Return the numeric part of a CSS length, or None when it is not a length."""
     value = value.strip().lower()
@@ -1087,7 +1106,7 @@ def _style_hides(style):
         return True
     if declarations.get("content-visibility") == "hidden":
         return True
-    if _alpha_is_zero(declarations.get("opacity", "")):
+    if _opacity_hides(declarations.get("opacity", "")):
         return True
     if _font_size_is_zero(declarations.get("font-size", "")):
         return True

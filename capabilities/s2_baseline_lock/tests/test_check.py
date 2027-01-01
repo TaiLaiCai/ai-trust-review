@@ -1672,6 +1672,15 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_opacity_0_001_ruling_blocks(self):
+        checklist = self.write(
+            "opacity-0-001-ruling.md",
+            '清单备注。\n<div style="opacity:0.001">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_colgroup_hidden_ruling_blocks(self):
         checklist = self.write(
             "colgroup-hidden-ruling.md",
@@ -3306,6 +3315,15 @@ class TestStructuredGrammar(BaselineCase):
             "opacity-0-01-ruling.md",
             '清单备注。\n<div style="opacity:0.01">\n'
             + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_opacity_0_001_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-opacity-0-001.md",
+            '<div style="opacity:0.001">清单备注。</div>\n'
+            + ruling_line() + "\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_locked_not_s2(code, out)
