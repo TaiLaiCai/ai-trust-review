@@ -1105,6 +1105,18 @@ def _text_indent_hides(value):
     return False
 
 
+def _position_offset_hides(value):
+    """True when a positioned offset reaches 999, or a viewport length of -100."""
+    value = value.strip().lower()
+    matched = re.match(r"-([0-9]+)", value)
+    if matched and int(matched.group(1)) >= 999:
+        return True
+    number = _css_length_number(value)
+    if number is None:
+        return False
+    return (value.endswith("vw") or value.endswith("vh")) and number <= -100.0
+
+
 def _functional_color_fully_transparent(value):
     """True when rgb()/rgba()/hsl()/hsla() has alpha 0."""
     value = value.strip()
@@ -1172,9 +1184,7 @@ def _style_hides(style):
         return True
     if declarations.get("position") in ("absolute", "fixed", "relative"):
         for side in ("left", "top", "right", "bottom"):
-            val = declarations.get(side, "")
-            matched = re.match(r"-([0-9]+)", val)
-            if matched and int(matched.group(1)) >= 999:
+            if _position_offset_hides(declarations.get(side, "")):
                 return True
     for key, val in declarations.items():
         if key.startswith("margin") or key in ("translate", "transform"):

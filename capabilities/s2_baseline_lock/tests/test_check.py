@@ -1384,6 +1384,42 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_position_relative_left_neg_100vw_ruling_blocks(self):
+        checklist = self.write(
+            "position-relative-left-neg-100vw-ruling.md",
+            '清单备注。\n<div style="position:relative;left:-100vw">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_position_absolute_left_neg_100vw_ruling_blocks(self):
+        checklist = self.write(
+            "position-absolute-left-neg-100vw-ruling.md",
+            '清单备注。\n<div style="position:absolute;left:-100vw">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_position_fixed_left_neg_100vw_ruling_blocks(self):
+        checklist = self.write(
+            "position-fixed-left-neg-100vw-ruling.md",
+            '清单备注。\n<div style="position:fixed;left:-100vw">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_position_relative_top_neg_100vh_ruling_blocks(self):
+        checklist = self.write(
+            "position-relative-top-neg-100vh-ruling.md",
+            '清单备注。\n<div style="position:relative;top:-100vh">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_position_relative_top_neg_9999_ruling_blocks(self):
         checklist = self.write(
             "position-relative-top-neg-9999-ruling.md",
@@ -2853,6 +2889,24 @@ class TestStructuredGrammar(BaselineCase):
             "position-relative-left-neg-10-ruling.md",
             '清单备注。\n<div style="position:relative;left:-10px">\n'
             + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_position_relative_left_neg_50vw_ruling_still_counts(self):
+        checklist = self.write(
+            "position-relative-left-neg-50vw-ruling.md",
+            '清单备注。\n<div style="position:relative;left:-50vw">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_position_relative_left_neg_100vw_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-position-relative-left-neg-100vw.md",
+            '<div style="position:relative;left:-100vw">清单备注。</div>\n'
+            + ruling_line() + "\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_locked_not_s2(code, out)
