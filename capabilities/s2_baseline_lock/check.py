@@ -1122,7 +1122,7 @@ def _color_mix_white(value):
 def _color_is_opaque_white(value):
     """True when color is white with alpha greater than 0 on a white page."""
     value = value.strip().lower()
-    if value in ("white", "canvas") or _hex_is_white(value):
+    if value in ("white", "canvas", "field") or _hex_is_white(value):
         return True
     return (
         _functional_rgb_opaque_white(value)

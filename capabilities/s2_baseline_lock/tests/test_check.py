@@ -2032,6 +2032,24 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_color_field_ruling_blocks(self):
+        checklist = self.write(
+            "color-field-ruling.md",
+            '清单备注。\n<div style="color:field">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_webkit_fill_field_ruling_blocks(self):
+        checklist = self.write(
+            "webkit-fill-field-ruling.md",
+            '清单备注。\n<div style="color:black;-webkit-text-fill-color:field">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_color_hex_0000_ruling_blocks(self):
         checklist = self.write(
             "color-hex-0000-ruling.md",
@@ -3980,6 +3998,42 @@ class TestStructuredGrammar(BaselineCase):
         checklist = self.write(
             "visible-ruling-plus-color-canvas.md",
             '<div style="color:canvas">清单备注。</div>\n'
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_color_fieldtext_ruling_still_counts(self):
+        checklist = self.write(
+            "color-fieldtext-ruling.md",
+            '清单备注。\n<div style="color:fieldtext">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_color_field_fill_black_ruling_still_counts(self):
+        checklist = self.write(
+            "color-field-fill-black-ruling.md",
+            '清单备注。\n<div style="color:field;-webkit-text-fill-color:black">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_color_buttonface_ruling_still_counts(self):
+        checklist = self.write(
+            "color-buttonface-ruling.md",
+            '清单备注。\n<div style="color:buttonface">\n'
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_color_field_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-color-field.md",
+            '<div style="color:field">清单备注。</div>\n'
             + ruling_line() + "\n",
         )
         code, out = self.run_cli(closed_lock(), checklist)
