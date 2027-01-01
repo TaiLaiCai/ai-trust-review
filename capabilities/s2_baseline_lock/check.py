@@ -1344,7 +1344,7 @@ def _hidden_element_end(text, tag, pos):
 
 
 def _hidden_css_selectors(text):
-    """Class/id/tag selectors that a <style> block hides."""
+    """Class, id, tag, descendant, and child selectors that a <style> block hides."""
     selectors = set()
     for body in re.findall(r"<style\b[^>]*>(.*?)</style\s*>", text, re.DOTALL | re.IGNORECASE):
         css = _css_unescape(_CSS_COMMENT.sub("", body))
@@ -1357,17 +1357,143 @@ def _hidden_css_selectors(text):
     return selectors
 
 
-def _selector_hides(tag, selectors):
+_VOID_HTML_TAGS = frozenset((
+    "area", "base", "br", "col", "embed", "hr", "img", "input",
+    "link", "meta", "param", "source", "track", "wbr",
+))
+_SIMPLE_SELECTOR = re.compile(
+    r"^(?:(?P<tag>[A-Za-z][\w-]*))?(?P<rest>(?:[.#][\w-]+)*)$"
+)
+
+
+def _html_node(tag):
     attrs = tag.get("attrs", {})
-    classes = attrs.get("class", "").split()
-    for selector in selectors:
-        if selector.startswith(".") and selector[1:] in classes:
-            return True
-        if selector.startswith("#") and selector[1:] == attrs.get("id"):
-            return True
-        if selector.lower() == tag["name"].lower():
-            return True
-    return False
+    return {
+        "name": tag["name"].lower(),
+        "classes": attrs.get("class", "").split(),
+        "id": attrs.get("id"),
+    }
+
+
+def _parse_simple_selector(part):
+    part = part.strip()
+    if not part or any(ch in part for ch in ":[]+~*()"):
+        return None
+    matched = _SIMPLE_SELECTOR.fullmatch(part)
+    if matched is None:
+        return None
+    tag = matched.group("tag")
+    rest = matched.group("rest") or ""
+    if not tag and not rest:
+        return None
+    classes = []
+    ident = None
+    for token in re.findall(r"[.#][\w-]+", rest):
+        if token[0] == ".":
+            classes.append(token[1:])
+        else:
+            ident = token[1:]
+    return {
+        "tag": tag.lower() if tag else None,
+        "classes": classes,
+        "id": ident,
+    }
+
+
+def _simple_selector_matches(spec, node):
+    if spec["tag"] and spec["tag"] != node["name"]:
+        return False
+    if spec["id"] and spec["id"] != node.get("id"):
+        return False
+    return all(cls in node["classes"] for cls in spec["classes"])
+
+
+def _selector_tokens(selector):
+    tokens = []
+    buf = []
+    i = 0
+    text = selector.strip()
+    while i < len(text):
+        ch = text[i]
+        if ch == ">":
+            if buf:
+                tokens.append(("sel", "".join(buf).strip()))
+                buf = []
+            tokens.append(("comb", ">"))
+            i += 1
+            continue
+        if ch.isspace():
+            if buf:
+                tokens.append(("sel", "".join(buf).strip()))
+                buf = []
+            while i < len(text) and text[i].isspace():
+                i += 1
+            if i < len(text) and text[i] == ">":
+                continue
+            if tokens and tokens[-1][0] == "sel":
+                tokens.append(("comb", " "))
+            continue
+        buf.append(ch)
+        i += 1
+    if buf:
+        tokens.append(("sel", "".join(buf).strip()))
+    return tokens
+
+
+def _selector_matches(selector, node, ancestors):
+    tokens = _selector_tokens(selector)
+    if not tokens or tokens[0][0] != "sel" or tokens[-1][0] != "sel":
+        return False
+    parts = []
+    combinators = []
+    expect_sel = True
+    for kind, value in tokens:
+        if expect_sel:
+            if kind != "sel":
+                return False
+            spec = _parse_simple_selector(value)
+            if spec is None:
+                return False
+            parts.append(spec)
+            expect_sel = False
+            continue
+        if kind != "comb":
+            return False
+        combinators.append(value)
+        expect_sel = True
+    if expect_sel or len(combinators) != len(parts) - 1:
+        return False
+    if not _simple_selector_matches(parts[-1], node):
+        return False
+    ancestor_index = len(ancestors) - 1
+    for spec, combinator in zip(reversed(parts[:-1]), reversed(combinators)):
+        if combinator == ">":
+            if ancestor_index < 0 or not _simple_selector_matches(spec, ancestors[ancestor_index]):
+                return False
+            ancestor_index -= 1
+            continue
+        found = False
+        while ancestor_index >= 0:
+            if _simple_selector_matches(spec, ancestors[ancestor_index]):
+                found = True
+                ancestor_index -= 1
+                break
+            ancestor_index -= 1
+        if not found:
+            return False
+    return True
+
+
+def _selector_hides(tag, selectors, ancestors):
+    node = _html_node(tag)
+    return any(_selector_matches(selector, node, ancestors) for selector in selectors)
+
+
+def _tag_is_void(text, tag):
+    if tag["name"].lower() in _VOID_HTML_TAGS:
+        return True
+    raw = text[tag["start"]:tag["end"]].rstrip()
+    return raw.endswith("/>")
 
 
 def strip_html_hidden_elements(text):
@@ -1376,15 +1502,24 @@ def strip_html_hidden_elements(text):
     while True:
         pos = 0
         matched = None
+        ancestors = []
         while True:
             parsed = _next_html_tag(text, pos)
             if parsed is None:
                 break
-            if parsed["hidden"] or (
-                not parsed["closing"] and _selector_hides(parsed, selectors)
-            ):
+            if parsed["closing"]:
+                name = parsed["name"].lower()
+                for index in range(len(ancestors) - 1, -1, -1):
+                    if ancestors[index]["name"] == name:
+                        del ancestors[index:]
+                        break
+                pos = parsed["end"]
+                continue
+            if parsed["hidden"] or _selector_hides(parsed, selectors, ancestors):
                 matched = parsed
                 break
+            if not _tag_is_void(text, parsed):
+                ancestors.append(_html_node(parsed))
             pos = parsed["end"]
         if matched is None:
             return text

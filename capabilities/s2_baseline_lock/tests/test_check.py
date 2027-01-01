@@ -2191,6 +2191,26 @@ class TestStructuredGrammar(BaselineCase):
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
 
+    def test_css_descendant_selector_hidden_ruling_blocks(self):
+        checklist = self.write(
+            "css-descendant-hidden.md",
+            "<style>.a .b{display:none}</style>\n"
+            "<div class=\"a\"><div class=\"b\">\n"
+            + ruling_line() + "\n</div></div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_css_child_selector_hidden_ruling_blocks(self):
+        checklist = self.write(
+            "css-child-hidden.md",
+            "<style>.a > .b{display:none}</style>\n"
+            "<div class=\"a\"><div class=\"b\">\n"
+            + ruling_line() + "\n</div></div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
     def test_css_id_selector_hidden_ruling_blocks(self):
         checklist = self.write(
             "css-id-hidden.md",
@@ -2199,6 +2219,26 @@ class TestStructuredGrammar(BaselineCase):
         )
         code, out = self.run_cli(closed_lock(), checklist)
         self.assert_blocked(code, out, "s1_closure_evidence_absent")
+
+    def test_css_descendant_selector_does_not_hide_unrelated_class(self):
+        checklist = self.write(
+            "css-descendant-unrelated.md",
+            "<style>.a .b{display:none}</style>\n"
+            "<div class=\"b\">\n"
+            + ruling_line() + "\n</div>\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
+
+    def test_visible_ruling_beside_css_descendant_hidden_still_counts(self):
+        checklist = self.write(
+            "visible-ruling-plus-css-descendant.md",
+            "<style>.a .b{display:none}</style>\n"
+            "<div class=\"a\"><div class=\"b\">清单备注。</div></div>\n"
+            + ruling_line() + "\n",
+        )
+        code, out = self.run_cli(closed_lock(), checklist)
+        self.assert_locked_not_s2(code, out)
 
     def test_popover_and_filter_opacity_ruling_block(self):
         for idx, wrapper in enumerate(
